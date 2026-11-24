@@ -60,6 +60,78 @@ func TestLoad_SymlinkedConfigOpensTheResolvedTarget(t *testing.T) {
 	assert.NotContains(t, opened, projectFile, "the link itself is never opened")
 }
 
+func TestLoad_SystemAndUserFileOwnership(t *testing.T) {
+	const (
+		userTail   = ", or list /home/u/.config/bz in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+		systemTail = ", or list /etc/bz in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+	)
+	tests := []struct {
+		name    string
+		path    string
+		owner   int
+		mode    fs.FileMode
+		vars    map[string]string
+		wantErr string
+	}{
+		{name: "own user file", path: userFile, owner: 1000, mode: 0o644},
+		{name: "root's user file", path: userFile, owner: 0, mode: 0o644},
+		{
+			name: "user file of another user", path: userFile, owner: 2000, mode: 0o644,
+			wantErr: "untrusted user config /home/u/.config/bz/config.toml: owned by uid 2000, not you (uid 1000) or root\n" +
+				"help: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000)" + userTail,
+		},
+		{
+			name: "group-writable user file", path: userFile, owner: 1000, mode: 0o664,
+			wantErr: "untrusted user config /home/u/.config/bz/config.toml: writable by group or others (mode -rw-rw-r--)\n" +
+				"help: chmod go-w -- '/home/u/.config/bz/config.toml'" + userTail,
+		},
+		{name: "root's system file", path: systemFile, owner: 0, mode: 0o644},
+		{
+			name: "system file not owned by root", path: systemFile, owner: 1000, mode: 0o644,
+			wantErr: "untrusted system config /etc/bz/config.toml: owned by uid 1000, not root\n" +
+				"help: have an administrator make root its owner" + systemTail,
+		},
+		{
+			name: "world-writable system file", path: systemFile, owner: 0, mode: 0o666,
+			wantErr: "untrusted system config /etc/bz/config.toml: writable by group or others (mode -rw-rw-rw-)\n" +
+				"help: have an administrator run chmod go-w on it" + systemTail,
+		},
+		{
+			name: "trusted directory skips the rules", path: userFile, owner: 2000, mode: 0o666,
+			vars: map[string]string{EnvTrustedConfigDirs: "/home/u/.config/bz"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeEnv()
+			f.files[tt.path] = "[network]\nmode = \"offline\"\n"
+			f.owners[tt.path] = tt.owner
+			f.modes[tt.path] = tt.mode
+			for k, v := range tt.vars {
+				f.vars[k] = v
+			}
+			eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+			assert.ErrorIs(t, err, ErrUntrustedConfig)
+		})
+	}
+}
+
+func TestLoad_WindowsSkipsSystemAndUserOwnership(t *testing.T) {
+	f := newFakeEnv()
+	f.goos = "windows"
+	f.files[systemFile] = "[network]\nmode = \"offline\"\n"
+	f.owners[systemFile] = 1000
+	f.modes[systemFile] = 0o666
+	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
+	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
+}
+
 func TestLoad_OversizedFileIsAnError(t *testing.T) {
 	f := newFakeEnv()
 	f.files[projectFile] = strings.Repeat("#", maxConfigSize+1)

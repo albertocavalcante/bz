@@ -70,7 +70,9 @@ type UntrustedConfigError struct {
 	// Path is the file as found; Target is its resolved path (equal to
 	// Path unless Path is a symbolic link); Dir is Target's directory.
 	Path, Target, Dir string
-	Reason            UntrustedReason
+	// Layer is the file's layer: LayerSystem, LayerUser or LayerProject.
+	Layer  LayerKind
+	Reason UntrustedReason
 	// Detail describes the problem and Fix the concrete remedy.
 	Detail, Fix string
 }
@@ -82,10 +84,10 @@ func (e *UntrustedConfigError) Error() string {
 	}
 	if e.Reason == ReasonNotRegular {
 		// BZ_TRUSTED_CONFIG_DIRS does not lift this rule, so it is not offered.
-		return fmt.Sprintf("%s %s is %s, not a regular file\nhelp: %s", LayerProject, where, e.Detail, e.Fix)
+		return fmt.Sprintf("%s %s is %s, not a regular file\nhelp: %s", e.Layer, where, e.Detail, e.Fix)
 	}
-	return fmt.Sprintf("untrusted project config %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
-		where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
+	return fmt.Sprintf("untrusted %s %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
+		e.Layer, where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
 }
 
 // Is makes errors.Is(err, ErrUntrustedConfig) match.
@@ -163,7 +165,7 @@ func (e Environment) checkTrust(path string, trusted []fs.FileInfo) error {
 // the file.
 func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
 	if !fi.Mode().IsRegular() {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Reason: ReasonNotRegular,
+		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Layer: LayerProject, Reason: ReasonNotRegular,
 			Detail: describeType(fi.Mode()), Fix: "replace it with a regular file"}
 	}
 	if e.GOOS == goosWindows {
@@ -190,7 +192,7 @@ func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted
 func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
 	dir := filepath.Dir(target)
 	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Reason: reason, Detail: detail, Fix: fix}
+		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Layer: LayerProject, Reason: reason, Detail: detail, Fix: fix}
 	}
 	dfi, ok, err := e.stat(dir)
 	if err != nil {
@@ -232,7 +234,7 @@ func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted
 // link's own owner, since that is who can replace it there.
 func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.FileInfo, trusted []fs.FileInfo) error {
 	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: linkDir, Reason: reason, Detail: detail, Fix: fix}
+		return &UntrustedConfigError{Path: path, Target: target, Dir: linkDir, Layer: LayerProject, Reason: reason, Detail: detail, Fix: fix}
 	}
 	dfi, ok, err := e.stat(linkDir)
 	if err != nil {

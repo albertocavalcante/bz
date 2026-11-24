@@ -271,6 +271,8 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 				env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
 				env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
 				require.NoError(t, os.WriteFile(env.SystemConfigPath, []byte(config(tt.system)), 0o600))
+				// The test's system file is not root's, so its directory is trusted explicitly.
+				env = env.WithEnv(map[string]string{"BZ_TRUSTED_CONFIG_DIRS": filepath.Dir(env.SystemConfigPath)})
 				t.Cleanup(cli.SetEnvironment(env))
 			}
 			if tt.wantLocal {
