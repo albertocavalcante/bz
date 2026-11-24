@@ -337,3 +337,63 @@ func TestLoad_EmptyTTLIsAllowed(t *testing.T) {
 	assert.Equal(t, "", eff.Cache.TTL)
 	assert.Equal(t, LayerProject, eff.Source(KeyCacheTTL).Layer)
 }
+
+func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
+	const where = "project config /work/proj/.bz.toml: "
+	many := ""
+	for i := range 12 {
+		many += fmt.Sprintf("k%02d = 1\n", i)
+	}
+	tests := []struct {
+		name string
+		data string
+		want []string
+	}{
+		{
+			name: "misspelt key", data: "[network]\nregistery = \"https://typo.example\"\n",
+			want: []string{where + `unknown key "network.registery" ignored` + "\n" + `help: did you mean "network.registry"?`},
+		},
+		{
+			name: "misspelt table, keys below it not repeated", data: "[comands]\ndisabled = [\"audit\"]\n",
+			want: []string{where + `unknown key "comands" ignored` + "\n" + `help: did you mean "commands"?`},
+		},
+		{name: "no near miss", data: "colour = \"red\"\n", want: []string{where + `unknown key "colour" ignored`}},
+		{name: "control characters are escaped", data: "\"a\\u001bb\" = 1\n", want: []string{where + `unknown key "a\x1bb" ignored`}},
+		{
+			name: "long keys are truncated", data: strings.Repeat("k", 100) + " = 1\n",
+			want: []string{where + `unknown key "` + strings.Repeat("k", 63) + `…" ignored`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, warnings, err := ParseFile(LayerProject, projectFile, []byte(tt.data), "/home/u")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, warnings)
+		})
+	}
+	t.Run("at most ten per file", func(t *testing.T) {
+		_, warnings, err := ParseFile(LayerProject, projectFile, []byte(many), "/home/u")
+		require.NoError(t, err)
+		require.Len(t, warnings, 11)
+		assert.Equal(t, where+`unknown key "k09" ignored`, warnings[9])
+		assert.Equal(t, where+"2 more unknown keys ignored", warnings[10])
+	})
+}
+
+func TestParseFile_NoWarningsForKnownKeys(t *testing.T) {
+	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\nfallback_registries = []\ntimeout = \"30s\"\n" +
+		"[cache]\ndir = \"/c\"\nttl = \"\"\n[commands]\ndisabled = []\n"
+	_, warnings, err := ParseFile(LayerProject, projectFile, []byte(data), "/home/u")
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+}
+
+func TestLoad_TrustedConfigDirsWarningsAreReported(t *testing.T) {
+	f := newFakeEnv()
+	f.files[projectFile] = "[network]\nmode = \"online\"\n"
+	f.vars[EnvTrustedConfigDirs] = "/missing"
+	_, warnings, err := Load(f.env(), Layer{Kind: LayerFlag})
+	require.NoError(t, err)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], `"/missing" does not exist`)
+}

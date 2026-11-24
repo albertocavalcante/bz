@@ -42,6 +42,11 @@ Settings in later layers override earlier ones; see
 [Configuration Precedence](#configuration-precedence).
 
 <Aside type="caution">
+Unknown keys or tables, such as `registery` or `[comands]`, do not stop bz: it
+prints a `Warning:` line on stderr naming the file and key, and ignores the key.
+When a known key is within two edits, a `help:` line suggests it, for example
+`help: did you mean "network.registry"?`. At most ten unknown keys are listed
+per file.
 A malformed file, an invalid value, an untrusted file or a problem locating the
 project file stops the command before it runs. The `Error:` line names the file
 or variable, and a `help:` line follows when there is a concrete fix. Invalid values include an unknown `mode`, a `timeout` or

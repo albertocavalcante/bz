@@ -3,9 +3,12 @@ package bzconfig
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
 // fileSchema is the on-disk TOML shape. Pointer fields record presence so
@@ -29,16 +32,20 @@ type fileSchema struct {
 
 // ParseFile decodes one configuration file into a layer of the given kind.
 //
-// A leading "~" in [cache] dir is expanded against home, and a relative
-// [cache] dir is resolved against the file's directory. Entries of
+// Unknown keys are returned as warnings, since a mistyped security setting
+// must not be silently ignored. A leading "~" in [cache] dir is expanded
+// against home, and a relative [cache] dir is resolved against the file's
+// directory. Entries of
 // [commands] disabled are trimmed and empty entries dropped, as for
 // BZ_DISABLE_COMMANDS.
-func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, error) {
+func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []string, error) {
 	var s fileSchema
-	if _, err := toml.Decode(string(data), &s); err != nil {
-		return Layer{}, fmt.Errorf("parsing %s %s: %s", kind, DisplayPath(path), describeTOMLError(err, data))
+	md, err := toml.Decode(string(data), &s)
+	if err != nil {
+		return Layer{}, nil, fmt.Errorf("parsing %s %s: %s", kind, DisplayPath(path), describeTOMLError(err, data))
 	}
 
+	warnings := unknownKeyWarnings(kind, path, md.Undecoded())
 	l := Layer{Kind: kind, Origin: path}
 	if s.Network.Mode != nil {
 		m := NetworkMode(*s.Network.Mode)
@@ -64,7 +71,79 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, er
 		}
 		l.Settings.Disabled = &list
 	}
-	return l, nil
+	return l, warnings, nil
+}
+
+const (
+	maxKeyShown        = 64 // runes of an unknown key shown in a warning
+	maxUnknownWarnings = 10 // unknown keys reported per file
+)
+
+// schemaKeys lists every table and dotted key fileSchema accepts.
+var schemaKeys = func() []string {
+	var keys []string
+	t := reflect.TypeFor[fileSchema]()
+	for i := range t.NumField() {
+		table := t.Field(i)
+		name := table.Tag.Get("toml")
+		keys = append(keys, name)
+		for j := range table.Type.NumField() {
+			keys = append(keys, name+"."+table.Type.Field(j).Tag.Get("toml"))
+		}
+	}
+	return keys
+}()
+
+// unknownKeyWarnings reports each unknown table or key once, skipping keys
+// below an unknown table ("comands.disabled" when "comands" is reported).
+// Key names come from the file, so they are quoted and truncated.
+func unknownKeyWarnings(kind LayerKind, path string, undecoded []toml.Key) []string {
+	seen := map[string]bool{}
+	for _, k := range undecoded {
+		seen[k.String()] = true
+	}
+	var keys []string
+	for _, k := range undecoded {
+		if len(k) > 1 && seen[k[:len(k)-1].String()] {
+			continue
+		}
+		keys = append(keys, strings.Join(k, "."))
+	}
+	var warnings []string
+	for i, key := range keys {
+		if i == maxUnknownWarnings {
+			warnings = append(warnings, fmt.Sprintf("%s %s: %d more unknown keys ignored", kind, DisplayPath(path), len(keys)-i))
+			break
+		}
+		msg := fmt.Sprintf("%s %s: unknown key %q ignored", kind, DisplayPath(path), truncateKey(key))
+		if known := suggestKey(key); known != "" {
+			msg += fmt.Sprintf("\nhelp: did you mean %q?", known)
+		}
+		warnings = append(warnings, msg)
+	}
+	return warnings
+}
+
+func truncateKey(key string) string {
+	if r := []rune(key); len(r) > maxKeyShown {
+		return string(r[:maxKeyShown-1]) + "…"
+	}
+	return key
+}
+
+// suggestKey returns the known key nearest to key, within an edit distance
+// of 2, or "".
+func suggestKey(key string) string {
+	if len(key) > maxKeyShown {
+		return ""
+	}
+	best, bestDist := "", 3
+	for _, k := range schemaKeys {
+		if d := editdist.Distance(key, k); d < bestDist {
+			best, bestDist = k, d
+		}
+	}
+	return best
 }
 
 // ExpandHome replaces a leading "~" (alone or followed by a path separator)
