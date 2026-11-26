@@ -179,14 +179,11 @@ func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
 	return cfg.Network.Mode, nil
 }
 
-// ProjectRegistry returns the effective registry if it came from the project file.
-func ProjectRegistry() (string, bool, error) {
+// EffectiveRegistry returns the registry URL and whether it was explicitly configured.
+func EffectiveRegistry() (url string, explicit bool, err error) {
 	cfg, err := Effective()
 	if err != nil {
 		return "", false, err
 	}
-	if cfg.Source(bzconfig.KeyRegistry).Layer != bzconfig.LayerProject {
-		return "", false, nil
-	}
-	return cfg.Network.Registry, true, nil
+	return cfg.Network.Registry, cfg.Source(bzconfig.KeyRegistry).Layer != bzconfig.LayerDefault, nil
 }

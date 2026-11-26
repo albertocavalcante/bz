@@ -38,19 +38,16 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	explicitRegistry := registryFlag != "" || cli.GetRegistry() != ""
 	mode, err := cli.EffectiveNetworkMode()
 	if err != nil {
 		return nil, err
 	}
 	offline := mode == bzconfig.NetworkModeOffline
+	explicitRegistry := registryFlag != ""
 	if useOfflineCache && offline && !explicitRegistry {
-		projectRegistry, configured, err := cli.ProjectRegistry()
+		registryURL, explicitRegistry, err = cli.EffectiveRegistry()
 		if err != nil {
 			return nil, err
-		}
-		if configured {
-			registryURL, explicitRegistry = projectRegistry, true
 		}
 	}
 
