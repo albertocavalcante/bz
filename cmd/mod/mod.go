@@ -39,7 +39,11 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 		return nil, err
 	}
 	explicitRegistry := registryFlag != "" || cli.GetRegistry() != ""
-	offline := cli.IsEffectivelyOffline()
+	mode, err := cli.EffectiveNetworkMode()
+	if err != nil {
+		return nil, err
+	}
+	offline := mode == bzconfig.NetworkModeOffline
 	if useOfflineCache && offline && !explicitRegistry {
 		projectRegistry, configured, err := cli.ProjectRegistry()
 		if err != nil {
@@ -62,7 +66,7 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 	// Wrap with network-aware registry that respects CLI options
 	opts := &cli.Options{
 		Offline:       offline,
-		PreferOffline: cli.IsEffectivelyPreferOffline(),
+		PreferOffline: mode == bzconfig.NetworkModePreferOffline,
 	}
 
 	// Cache entries have no origin metadata. Only use them for the implicit

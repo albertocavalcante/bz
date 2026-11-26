@@ -163,20 +163,29 @@ func CheckOfflineAllowed(cmdName string) error {
 // EffectivelyOffline reports whether flags or configuration select offline
 // mode, or the error that keeps the configuration from loading.
 func EffectivelyOffline() (bool, error) {
-	cfg, err := Effective()
-	if err != nil {
-		return false, err
-	}
-	return IsOffline() || cfg.IsOffline(), nil
+	mode, err := EffectiveNetworkMode()
+	return mode == bzconfig.NetworkModeOffline, err
 }
 
-// ProjectRegistry returns the project-configured registry, if explicitly set.
+// EffectiveNetworkMode reports the mode to use for registry operations.
+func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
+	cfg, err := Effective()
+	if err != nil {
+		return "", err
+	}
+	if IsOffline() {
+		return bzconfig.NetworkModeOffline, nil
+	}
+	return cfg.Network.Mode, nil
+}
+
+// ProjectRegistry returns the effective registry if it came from the project file.
 func ProjectRegistry() (string, bool, error) {
-	cfg, err := loadCachedConfig()
+	cfg, err := Effective()
 	if err != nil {
 		return "", false, err
 	}
-	if cfg.Source(bzconfig.KeyRegistry).Layer == bzconfig.LayerDefault {
+	if cfg.Source(bzconfig.KeyRegistry).Layer != bzconfig.LayerProject {
 		return "", false, nil
 	}
 	return cfg.Network.Registry, true, nil
