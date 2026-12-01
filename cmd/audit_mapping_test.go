@@ -154,7 +154,7 @@ bazel_dep(name = "protobuf", version = "27.1")
 }
 
 func TestAudit_ForcedEcosystemWithFindings(t *testing.T) {
-	const fixture = `{"vulns":[{"id":"GHSA-0000-0000-0000","summary":"Example advisory from a test fixture","severity":[{"type":"CVSS_V3","score":"8.1"}]}]}`
+	const fixture = `{"vulns":[{"id":"GHSA-0000-0000-0000","summary":"Example advisory from a test fixture","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}]}`
 	const want = "Module    Version  ID                   Severity  Summary\n" +
 		"------    -------  --                   --------  -------\n" +
 		"rules_go  0.50.1   GHSA-0000-0000-0000  HIGH      Example advisory from a test fixture\n" +

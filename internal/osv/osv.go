@@ -27,6 +27,7 @@ const (
 	SeverityHigh     Severity = "HIGH"
 	SeverityMedium   Severity = "MEDIUM"
 	SeverityLow      Severity = "LOW"
+	SeverityNone     Severity = "NONE" // a CVSS score of 0.0
 	SeverityUnknown  Severity = "UNKNOWN"
 )
 
@@ -101,6 +102,8 @@ type osvVuln struct {
 	Severity   []osvSeverity `json:"severity"`
 	Affected   []osvAffected `json:"affected"`
 	References []osvRef      `json:"references"`
+	// DatabaseSpecific is decoded only for databases whose format bz knows.
+	DatabaseSpecific json.RawMessage `json:"database_specific"`
 }
 
 type osvSeverity struct {
@@ -113,8 +116,9 @@ type osvAffected struct {
 		Name      string `json:"name"`
 		Ecosystem string `json:"ecosystem"`
 	} `json:"package"`
-	Ranges   []osvRange `json:"ranges"`
-	Versions []string   `json:"versions"`
+	Ranges   []osvRange    `json:"ranges"`
+	Versions []string      `json:"versions"`
+	Severity []osvSeverity `json:"severity"`
 }
 
 type osvRange struct {
@@ -215,11 +219,11 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
-	return convertVulns(queryResp.Vulns), nil
+	return convertVulns(queryResp.Vulns, req.Package), nil
 }
 
-// convertVulns transforms OSV API vulnerabilities to our internal format.
-func convertVulns(vulns []osvVuln) []Vulnerability {
+// convertVulns transforms OSV API vulnerabilities, found for pkg, to our internal format.
+func convertVulns(vulns []osvVuln, pkg Package) []Vulnerability {
 	result := make([]Vulnerability, 0, len(vulns))
 	for i := range vulns {
 		v := &vulns[i]
@@ -230,8 +234,7 @@ func convertVulns(vulns []osvVuln) []Vulnerability {
 			Aliases: v.Aliases,
 		}
 
-		// Extract severity from CVSS scores
-		vuln.Severity = extractSeverity(v.Severity)
+		vuln.Severity = recordSeverity(v, pkg)
 
 		// Find fixed version
 		vuln.Fixed = findFixedVersion(v.Affected)
@@ -250,68 +253,6 @@ func convertVulns(vulns []osvVuln) []Vulnerability {
 		result = append(result, vuln)
 	}
 	return result
-}
-
-// extractSeverity determines the severity from CVSS scores.
-func extractSeverity(severities []osvSeverity) Severity {
-	for _, s := range severities {
-		if s.Type == "CVSS_V3" || s.Type == "CVSS_V2" {
-			// Parse CVSS score to determine severity
-			// CVSS V3 severity mapping:
-			// 9.0-10.0: Critical
-			// 7.0-8.9: High
-			// 4.0-6.9: Medium
-			// 0.1-3.9: Low
-			return parseCVSSSeverity(s.Score)
-		}
-	}
-	return SeverityUnknown
-}
-
-// parseCVSSSeverity extracts severity from a CVSS vector or score.
-func parseCVSSSeverity(score string) Severity {
-	// Look for severity indicator in CVSS vector string
-	upper := strings.ToUpper(score)
-
-	// Check for embedded severity in vector
-	if strings.Contains(upper, "CRITICAL") {
-		return SeverityCritical
-	}
-	if strings.Contains(upper, "HIGH") {
-		return SeverityHigh
-	}
-	if strings.Contains(upper, "MEDIUM") {
-		return SeverityMedium
-	}
-	if strings.Contains(upper, "LOW") {
-		return SeverityLow
-	}
-
-	// Try to extract numeric score from CVSS vector
-	// Format: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H
-	// Or just a numeric score like "9.8"
-	var numScore float64
-	if _, err := fmt.Sscanf(score, "%f", &numScore); err == nil {
-		return scoreToSeverity(numScore)
-	}
-
-	return SeverityUnknown
-}
-
-// scoreToSeverity converts a numeric CVSS score to severity level.
-func scoreToSeverity(score float64) Severity {
-	switch {
-	case score >= 9.0:
-		return SeverityCritical
-	case score >= 7.0:
-		return SeverityHigh
-	case score >= 4.0:
-		return SeverityMedium
-	case score > 0:
-		return SeverityLow
-	default:
-		return SeverityUnknown
-	}
 }
 
 // findFixedVersion extracts the fixed version from affected ranges.

@@ -1,0 +1,24 @@
+{
+  "id": "BIT-django-2021-33203",
+  "modified": "2026-09-08T08:46:27.241999808Z",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Bitnami",
+        "name": "django"
+      },
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:N/A:N"
+        }
+      ]
+    }
+  ],
+  "database_specific": {
+    "cpes": [
+      "cpe:2.3:a:djangoproject:django:*:*:*:*:*:*:*:*"
+    ],
+    "severity": "Medium"
+  }
+}
