@@ -28,6 +28,35 @@ type Extension struct {
 	DeclaredIn    string `json:"declared_in,omitempty"`
 }
 
+// Override kinds as they appear in Override.Type.
+const (
+	OverrideSingleVersion   = "single_version"
+	OverrideMultipleVersion = "multiple_version"
+)
+
+// Location renders where the override is declared as file:line:column, naming
+// root for an override in the root MODULE.bazel.
+func (o Override) Location(root string) string {
+	file := root
+	if o.DeclaredIn != "" {
+		file = o.DeclaredIn
+	}
+	return fmt.Sprintf("%s:%d:%d", file, o.Line, o.Column)
+}
+
+// SkipReason says why bz leaves a module with this override alone.
+func (o Override) SkipReason() string {
+	switch {
+	case o.Type == OverrideSingleVersion && o.Pins:
+		return "the bazel_dep version has no effect"
+	case o.Type == OverrideSingleVersion:
+		return "bz queries only its own registry, not the override's"
+	case o.Type == OverrideMultipleVersion:
+		return "dependents are moved to an allowed version; bz does not choose among them"
+	}
+	return "Bazel does not take it from the registry"
+}
+
 // Override is a simplified override for output.
 type Override struct {
 	Type       string `json:"type"`
@@ -99,14 +128,14 @@ func overrideToSummary(o ast.Override) Override {
 
 	switch v := o.(type) {
 	case *ast.SingleVersionOverride:
-		ov.Type = "single_version"
+		ov.Type = OverrideSingleVersion
 		ov.Registry = v.Registry
 		if v.Version.String() != "" {
 			ov.Detail = v.Version.String()
 			ov.Pins = true
 		}
 	case *ast.MultipleVersionOverride:
-		ov.Type = "multiple_version"
+		ov.Type = OverrideMultipleVersion
 		ov.Registry = v.Registry
 		versions := make([]string, 0, len(v.Versions))
 		for _, ver := range v.Versions {

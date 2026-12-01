@@ -456,7 +456,7 @@ func WriteFileIfUnchanged(path string, original, data []byte) error {
 // its own registry.
 func (f *File) VersionOverride(name string) (Override, bool) {
 	for _, ov := range f.OverridesFor(name) {
-		if ov.Type == "single_version" && !ov.Pins && ov.Registry == "" {
+		if ov.Type == OverrideSingleVersion && !ov.Pins && ov.Registry == "" {
 			continue
 		}
 		return ov, true
