@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -97,7 +98,7 @@ func TestFixedVersion(t *testing.T) {
 }
 
 func TestSuggestFix(t *testing.T) {
-	reg := registry.NewMockRegistry(map[string]*registry.Metadata{
+	reg := metadataRegistry{
 		"rules_go": {
 			Versions:       []string{"0.46.0", "0.49.0", "0.50.0-rc1", "0.50.0", "0.50.1", "0.51.0"},
 			YankedVersions: map[string]string{"0.50.0": "broken"},
@@ -112,7 +113,7 @@ func TestSuggestFix(t *testing.T) {
 		"build":     {Versions: []string{"1.0", "1.1+bcr.1", "1.2"}, YankedVersions: map[string]string{"1.1": "broken"}},
 		"bad.name.": {Versions: []string{"1.0", "1.1"}},
 		"badevent":  {Versions: []string{"1.0", "1.1"}},
-	})
+	}
 	tests := []struct {
 		name, module, current, setting string
 		vulns                          []osv.Vulnerability
@@ -211,6 +212,28 @@ func TestSuggestFix(t *testing.T) {
 		})
 	}
 }
+
+// metadataRegistry serves module metadata from a map. A real registry rejects
+// invalid module names before suggestFix sees them; this one does not.
+type metadataRegistry map[string]*registry.Metadata
+
+func (m metadataRegistry) GetMetadata(_ context.Context, name string) (*registry.Metadata, error) {
+	if meta, ok := m[name]; ok {
+		return meta, nil
+	}
+	return nil, registry.ErrModuleNotFound
+}
+
+func (metadataRegistry) GetModuleBazel(context.Context, string, string) ([]byte, error) {
+	return nil, errors.New("not used by audit")
+}
+
+func (metadataRegistry) ListModules(context.Context) ([]string, error) {
+	return nil, errors.New("not used by audit")
+}
+
+func (metadataRegistry) Type() string   { return "test" }
+func (metadataRegistry) String() string { return "test registry" }
 
 // auditRegistry writes a file registry holding metadata for one module,
 // points BZ_REGISTRY at it and returns its path.
