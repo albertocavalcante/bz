@@ -113,6 +113,7 @@ func TestSuggestFix(t *testing.T) {
 		"build":     {Versions: []string{"1.0", "1.1+bcr.1", "1.2"}, YankedVersions: map[string]string{"1.1": "broken"}},
 		"bad.name.": {Versions: []string{"1.0", "1.1"}},
 		"badevent":  {Versions: []string{"1.0", "1.1"}},
+		"snap":      {Versions: []string{"1.0.0", "snapshot"}},
 	}
 	tests := []struct {
 		name, module, current, setting string
@@ -122,32 +123,32 @@ func TestSuggestFix(t *testing.T) {
 		{
 			"lowest stable unyanked unaffected version", "rules_go", "0.46.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("0.50.0")}},
-			AuditFix{Target: "0.50.1", Latest: "0.51.0", Command: "bz mod update rules_go"},
+			AuditFix{Target: "0.50.1", Command: "bz mod update rules_go@0.50.1"},
 		},
 		{
 			"registry set by a flag", "rules_go", "0.46.0", "--registry",
 			[]osv.Vulnerability{{Ranges: fixedIn("0.50.0")}},
-			AuditFix{Target: "0.50.1", Latest: "0.51.0", Command: "bz mod update rules_go", Note: "this audit read the registry set by --registry; run the command with the same --registry"},
+			AuditFix{Target: "0.50.1", Command: "bz mod update rules_go@0.50.1", Note: "this audit read the registry set by --registry; run the command with the same --registry"},
 		},
 		{
 			"fixes compared in Bazel order", "order", "0.8.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("0.9.0")}, {Ranges: fixedIn("0.10.0")}},
-			AuditFix{Target: "0.10.0", Latest: "0.10.0", Command: "bz mod update order"},
+			AuditFix{Target: "0.10.0", Command: "bz mod update order@0.10.0"},
 		},
 		{
 			"never a downgrade", "down", "1.1", "",
 			[]osv.Vulnerability{{Ranges: events(osv.Event{Introduced: "1.0"}, osv.Event{Fixed: "1.2"})}},
-			AuditFix{Target: "1.2", Latest: "1.2", Command: "bz mod update down"},
+			AuditFix{Target: "1.2", Command: "bz mod update down@1.2"},
 		},
 		{
 			"yanked under another build spelling", "build", "1.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1")}},
-			AuditFix{Target: "1.2", Latest: "1.2", Command: "bz mod update build"},
+			AuditFix{Target: "1.2", Command: "bz mod update build@1.2"},
 		},
 		{
-			"latest affected again", "reopened", "1.0", "",
+			"fix below a version affected again", "reopened", "1.0", "",
 			[]osv.Vulnerability{{Ranges: append(fixedIn("1.1"), events(osv.Event{Introduced: "2.0"})...)}},
-			AuditFix{Target: "1.1", Latest: "2.0", Problem: "bz mod update would move to 2.0, which is still affected; set the version in MODULE.bazel"},
+			AuditFix{Target: "1.1", Command: "bz mod update reopened@1.1"},
 		},
 		{
 			"no fixed version in the registry", "unfixed", "1.0", "",
@@ -157,17 +158,17 @@ func TestSuggestFix(t *testing.T) {
 		{
 			"only a prerelease fixes it", "preonly", "1.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1-rc1")}},
-			AuditFix{Target: "1.1-rc1", Problem: "bz mod update would keep 1.0; set the version in MODULE.bazel"},
+			AuditFix{Target: "1.1-rc1", Command: "bz mod update preonly@1.1-rc1"},
 		},
 		{
 			"stable preferred over a lower prerelease", "prefer", "1.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1-rc1")}},
-			AuditFix{Target: "1.1", Latest: "1.1", Command: "bz mod update prefer"},
+			AuditFix{Target: "1.1", Command: "bz mod update prefer@1.1"},
 		},
 		{
 			"stable kept when a lower prerelease comes later", "stable1st", "1.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1-rc1")}},
-			AuditFix{Target: "1.1", Latest: "1.1", Command: "bz mod update stable1st"},
+			AuditFix{Target: "1.1", Command: "bz mod update stable1st@1.1"},
 		},
 		{
 			"module missing from the registry", "absent", "1.0", "",
@@ -190,6 +191,11 @@ func TestSuggestFix(t *testing.T) {
 			AuditFix{Problem: `cannot compare versions: "1.0_beta" is not a Bazel version`},
 		},
 		{
+			"target the MODULE.bazel parser cannot write", "snap", "1.0.0", "",
+			[]osv.Vulnerability{{Ranges: fixedIn("1.1")}},
+			AuditFix{Target: "snapshot", Problem: `bz mod update cannot write snapshot: bz MODULE.bazel parser does not support this Bazel version: "snapshot"`},
+		},
+		{
 			"bazel_dep without a version", "rules_go", "", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("0.50.0")}},
 			AuditFix{Problem: "the bazel_dep has no version, so bz cannot tell which versions are affected"},
@@ -197,7 +203,7 @@ func TestSuggestFix(t *testing.T) {
 		{
 			"no command for an invalid module name", "bad.name.", "1.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1")}},
-			AuditFix{Target: "1.1", Latest: "1.1", Problem: "the module name is not valid, so no command is suggested"},
+			AuditFix{Target: "1.1", Problem: "the module name is not valid, so no command is suggested"},
 		},
 	}
 	for _, tt := range tests {
@@ -269,8 +275,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 		"\n"+
 		"Suggested fixes:\n"+
 		"  rules_go 0.9.0 -> 0.10.0, the lowest registry version none of these vulnerabilities affect\n"+
-		"    bz mod update rules_go\n"+
-		"    (moves to 0.11.0, the latest version, also unaffected)\n"+
+		"    bz mod update rules_go@0.10.0\n"+
 		"    note: this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
@@ -296,7 +301,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	assert.Equal(t, "0.10.0", got.Vulnerabilities[0].Fixed)
 	assert.Equal(t, "0.9.1", got.Vulnerabilities[1].Fixed)
 	assert.Equal(t, "Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07 and more words", got.Vulnerabilities[0].Summary)
-	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Latest: "0.11.0", Command: "bz mod update rules_go",
+	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
 		Note: "this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY"}}, got.Fixes)
 }
 
@@ -316,7 +321,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 		Fixes []AuditFix `json:"fixes"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
-	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Latest: "0.11.0", Command: "bz mod update rules_go",
+	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
 		Note: "this audit read the registry set by --registry; run the command with the same --registry"}}, got.Fixes)
 }
 

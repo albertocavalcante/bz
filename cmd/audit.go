@@ -61,8 +61,8 @@ each one that was not, with the reason.
 module's version, and suggests per module the lowest non-yanked registry
 version that none of the reported vulnerabilities affect, compared in Bazel
 version order; only advisories with SEMVER ranges of introduced and fixed
-events can be compared. It prints "bz mod update <module>" when the version
-that command moves to is also unaffected; otherwise it says why not.
+events can be compared. Each suggestion comes with the command that applies
+it, "bz mod update <module>@<target>", or says why there is none.
 --json includes the same suggestions under "fixes".
 
 Exit status is non-zero when vulnerabilities are found, when any lookup fails,

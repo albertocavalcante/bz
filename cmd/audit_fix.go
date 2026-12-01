@@ -27,9 +27,7 @@ type AuditFix struct {
 	// Target is the lowest non-yanked registry version, stable if any is,
 	// that none of the module's reported vulnerabilities affects.
 	Target string `json:"target,omitempty"`
-	// Latest is the version bz mod update would move to.
-	Latest string `json:"latest,omitempty"`
-	// Command is set when Latest is also unaffected, so running it fixes them.
+	// Command moves the module to Target: bz mod update <module>@<target>.
 	Command string `json:"command,omitempty"`
 	// Note qualifies Command, such as the registry setting it needs.
 	Note string `json:"note,omitempty"`
@@ -202,7 +200,7 @@ func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, cov M
 		return suggestFix(ctx, reg, name, current, vulns, registrySetting)
 	}
 	fix := suggestFix(ctx, reg, name, current, vulns, "")
-	fix.Latest, fix.Command, fix.Note = "", "", ""
+	fix.Command, fix.Note = "", ""
 	if fix.Target != "" {
 		fix.Problem = "to move to it, " + edit
 	}
@@ -263,28 +261,20 @@ func suggestFix(ctx context.Context, reg registry.Registry, name, current string
 		return fix
 	}
 
-	latest, kind, err := bzversion.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
-	if err != nil {
-		fix.Problem = "cannot tell which version bz mod update would choose: " + err.Error()
+	// bz mod update <module>@<version> refuses a version its MODULE.bazel
+	// parser cannot write; RegistryUpgrade makes the same check.
+	if _, _, err := bzversion.RegistryUpgrade(current, []string{fix.Target}, nil); err != nil {
+		fix.Problem = "bz mod update cannot write " + fix.Target + ": " + err.Error()
 		return fix
 	}
-	if !kind.IsUpgrade() {
-		fix.Problem = "bz mod update would keep " + current + "; set the version in MODULE.bazel"
-		return fix
-	}
-	fix.Latest = latest
-	// lowestUnaffected already evaluated latest, so this cannot fail.
-	switch ok, _ := unaffected(latest); {
-	case !ok:
-		fix.Problem = fmt.Sprintf("bz mod update would move to %s, which is still affected; set the version in MODULE.bazel", latest)
-	case coord.ValidateModuleName(name) != nil:
+	if coord.ValidateModuleName(name) != nil {
 		fix.Problem = "the module name is not valid, so no command is suggested"
-	default:
-		fix.Command = "bz mod update " + name
-		if registrySetting != "" {
-			// The URL may carry credentials, so only the setting is named.
-			fix.Note = "this audit read the registry set by " + registrySetting + "; run the command with the same " + registrySetting
-		}
+		return fix
+	}
+	fix.Command = "bz mod update " + name + "@" + fix.Target
+	if registrySetting != "" {
+		// The URL may carry credentials, so only the setting is named.
+		fix.Note = "this audit read the registry set by " + registrySetting + "; run the command with the same " + registrySetting
 	}
 	return fix
 }
@@ -337,7 +327,6 @@ func printAuditFixes(w io.Writer, fixes []AuditFix) {
 		}
 		// The command stands alone on its line so it can be copied as is.
 		fmt.Fprintf(w, "    %s\n", f.Command)
-		fmt.Fprintf(w, "    (moves to %s, the latest version, also unaffected)\n", display.Escape(f.Latest))
 		if f.Note != "" {
 			fmt.Fprintf(w, "    note: %s\n", display.Escape(f.Note))
 		}

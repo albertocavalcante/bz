@@ -354,10 +354,12 @@ func TestAudit_OverridesDecideWhatIsQueried(t *testing.T) {
 bazel_dep(name = "zlib", version = "1.2.11")
 bazel_dep(name = "abseil-cpp", version = "20240722.0")
 bazel_dep(name = "bzip2", version = "1.0.8")
+bazel_dep(name = "rules_cc")
 
 single_version_override(module_name = "zlib", version = "1.2.11", registry = "https://registry.example.invalid")
 multiple_version_override(module_name = "abseil-cpp", versions = ["20240116.2", "20240722.0"])
 multiple_version_override(module_name = "bzip2", versions = ["1.0.6", "1.0.9"])
+multiple_version_override(module_name = "rules_cc", versions = ["0.0.9"])
 `)
 	upstreamRegistry(t)
 	queries := osvRecorder(t, func(string) string { return `{}` })
@@ -370,9 +372,10 @@ multiple_version_override(module_name = "bzip2", versions = ["1.0.6", "1.0.9"])
 	const multiple = "dependents are moved to an allowed version; bz does not choose among them"
 	assert.Equal(t, []ModuleCoverage{
 		{Module: "zlib", Version: "1.2.11", Status: "unmatchable",
-			Reason: "overridden (single_version) at MODULE.bazel:7:1: Bazel fetches it from the override's registry, which bz does not query"},
-		{Module: "abseil-cpp", Version: "20240722.0", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:8:1: " + multiple},
-		{Module: "bzip2", Version: "1.0.8", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:9:1: " + multiple},
+			Reason: "overridden (single_version) at MODULE.bazel:8:1: Bazel fetches it from the override's registry, which bz does not query"},
+		{Module: "abseil-cpp", Version: "20240722.0", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:9:1: " + multiple},
+		{Module: "bzip2", Version: "1.0.8", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:10:1: " + multiple},
+		{Module: "rules_cc", Version: "", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:11:1: " + multiple},
 	}, got.Modules)
 	assert.Empty(t, queries())
 }

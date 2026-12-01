@@ -64,14 +64,14 @@ func planQuery(ctx context.Context, f *module.File, reg registry.Registry, ecosy
 	if ov, ok := f.VersionOverride(name); ok {
 		looked, lookup := ov.LookupVersion(version)
 		switch {
-		case lookup && ov.Type != module.OverrideMultipleVersion:
-			cov.Version = looked
-		case lookup || !ov.FromDefaultRegistry():
+		case ov.Type == module.OverrideMultipleVersion || !ov.FromDefaultRegistry():
 			reason := ov.SkipReason()
 			if ov.Registry != "" {
 				reason = "Bazel fetches it from the override's registry, which bz does not query"
 			}
 			return unmatchable(fmt.Sprintf("overridden (%s) at %s: %s", ov.Kind(), ov.Location(filepath.Base(f.Path)), reason))
+		case lookup:
+			cov.Version = looked
 		}
 	}
 	if cov.Version == "" {
