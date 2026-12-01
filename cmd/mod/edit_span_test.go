@@ -251,7 +251,7 @@ func TestUpdateCmd_DuplicateSameNameDeps(t *testing.T) {
 	defer func() { registryFlag = oldRegistry }()
 	updateDryRun = false
 
-	p := writeModule(t, "bazel_dep(name = \"a\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n", 0o644)
+	p := writeModule(t, "bazel_dep(name = \"a\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\", repo_name = \"a2\")\n", 0o644)
 	var out bytes.Buffer
 	updateCmd.SetOut(&out)
 	defer updateCmd.SetOut(os.Stdout)
@@ -260,6 +260,6 @@ func TestUpdateCmd_DuplicateSameNameDeps(t *testing.T) {
 
 	got, err := os.ReadFile(p)
 	require.NoError(t, err)
-	assert.Equal(t, "bazel_dep(name = \"a\", version = \"1.1.0\")\nbazel_dep(name = \"a\", version = \"1.1.0\")\n", string(got))
+	assert.Equal(t, "bazel_dep(name = \"a\", version = \"1.1.0\")\nbazel_dep(name = \"a\", version = \"1.1.0\", repo_name = \"a2\")\n", string(got))
 	assert.Equal(t, 1, strings.Count(out.String(), "Updated a:"))
 }

@@ -46,7 +46,7 @@ func (w *Workspace) capture(ctx context.Context, modulePath string) (map[string]
 		return nil, fmt.Errorf("parse error: failed to read %s: %w", modulePath, err)
 	}
 	result, err := ast.ParseContent(modulePath, content)
-	w.File, err = loadParsed(modulePath, result, err)
+	w.File, err = loadWorkspaceRoot(modulePath, result, err)
 	if err != nil {
 		return nil, err
 	}

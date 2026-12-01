@@ -35,8 +35,9 @@ func TestPreviewVersionCapturesIncludedFile(t *testing.T) {
 	const before = "# comment with a closing paren )\r\nbazel_dep(\r\n    name = 'a',\r\n    version = '1.0.0',  # keep this\r\n)\r\n# end"
 	tree := &trackingFS{
 		MapFS: fstest.MapFS{
-			"MODULE.bazel":        {Data: []byte("include(\"//dep:rules.MODULE.bazel\")\ninclude(\"//:nested.MODULE.bazel\")\n")},
-			"nested.MODULE.bazel": {Data: []byte("include(\"//dep:rules.MODULE.bazel\")\n")},
+			"MODULE.bazel":        {Data: []byte("include(\"//dep:rules.MODULE.bazel\")\ninclude(\"//:nested.MODULE.bazel\")\ninclude(\"//:shared.MODULE.bazel\")\n")},
+			"nested.MODULE.bazel": {Data: []byte("include(\"//:shared.MODULE.bazel\")\n")},
+			"shared.MODULE.bazel": {Data: []byte("register_toolchains(\"//:t\")\n")},
 			path:                  {Data: []byte(before)},
 			"unused.MODULE.bazel": {Data: []byte("not opened")},
 		},
@@ -48,7 +49,7 @@ func TestPreviewVersionCapturesIncludedFile(t *testing.T) {
 		Path: path, Line: 2, Column: 1, CurrentVersion: "1.0.0", Changed: true,
 		Before: []byte(before), After: []byte(strings.Replace(before, "'1.0.0'", "'2.0.0'", 1)),
 	}, edit)
-	require.Equal(t, map[string]int{"MODULE.bazel": 1, "nested.MODULE.bazel": 1, path: 1}, tree.opens)
+	require.Equal(t, map[string]int{"MODULE.bazel": 1, "nested.MODULE.bazel": 1, "shared.MODULE.bazel": 1, path: 1}, tree.opens)
 
 	edit.Before[0] = '!'
 	require.Equal(t, byte('#'), edit.After[0])
@@ -168,4 +169,18 @@ func TestPreviewVersionCancellation(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, workspace.Edit{}, edit)
 	require.Equal(t, 1, tree.opens["MODULE.bazel"], "a canceled call may not open another file")
+}
+
+func TestPreviewVersion_NodepFileIncludedTwiceCountsOnce(t *testing.T) {
+	t.Parallel()
+	tree := fstest.MapFS{
+		"MODULE.bazel":   {Data: []byte("include(\"//:d.MODULE.bazel\")\ninclude(\"//:d.MODULE.bazel\")\n")},
+		"d.MODULE.bazel": {Data: []byte("bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n")},
+	}
+
+	edit, err := workspace.PreviewVersion(t.Context(), tree, "b", "2")
+
+	require.NoError(t, err)
+	require.Equal(t, "d.MODULE.bazel", edit.Path)
+	require.Equal(t, "bazel_dep(name = \"b\", version = \"2\", repo_name = None)\n", string(edit.After))
 }

@@ -212,12 +212,27 @@ func (e *AlreadyDeclaredError) Error() string {
 	return fmt.Sprintf("%s is already declared in %s:%d", e.Name, e.File, e.Line)
 }
 
+// CheckRepoNameFree returns an error when an existing bazel_dep already uses
+// name as its repo name, which a new bazel_dep for module name would collide with.
+func (w *Workspace) CheckRepoNameFree(name string) error {
+	if s, ok := w.File.repoNameSite(name); ok {
+		return &RepoNameInUseError{Module: name, RepoName: name, UsedAt: s.String(), File: s.file}
+	}
+	return nil
+}
+
 // AddDeps appends deps to the root MODULE.bazel, using its line endings. It
-// refuses a module that is already declared in the root or any included file.
+// refuses a module that is already declared in the root or any included file,
+// and one whose repo name an existing bazel_dep already uses.
 func (w *Workspace) AddDeps(deps []DepSpec) error {
 	for _, d := range deps {
 		if decls := w.File.Declarations(d.Name); len(decls) > 0 {
 			return &AlreadyDeclaredError{Name: d.Name, File: w.RelPath(decls[0]), Line: decls[0].Pos.Start.Line}
+		}
+	}
+	for _, d := range deps {
+		if err := w.CheckRepoNameFree(d.Name); err != nil {
+			return err
 		}
 	}
 	rel := filepath.Base(w.File.Path)

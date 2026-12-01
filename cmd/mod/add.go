@@ -95,6 +95,10 @@ func runAdd(cmd *cobra.Command, args []string) error {
 			continue
 		}
 
+		if err := ws.CheckRepoNameFree(name); err != nil {
+			return err
+		}
+
 		toAdd = append(toAdd, depToAdd{name: name, version: version})
 	}
 

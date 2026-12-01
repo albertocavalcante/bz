@@ -35,9 +35,12 @@ type Edit struct {
 
 // PreviewVersion proposes replacing the version of one existing bazel_dep,
 // looking in MODULE.bazel at the root of fsys and following its include calls.
-// A declaration in a file included more than once by the same path is
-// considered once. Separate declarations with the same name are ambiguous,
-// even within a single file.
+// A repo name used by two bazel_dep calls anywhere in the workspace, including
+// through a file included twice, fails with [ErrAmbiguousDependency], as Bazel
+// rejects it. A dependency with repo_name = None creates no repo, so a file that
+// declares one may be included more than once and its declaration counts once.
+// Separate declarations with the same name are ambiguous, even within a single
+// file.
 // If the version literal already has the requested value, the result has
 // equal Before and After bytes and Changed is false.
 //

@@ -834,7 +834,7 @@ func TestUpdateCmd_DryRunSkipsUneditableDuplicate(t *testing.T) {
 	files := map[string]string{
 		"MODULE.bazel": "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\n",
 		"d/x.MODULE.bazel": `bazel_dep(name = "a", version = "1.0.0")
-bazel_dep(name = "a")
+bazel_dep(name = "a", repo_name = "a2")
 bazel_dep(name = "c", version = "1.0.0", repo_name = "first_c")
 bazel_dep(name = "c", version = "", repo_name = "second_c")
 `,
