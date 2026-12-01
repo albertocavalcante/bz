@@ -1,10 +1,16 @@
 package mod
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/modsync"
 )
@@ -104,4 +110,25 @@ func TestWriteFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSyncList_EscapesWorkflowTextFromTheConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "bz.star")
+	require.NoError(t, os.WriteFile(cfg, []byte(`sync.workflow(
+    name = "w\x1b[2J",
+    description = "d\x1b]0;x\x07",
+    origin = registry.http("https://bcr.bazel.build"),
+    destination = registry.file("./out"),
+    modules = ["a"],
+)
+`), 0o644))
+	var out bytes.Buffer
+	syncCmd.SetOut(&out)
+	syncList, syncConfig = true, cfg
+	t.Cleanup(func() { syncCmd.SetOut(os.Stdout); syncList, syncConfig = false, "" })
+
+	require.NoError(t, syncCmd.RunE(syncCmd, nil))
+
+	assert.Equal(t, "Available workflows:\n  w\\x1b[2J - d\\x1b]0;x\\x07\n", out.String())
 }

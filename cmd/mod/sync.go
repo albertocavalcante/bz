@@ -98,9 +98,9 @@ func runSync(cmd *cobra.Command, args []string) error {
 		for _, name := range workflows {
 			w := svc.GetWorkflow(name)
 			if w != nil && w.Description != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s - %s\n", name, w.Description)
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s - %s\n", display.Escape(name), display.Escape(w.Description))
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", name)
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", display.Escape(name))
 			}
 		}
 		return nil

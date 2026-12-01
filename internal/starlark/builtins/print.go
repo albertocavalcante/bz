@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // PrintFunc is a function type for custom print handlers.
@@ -52,7 +54,8 @@ func printImpl(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple
 		parts = append(parts, fmt.Sprintf("%s=%s", key, formatValue(kv[1])))
 	}
 
-	msg := strings.Join(parts, " ")
+	// A bz.star runs on every config load, so what it prints is untrusted.
+	msg := display.EscapeKeepLayout(strings.Join(parts, " "))
 
 	// Use custom print function if set, otherwise use fmt.Println
 	if fn := GetPrintFunc(thread); fn != nil {

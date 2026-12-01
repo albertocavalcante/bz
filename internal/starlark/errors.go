@@ -42,7 +42,9 @@ type Error struct {
 	Help string
 }
 
-// Error implements the error interface.
+// Error implements the error interface. Text from the script is untrusted, so
+// it is escaped here. fail() messages arrive already escaped by
+// FailError.Error; escaping is idempotent.
 func (e *Error) Error() string {
 	var b strings.Builder
 

@@ -59,3 +59,14 @@ func TestEscapeJSON_KeepsSyntax(t *testing.T) {
 
 	assert.Equal(t, string(b), string(EscapeJSON(b)))
 }
+
+func TestEscapeKeepLayout(t *testing.T) {
+	t.Parallel()
+	got := EscapeKeepLayout("a\x1b[2Jb\nc\td\r\u202e")
+	if want := "a\\x1b[2Jb\nc\td\\x0d\\u202e"; got != want {
+		t.Fatalf("EscapeKeepLayout() = %q, want %q", got, want)
+	}
+	if got := EscapeKeepLayout("plain\n\ttext"); got != "plain\n\ttext" {
+		t.Fatalf("printable text changed: %q", got)
+	}
+}

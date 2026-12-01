@@ -158,3 +158,11 @@ func TestExec_ErrorTextIsEscaped(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, `dir/\x1b]0;x\x07.star:1:5: undefined: z`, err.Error())
 }
+
+func TestExec_EvaluationErrorTextIsEscaped(t *testing.T) {
+	t.Parallel()
+	_, err := New().ExecSource("/cfg/bz.star", []byte("x = \"%\\x1b\" % 1\n"))
+
+	require.Error(t, err)
+	assert.Equal(t, `/cfg/bz.star:1:13: unknown conversion %\x1b`, err.Error())
+}
