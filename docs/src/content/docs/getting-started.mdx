@@ -78,8 +78,11 @@ bz version
 
    Output:
    ```
-   rules_go@0.50.1
-   rules_python@0.35.0
+   my_project (0.0.0)
+
+   NAME          VERSION  DEV
+   rules_go      0.50.1
+   rules_python  0.35.0
    ```
 
 4. **Check for updates**
@@ -92,9 +95,10 @@ bz version
 
    Output:
    ```
-   Module         Current  Latest
-   ------         -------  ------
-   rules_go       0.50.1   0.50.2
+   Module        Current  Latest  Update
+   ------        -------  ------  ------
+   rules_go      0.50.1   0.50.2  patch
+   rules_python  0.35.0   0.35.0  -
    ```
 
 5. **Update dependencies**
@@ -133,11 +137,11 @@ bz mod stats
 Output:
 ```
 Dependency Statistics:
-  Direct dependencies:     2
-  Transitive dependencies: 3
-  Total modules:           5
-  Max depth:               2
-  Dev dependencies:        0
+  Direct dependencies:      2
+  Transitive dependencies:  3
+  Total modules:            5
+  Max depth:                2
+  Dev dependencies:         0
 ```
 
 ### Find out why a module is included
@@ -161,12 +165,16 @@ bazel_skylib is required by:
 bz audit
 ```
 
+OSV records are filed under upstream package names, so bz cannot yet match a Bazel module to them: without `--ecosystem`, `bz audit` lists every direct dependency as not checked and exits 1. See the [security guide](/bz/guides/security/#coverage).
+
 ### Check license compliance
 
 ```bash
 bz mod licenses
-bz mod licenses --check --deny=GPL-3.0
+bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
 ```
+
+The Bazel Central Registry has no license data, so against it every module shows `Unknown`.
 
 ## Shell Completions
 

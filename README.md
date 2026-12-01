@@ -62,7 +62,7 @@ bz audit
 | `bz mod info`       | Show module information from registry  |
 | `bz mod update`     | Update dependencies to latest versions |
 | `bz mod outdated`   | Check for newer versions               |
-| `bz mod search`     | Search for modules in registry         |
+| `bz mod search`     | Search a registry that lists modules   |
 | `bz mod sync`       | Sync modules between registries        |
 | `bz mod graph`      | Display dependency graph               |
 | `bz mod stats`      | Show dependency statistics             |

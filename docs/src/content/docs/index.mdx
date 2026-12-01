@@ -82,7 +82,7 @@ bz mod why protobuf              # Why is protobuf included?
 bz audit                         # Vulnerability scan
 bz audit --severity=high         # Only high/critical
 bz mod licenses                  # List all licenses
-bz mod licenses --check --deny=GPL-3.0
+bz mod licenses --check --deny=GPL-3.0-only
 bz sbom --format=cyclonedx       # Generate SBOM
 ```
 
@@ -91,7 +91,7 @@ bz sbom --format=cyclonedx       # Generate SBOM
 ```bash
 bz cache download                # Download dependencies
 bz cache verify                  # Verify cache
-bz mod list --offline            # Use cache only
+bz mod info rules_go --offline    # Read from the cache only
 ```
 
 ## Command Reference
@@ -105,7 +105,7 @@ bz mod list --offline            # Use cache only
 | `bz mod info` | Show module information |
 | `bz mod update` | Update dependencies |
 | `bz mod outdated` | Check for updates |
-| `bz mod search` | Search registry |
+| `bz mod search` | Search a registry that lists its modules (not the BCR) |
 | `bz mod graph` | Dependency graph |
 | `bz mod stats` | Dependency statistics |
 | `bz mod why` | Explain dependency path |
@@ -118,6 +118,7 @@ bz mod list --offline            # Use cache only
 | `bz cache stats` | Cache statistics |
 | `bz cache clear` | Clear cache |
 | `bz doctor` | Environment diagnostics |
+| `bz tui` | Interactive terminal UI |
 | `bz registry ping` | Test connectivity |
 | `bz completion` | Shell completions |
 | `bz version` | Version info |

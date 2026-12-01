@@ -231,7 +231,7 @@ bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.
 
 If a denied license is found:
 ```
-license policy violation: 1 of 4 modules failed the check
+Error: license policy violation: 1 of 4 modules failed the check
   - protobuf@25.3: "GPL-3.0-only" (denied by --deny)
 ```
 Exit code: 1
@@ -244,7 +244,7 @@ bz mod licenses --check --allow=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause
 
 If an unlisted license is found:
 ```
-license policy violation: 1 of 4 modules failed the check
+Error: license policy violation: 1 of 4 modules failed the check
   - custom_module@1.0.0: "Proprietary" (not allowed by --allow)
 ```
 Exit code: 1

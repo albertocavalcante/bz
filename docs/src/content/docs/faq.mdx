@@ -11,7 +11,7 @@ bz is a command-line tool for managing Bazel modules. It allows you to search, i
 
 ### How is bz different from bazel mod?
 
-`bazel mod` is built into Bazel and handles dependency resolution for your project. bz is a separate tool focused on registry management - searching modules, viewing details, and syncing/mirroring registries.
+`bazel mod` is built into Bazel and resolves and inspects the dependency graph of your project. bz is a separate tool: it edits `MODULE.bazel` (`add`, `rm`, `update`), reports on dependencies (`outdated`, `graph`, `why`, `licenses`, `audit`, `sbom`), manages an offline cache, and syncs or mirrors registries. It reads registries and `MODULE.bazel` files itself and does not run Bazel.
 
 ### Does bz replace Bazel?
 
@@ -29,11 +29,11 @@ Starlark is:
 
 ### Can I use YAML or JSON instead?
 
-bz primarily uses Starlark configuration (`bz.star`), which provides consistency with the Bazel ecosystem. bz also supports TOML configuration via `.bz.toml` for users who prefer a simpler format. See the [TOML Config](/bz/configuration/toml/) page for details.
+bz primarily uses Starlark configuration (`bz.star`) for sync workflows, which provides consistency with the Bazel ecosystem. Settings such as the network mode, registry URL and cache directory live in TOML (`.bz.toml`). See the [TOML Config](/bz/configuration/toml/) page for details.
 
 ### Where does bz look for the config file?
 
-By default, bz looks for `bz.star` in the current directory. Use `--config` to specify a different path:
+By default, bz looks for `bz.star`, then `.bz/config.star`, in the current directory, then `~/.config/bz/config.star`. Use `--config` to specify a different path:
 
 ```bash
 bz mod sync --config /path/to/config.star --workflow myworkflow
@@ -44,9 +44,9 @@ bz mod sync --config /path/to/config.star --workflow myworkflow
 ### What registries does bz support?
 
 bz supports:
-- **HTTP/HTTPS** - Any BCR-compatible HTTP registry
-- **File** - Local filesystem paths
-- **Git** - Git repositories
+- **HTTP/HTTPS** - Any BCR-compatible HTTP registry, as a source or a destination
+- **File** - Local filesystem paths, as a source or a destination
+- **Git** - Git repositories, as a sync destination only (a `registry.git` origin fails with "module not found")
 
 ### Can I use private registries?
 
@@ -118,8 +118,8 @@ sync.workflow(
 The module might not exist in the source registry. Check with:
 
 ```bash
-bz mod search <module-name>
 bz mod info <module-name>
+bz mod search <module-name>   # only on a registry that can list its modules; not the BCR
 ```
 
 ### How do I debug sync issues?

@@ -3,6 +3,8 @@ title: bz mod search
 description: Search for modules in the registry
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 Search for Bazel modules by name in the configured registry.
 
 ## Synopsis
@@ -13,7 +15,13 @@ bz mod search <query> [flags]
 
 ## Description
 
-The `search` command queries the registry for modules matching the search query. It searches module names and returns a list of matching modules with their descriptions.
+The `search` command lists the modules of a registry whose names match the query. Matching is fuzzy on module names; results are sorted exact match first, then prefix matches, then alphabetically. It prints names only (add `-v` for the latest version and homepage); it does not print descriptions.
+
+The registry must be able to list its modules: a `modules/index.json` file, a web server directory listing (Apache or nginx autoindex), or a local registry directory.
+
+<Aside type="caution">
+The Bazel Central Registry serves neither an index nor a directory listing, so `bz mod search` does not work against it. The command prints that the registry "does not support module listing" and exits 0. Use `bz mod info <module>` when you know the name, or search a registry you host or a local one with `--registry`.
+</Aside>
 
 ## Arguments
 
@@ -25,68 +33,62 @@ The `search` command queries the registry for modules matching the search query.
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--registry` | `-r` | Registry URL to search (default: BCR) |
-| `--limit` | `-l` | Maximum results to return (default: 20) |
-| `--json` | | Output as JSON |
+| `--limit` | `-n` | Maximum number of results (default: 20) |
+| `--verbose` | `-v` | Show the latest version (and homepage, when present) of each result |
+| `--registry` | | Registry URL or local path to search (global flag) |
+
+There is no `--json` output.
 
 ## Examples
 
-### Basic Search
+### Search a Local Registry
 
 ```bash
-bz mod search rules_go
+bz mod search rules --registry /path/to/registry
 ```
 
 Output:
 ```
-rules_go - Go rules for Bazel
+Found 2 module(s) matching "rules":
+
+  rules_go
+  rules_python
+
+Use -v for version info, or 'bz mod info <module>' for details.
 ```
 
-### Search with Pattern
+### Show Versions
 
 ```bash
-bz mod search rules_
+bz mod search rules -v --registry /path/to/registry
 ```
 
 Output:
 ```
-rules_go - Go rules for Bazel
-rules_python - Python rules for Bazel
-rules_rust - Rust rules for Bazel
-rules_cc - C/C++ rules for Bazel
-rules_java - Java rules for Bazel
-...
-```
+Found 2 module(s) matching "rules":
 
-### Search Custom Registry
-
-```bash
-bz mod search mymodule --registry https://registry.example.com
-```
-
-### JSON Output
-
-```bash
-bz mod search rules_go --json
-```
-
-Output:
-```json
-{
-  "modules": [
-    {
-      "name": "rules_go",
-      "description": "Go rules for Bazel"
-    }
-  ]
-}
+  rules_go                       0.50.1
+  rules_python                   0.35.0
 ```
 
 ### Limit Results
 
 ```bash
-bz mod search rules_ --limit 5
+bz mod search rules --limit 1 --registry /path/to/registry
 ```
+
+Output:
+```
+Found 2 module(s) matching "rules":
+
+  rules_go
+
+Use -v for version info, or 'bz mod info <module>' for details.
+
+Showing 1 of 2 results. Use -n to see more.
+```
+
+When nothing matches, the command prints `No modules found matching "<query>"` and exits 0.
 
 ## See Also
 

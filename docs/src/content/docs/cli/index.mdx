@@ -45,7 +45,7 @@ bz mod search --registry=https://my.registry rules_go
     `cache download`, `cache stats`, `cache verify`, `cache clear`
   </Card>
   <Card title="Utilities" icon="puzzle">
-    `doctor`, `registry ping`, `completion`, `version`
+    `doctor`, `registry ping`, `tui`, `completion`, `version`
   </Card>
 </CardGrid>
 
@@ -88,11 +88,17 @@ Add one or more dependencies to MODULE.bazel.
 bz mod add rules_go@0.50.1
 bz mod add rules_go@0.50.1 rules_python@0.35.0
 bz mod add --dev gazelle@0.38.0
+bz mod add --dry-run rules_go@0.50.1
+bz mod add --no-verify my_module@1.0.0   # skip the registry check
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--dev` | Add as a dev dependency |
+| `--dry-run` | Show what would be added without modifying MODULE.bazel |
+| `--no-verify` | Skip registry validation (for offline use) |
+
+Without `--no-verify`, `bz mod add` checks that the module and version exist in the registry and suggests similar names when the module is not found.
 
 <Aside type="tip">
 Write the module as `name@version`. A version is required.
@@ -130,12 +136,23 @@ bz mod list --json
 **JSON output format:**
 ```json
 {
+  "name": "my_project",
+  "version": "1.0.0",
   "dependencies": [
-    {"name": "rules_go", "version": "0.50.1", "dev_dependency": false},
-    {"name": "gazelle", "version": "0.38.0", "dev_dependency": true}
+    {
+      "name": "rules_go",
+      "version": "0.50.1"
+    },
+    {
+      "name": "gazelle",
+      "version": "0.38.0",
+      "dev_dependency": true
+    }
   ]
 }
 ```
+
+`dev_dependency` appears only on development dependencies.
 
 **`include()` support:** commands that read MODULE.bazel follow `include("//pkg:name.MODULE.bazel")` calls of the root module, so dependencies and overrides declared in included files are listed in evaluation order. Included files are resolved inside the workspace (symlinks cannot leave it) and must end in `.MODULE.bazel`; `module()` cannot appear in them, include cycles are errors, and depth, file count and size are bounded. Any include failure stops the command with one error naming the `include()` call and the file. When a dependency comes from an included file, `bz mod list` adds a `FILE` column and `--json` adds `"declared_in"` (omitted for the root file). `bz mod rm` and `bz mod update` edit the file that declares the dependency (root or included), touching only that statement or version literal, and name the file for edits outside the root; `update` computes every file's new content first and writes them together. `bz mod add` always appends to the root MODULE.bazel and refuses a module that is already declared in any included file. Two `bazel_dep` calls that use the same repo name (the `repo_name`, or the module name when it is not set) are an error wherever they are declared, as in Bazel; including a file twice triggers it too, and the error names both locations. A module declared in more than one file under different repo names is refused by `rm` and `update` until the duplicate is removed by hand.
 
@@ -242,6 +259,8 @@ zlib      1.3.1.bcr.9  1.3.1.bcr.10  non-semver
 
 Search for modules in the registry.
 
+The search needs a registry that can list its modules: a `modules/index.json` file or a web server directory listing (Apache or nginx autoindex), or a local registry directory. **The Bazel Central Registry serves neither, so `bz mod search` does not work against it**: it prints that the registry "does not support module listing" and exits 0. Use `bz mod info <module>` when you know the name, or search a registry you host.
+
 ```bash
 bz mod search rules_go
 bz mod search python
@@ -251,8 +270,10 @@ bz mod search grpc -n 5          # limit to 5 results
 
 | Flag | Description |
 |------|-------------|
-| `-v`, `--verbose` | Show version info for each result |
+| `-v`, `--verbose` | Show the latest version (and homepage, when the registry has one) of each result |
 | `-n`, `--limit` | Maximum number of results (default: 20) |
+
+Matching is fuzzy on module names. Results are sorted exact match first, then prefix matches, then alphabetically. See [`bz mod search`](/bz/cli/mod-search/).
 
 ### `bz mod sync`
 
@@ -266,10 +287,11 @@ bz mod sync --list                     # list available workflows
 
 | Flag | Description |
 |------|-------------|
+| `-w`, `--workflow` | Workflow name to run (alternative to the positional argument) |
 | `-c`, `--config` | Path to config file (default: `bz.star`) |
-| `--dry-run` | Show what would be synced without making changes |
+| `-n`, `--dry-run` | Show what would be synced without making changes |
 | `-l`, `--list` | List available workflows |
-| `--modules` | Override modules to sync (comma-separated) |
+| `-m`, `--modules` | Override modules to sync (comma-separated) |
 | `-v`, `--verbose` | Print detailed progress |
 
 See [Configuration](/bz/configuration/) for details on writing Starlark sync workflows.
@@ -337,11 +359,11 @@ bz mod stats --json
 **Example output:**
 ```
 Dependency Statistics:
-  Direct dependencies:     5
-  Transitive dependencies: 12
-  Total modules:           17
-  Max depth:               4
-  Dev dependencies:        2
+  Direct dependencies:      5
+  Transitive dependencies:  12
+  Total modules:            17
+  Max depth:                4
+  Dev dependencies:         2
 ```
 
 A root dependency whose override takes the module from somewhere other than
@@ -725,6 +747,19 @@ bz registry ping --json
 |------|-------------|
 | `--json` | Output as JSON |
 
+### `bz tui`
+
+Launch an interactive terminal UI for browsing the dependencies in MODULE.bazel and registry search results. If MODULE.bazel is missing, press `n` in the app to create it.
+
+```bash
+bz tui
+bz tui --headless    # non-interactive output, for scripts
+```
+
+| Flag | Description |
+|------|-------------|
+| `--headless` | Run in headless (non-interactive) mode |
+
 ### `bz completion`
 
 Generate shell completion scripts.
@@ -780,9 +815,9 @@ bz version --json
 **JSON output:**
 ```json
 {
-  "version": "0.5.0",
+  "version": "0.1.0-rc.1",
   "commit": "abc1234",
-  "date": "2024-01-15T10:30:00Z"
+  "build_date": "2024-01-15T10:30:00Z"
 }
 ```
 
@@ -803,7 +838,7 @@ Commands that perform checks (`audit`, `cache verify`, `mod licenses --check`) r
 
 | Variable | Description |
 |----------|-------------|
-| `BZ_OFFLINE` | Enable offline mode (`1`, `true`, `yes`) |
+| `BZ_OFFLINE` | Enable offline mode (`1`, `true`, `yes` or `on`; `0`, `false`, `no`, `off` or empty turn it off; any other value is an error) |
 | `BZ_PREFER_OFFLINE` | Enable prefer-offline mode |
 | `BZ_REGISTRY` | Default registry URL |
 | `BZ_CACHE_DIR` | Cache directory path |

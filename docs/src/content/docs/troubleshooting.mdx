@@ -39,26 +39,17 @@ go build -o bz .
 
 ## Configuration Issues
 
-### "failed to load config"
+### "loading config: executing config file"
 
-The Starlark configuration has a syntax error. Check for:
+The Starlark configuration failed to run. The message ends with `file:line:column` and the cause, for example `got end of file, want primary expression` for an unclosed bracket. Check for:
 
 1. **Missing commas** between function arguments
 2. **Unclosed brackets** or parentheses
-3. **Invalid variable names**
+3. **Undefined variable names** (`undefined: name`)
 
-Run with verbose to see the specific error:
+### `"registry" struct has no .name attribute`
 
-```bash
-bz mod sync --workflow dev --verbose
-```
-
-### "undefined: registry"
-
-The `registry` module isn't available. This usually means:
-
-1. You're using an invalid function name
-2. There's a typo in the module name
+You called a function the `registry` module does not have, usually a typo.
 
 Valid registry functions:
 ```starlark partial
@@ -68,9 +59,9 @@ registry.git(url, branch)
 registry.http_put(url, auth)
 ```
 
-### "undefined: env"
+### "undefined: MY_VAR"
 
-The `env()` function requires a string argument:
+The `env()` function takes the variable name as a string:
 
 ```starlark partial
 # Wrong
@@ -80,20 +71,13 @@ token = env(MY_VAR)
 token = env("MY_VAR")
 ```
 
-### Environment variable not accessible
+### `env: "NAME" is not set and no default provided`
 
-By default, only variables with the `BZ_` prefix can be accessed. To use other variables, they must be explicitly allowed.
-
-<Aside type="tip">
-Rename your environment variables to use the `BZ_` prefix:
-```bash
-export BZ_REGISTRY_TOKEN="my-token"
-```
+`env("NAME")` reads any environment variable (the name does not need a `BZ_` prefix) and fails when it is not set. Pass a default to make it optional:
 
 ```starlark
-token = env("BZ_REGISTRY_TOKEN")
+token = env("REGISTRY_TOKEN", default = "")
 ```
-</Aside>
 
 ## Registry Issues
 
@@ -102,20 +86,20 @@ token = env("BZ_REGISTRY_TOKEN")
 The module doesn't exist in the registry. Verify:
 
 ```bash
-# Search for similar names
-bz mod search <partial-name>
-
 # Check the exact name
 bz mod info <exact-name>
+
+# Search for similar names (needs a registry that can list its modules; the BCR cannot)
+bz mod search <partial-name> --registry /path/to/registry
 ```
 
 Common mistakes:
 - `rules-go` vs `rules_go` (underscore, not hyphen)
 - Case sensitivity
 
-### "HTTP 404" errors
+### 404 from a registry
 
-The URL might be incorrect or the module doesn't exist at that path. Check:
+A missing file is reported as `module "<name>" not found`. The URL might be incorrect or the module doesn't exist at that path. Check:
 
 1. Registry URL is correct
 2. Module path exists
@@ -128,7 +112,7 @@ curl -I https://bcr.bazel.build/modules/rules_go/metadata.json
 
 ### "HTTP 403" forbidden
 
-Authentication might be required or incorrect:
+bz has no authentication setting for reading a registry, so a registry that requires it fails with `HTTP 403 from <url>`. Only uploads (`registry.http_put`) take authentication:
 
 ```starlark
 # Check your upload auth configuration (only registry.http_put accepts auth)
