@@ -60,7 +60,8 @@ func TestWhy_OverriddenDirectDependencyIsFoundWithoutRegistry(t *testing.T) {
 	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
 
 	require.NoError(t, whyCmd.RunE(whyCmd, []string{"forked"}))
-	assert.Equal(t, "forked is a direct dependency\n\nforked is required by:\n  m -> forked\n", buf.String())
+	assert.Equal(t, "forked is a direct dependency\n\nforked is required by:\n  m -> forked\n\n"+
+		"note: overridden, so their dependencies were not searched: forked (git)\n", buf.String())
 }
 
 func TestWhy_OverriddenModuleIsNotExpandedAndAbsenceIsNotClaimed(t *testing.T) {
@@ -120,7 +121,7 @@ multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 
 	buf.Reset()
 	require.NoError(t, whyCmd.RunE(whyCmd, []string{"leaf"}))
-	assert.Equal(t, "leaf is required by:\n  m -> pinned@2.0.0 -> leaf@1.0.0\n  m -> multi@1.0.0 -> leaf@1.0.0\n", buf.String())
+	assert.Equal(t, "leaf is required by:\n  m -> multi@1.0.0 -> leaf@1.0.0\n  m -> pinned@2.0.0 -> leaf@1.0.0\n", buf.String())
 }
 
 func TestGraph_DOTLabelsOverriddenNodes(t *testing.T) {
@@ -167,9 +168,7 @@ func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.
 
 	whyCmd.SetOut(&bytes.Buffer{})
 	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
-	err := whyCmd.RunE(whyCmd, []string{"leaf"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "1 overridden dependency was not expanded (multi (multiple_version))")
+	require.EqualError(t, whyCmd.RunE(whyCmd, []string{"leaf"}), versionlessMultiError)
 }
 
 func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {

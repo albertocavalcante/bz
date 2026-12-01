@@ -1,45 +1,59 @@
 package mod
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 
+	ast "github.com/albertocavalcante/go-bzlmod-ast"
+	"github.com/albertocavalcante/go-bzlmod/graph"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/depgraph"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/resolve"
 )
 
 var (
-	whyJSON bool
-	whyAll  bool
+	whyJSON         bool
+	whyAll          bool
+	whyIgnoreDev    bool
+	whyBazelVersion string
 )
+
+// whyPathLimit bounds the paths listed: a graph can have exponentially many.
+const whyPathLimit = 100
 
 var whyCmd = &cobra.Command{
 	Use:   "why <module>",
 	Short: "Explain why a module is a dependency",
 	Long: `Show the dependency path(s) that bring a module into your project.
 
-This command traces through your dependency graph to show why a particular
-module is included, whether as a direct or transitive dependency.
+This command resolves your MODULE.bazel the way bz mod graph does and lists
+the paths from your module to the selected version of the given module,
+shortest first. --all lists longer paths too, up to 100. Your module's
+dev_dependency modules take part, as in bazel mod explain;
+--ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
 
 Examples:
   bz mod why protobuf
   bz mod why protobuf --all
-  bz mod why protobuf --json`,
+  bz mod why protobuf --json
+  bz mod why protobuf --ignore-dev-dependency`,
 	RunE: runWhy,
 }
 
 func configureWhyCmd() {
 	whyCmd.Flags().BoolVar(&whyJSON, "json", false, "Output as JSON")
-	whyCmd.Flags().BoolVar(&whyAll, "all", false, "Show all paths (default: shortest paths only)")
+	whyCmd.Flags().BoolVar(&whyAll, "all", false, "Show all paths, up to 100 (default: shortest paths only)")
+	whyCmd.Flags().BoolVar(&whyIgnoreDev, "ignore-dev-dependency", false,
+		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
+	whyCmd.Flags().StringVar(&whyBazelVersion, "bazel-version", "",
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
 	Cmd.AddCommand(whyCmd)
 }
 
@@ -48,35 +62,12 @@ type WhyResult struct {
 	Module string     `json:"module"`
 	Found  bool       `json:"found"`
 	Paths  [][]string `json:"paths"`
-	// Incomplete is set when some modules could not be fetched, so a missing
-	// path does not prove the module is absent.
-	Incomplete  bool     `json:"incomplete,omitempty"`
-	Unreachable []string `json:"unreachable,omitempty"`
-	// Overridden lists root dependencies, as "name (kind)", that an override
-	// takes from somewhere other than the registry. Their dependencies are
-	// not expanded, so they never appear as unreachable.
+	// Truncated is set when more paths exist than the ones listed.
+	Truncated bool `json:"truncated,omitempty"`
+	// Overridden lists, as "name (kind)", the git_override and
+	// archive_override modules bz does not fetch. Their dependencies are
+	// unknown, so no path through them can be found.
 	Overridden []string `json:"overridden,omitempty"`
-}
-
-// whySearch records how complete a dependency search was.
-type whySearch struct {
-	attempted   int
-	unreachable []string
-	overridden  []string
-	seen        []string
-}
-
-// depNode represents a node in the dependency graph for path finding.
-type depNode struct {
-	name    string
-	version string
-}
-
-func (n depNode) String() string {
-	if n.version != "" {
-		return n.name + "@" + n.version
-	}
-	return n.name
 }
 
 func runWhy(cmd *cobra.Command, args []string) error {
@@ -88,50 +79,56 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("module name required")
 	}
-
-	targetModule := args[0]
+	target := args[0]
 
 	f, err := module.FindAndLoad()
 	if err != nil {
 		return err
 	}
-
-	ctx := cmdutil.CommandContext(cmd)
-
-	// Create network-aware registry
-	reg, err := createNetworkAwareRegistry()
+	registryURL, err := resolvedRegistryURL()
 	if err != nil {
 		return err
 	}
 
-	// Get root module name
+	var resolved *resolve.Result
+	err = cli.WithSpinner("Resolving dependency graph...", func() error {
+		var err error
+		resolved, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
+			Command:          "mod why",
+			RegistryURL:      registryURL,
+			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
+			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
+				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
+			IncludeDev:       !whyIgnoreDev,
+			BazelVersion:     whyBazelVersion,
+			BazelVersionFlag: "--bazel-version",
+		})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), resolved.BazelNote)
+
 	rootName := f.Name()
 	if rootName == "" {
 		rootName = "root"
 	}
-
-	// Build dependency graph and find paths to target
-	paths, search := findDependencyPaths(ctx, reg, f, rootName, targetModule)
-
-	result := WhyResult{
-		Module:     targetModule,
-		Found:      len(paths) > 0,
-		Paths:      paths,
-		Overridden: search.overridden,
+	paths, truncated := whyPaths(resolved.Graph, rootName, target)
+	var overridden []string
+	for _, name := range resolved.UnfetchedOverrides {
+		ov, _ := f.VersionOverride(name)
+		overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
 	}
-	if !result.Found && len(search.unreachable) > 0 {
-		result.Incomplete = true
-		result.Unreachable = search.unreachable
-	}
+	result := WhyResult{Module: target, Found: len(paths) > 0, Paths: paths, Truncated: truncated, Overridden: overridden}
 
 	out := cmd.OutOrStdout()
-
 	if whyJSON {
 		if err := printWhyJSON(out, result); err != nil {
 			return err
 		}
 		if !result.Found {
-			err := notFoundError(targetModule, rootName, search)
+			err := notFoundError(f, resolved.Graph, target, rootName, overridden)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+err.Error())
 			return cmdutil.AlreadyReported(err)
 		}
@@ -139,169 +136,82 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	}
 
 	if !result.Found {
-		return notFoundError(targetModule, rootName, search)
+		return notFoundError(f, resolved.Graph, target, rootName, overridden)
 	}
 	return printWhyText(out, result)
 }
 
-// notFoundError reports a module the search did not reach. Only a complete
-// search may claim the module is not a dependency.
-func notFoundError(target, rootName string, search whySearch) error {
-	var sb strings.Builder
-	if len(search.unreachable) > 0 {
-		shown := search.unreachable
-		if len(shown) > 5 {
-			shown = append(slices.Clone(shown[:5]), fmt.Sprintf("and %d more", len(search.unreachable)-5))
+// whyPaths lists the paths from the root to every selected version of
+// target, shortest first and then in order of their module keys, as
+// AllPathsLimit gives them. Without --all only the shortest are kept.
+// truncated reports that more paths exist than the ones returned.
+func whyPaths(g *graph.Graph, rootName, target string) (paths [][]string, truncated bool) {
+	var found [][]graph.ModuleKey
+	for _, key := range slices.SortedFunc(func(yield func(graph.ModuleKey) bool) {
+		for key := range g.Modules {
+			if key.Name == target && key != g.Root && !yield(key) {
+				return
+			}
 		}
-		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d of %d modules unreachable (%s)\n"+
-			"note: the search is incomplete, so %s may be required through a module that could not be fetched\n"+
-			"help: check --registry and your network connection, then retry",
-			target, len(search.unreachable), search.attempted, strings.Join(shown, ", "), target)
-		return errors.New(sb.String())
+	}, func(a, b graph.ModuleKey) int { return strings.Compare(a.String(), b.String()) }) {
+		p, complete := g.AllPathsLimit(g.Root, key, whyPathLimit)
+		found = append(found, p...)
+		truncated = truncated || !complete
 	}
+	slices.SortStableFunc(found, func(a, b []graph.ModuleKey) int { return len(a) - len(b) })
+	if !whyAll && len(found) > 0 {
+		shortest := slices.IndexFunc(found, func(p []graph.ModuleKey) bool { return len(p) > len(found[0]) })
+		if shortest >= 0 {
+			// A longer path was found, so every shortest one was too.
+			found, truncated = found[:shortest], false
+		}
+	}
+	if len(found) > whyPathLimit {
+		found, truncated = found[:whyPathLimit], true
+	}
+	for _, p := range found {
+		path := []string{rootName}
+		for _, key := range p[1:] {
+			if key.Version == "" {
+				path = append(path, key.Name)
+			} else {
+				path = append(path, key.Name+"@"+key.Version)
+			}
+		}
+		paths = append(paths, path)
+	}
+	return paths, truncated
+}
 
-	if len(search.overridden) > 0 {
+// notFoundError reports a module no path reaches. With modules whose
+// dependencies are unknown, it may not claim the module is absent.
+func notFoundError(f *module.File, g *graph.Graph, target, rootName string, overridden []string) error {
+	var sb strings.Builder
+	if len(overridden) > 0 {
 		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d overridden %s not expanded (%s)\n"+
 			"note: an overridden module's dependencies come from its override, which bz does not read, so %s may be required through it\n"+
 			"help: run 'bazel mod explain %s' for the resolved graph",
-			target, len(search.overridden), pluralVerb(len(search.overridden), "dependency was", "dependencies were"),
-			strings.Join(search.overridden, ", "), target, target)
+			target, len(overridden), pluralVerb(len(overridden), "dependency was", "dependencies were"),
+			strings.Join(overridden, ", "), target, target)
 		return errors.New(sb.String())
 	}
 
 	fmt.Fprintf(&sb, "%q is not a dependency of %s", target, rootName)
-	if s := registry.FindSuggestions(target, search.seen, 3); len(s) > 0 {
+	var names []string
+	for key := range g.Modules {
+		if key != g.Root {
+			names = append(names, key.Name)
+		}
+	}
+	slices.Sort(names)
+	if s := registry.FindSuggestions(target, slices.Compact(names), 3); len(s) > 0 {
 		fmt.Fprintf(&sb, "\nhelp: did you mean %s?", strings.Join(s, ", "))
+	}
+	if whyIgnoreDev && slices.ContainsFunc(f.Deps, func(d *ast.BazelDep) bool { return d.DevDependency }) {
+		sb.WriteString("\nhelp: --ignore-dev-dependency leaves out dev_dependency modules; drop it to search them too")
 	}
 	sb.WriteString("\nhelp: run 'bz mod list' to see the declared dependencies")
 	return errors.New(sb.String())
-}
-
-// findDependencyPaths finds all paths from root to target module using BFS.
-func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.File, rootName, targetModule string) ([][]string, whySearch) {
-	var allPaths [][]string
-	var search whySearch
-	seenNames := make(map[string]bool)
-	noteSeen := func(name string) {
-		if !seenNames[name] {
-			seenNames[name] = true
-			search.seen = append(search.seen, name)
-		}
-	}
-
-	// Check if target is a direct dependency
-	for _, dep := range f.Deps {
-		if dep.Name.String() == targetModule {
-			version := dep.Version.String()
-			if ov, ok := f.VersionOverride(targetModule); ok {
-				version = ov.ResolvedVersion(version)
-			}
-			path := []string{rootName, depNode{name: dep.Name.String(), version: version}.String()}
-			allPaths = append(allPaths, path)
-		}
-	}
-
-	// If direct dependency found and not showing all paths, return early
-	if len(allPaths) > 0 && !whyAll {
-		return allPaths, search
-	}
-
-	// BFS to find paths through transitive dependencies
-	// Each queue item is a path from root to current node
-	type queueItem struct {
-		path    []string
-		current depNode
-	}
-
-	// Start with direct dependencies
-	var queue []queueItem
-	visited := make(map[string]bool)
-
-	for _, dep := range f.Deps {
-		node := depNode{name: dep.Name.String(), version: dep.Version.String()}
-		noteSeen(node.name)
-		if ov, ok := f.VersionOverride(node.name); ok {
-			resolved, lookup := ov.LookupVersion(node.version)
-			node.version = resolved
-			if !lookup {
-				search.overridden = append(search.overridden, fmt.Sprintf("%s (%s)", node.name, ov.Kind()))
-				continue
-			}
-		}
-		path := []string{rootName, node.String()}
-		queue = append(queue, queueItem{path: path, current: node})
-	}
-
-	// BFS
-	for len(queue) > 0 {
-		item := queue[0]
-		queue = queue[1:]
-
-		nodeKey := item.current.name + "@" + item.current.version
-
-		// Skip if already visited (to avoid cycles)
-		if visited[nodeKey] {
-			continue
-		}
-		visited[nodeKey] = true
-
-		depRefs, err := depgraph.FetchDeps(ctx, reg, depgraph.ModuleRef{
-			Name:    item.current.name,
-			Version: item.current.version,
-		})
-		search.attempted++
-		if err != nil {
-			search.unreachable = append(search.unreachable, nodeKey)
-			continue
-		}
-
-		// Check each dependency
-		for _, ref := range depRefs {
-			depName := ref.Name
-			depVersion := ref.Version
-			noteSeen(depName)
-			depNode := depNode{name: depName, version: depVersion}
-
-			newPath := make([]string, len(item.path)+1)
-			copy(newPath, item.path)
-			newPath[len(item.path)] = depNode.String()
-
-			// Check if this is our target
-			if depName == targetModule {
-				allPaths = append(allPaths, newPath)
-
-				// If not showing all paths and we found one, we can stop
-				// But we should continue BFS at current level to find shortest paths
-				if !whyAll && len(allPaths) > 0 {
-					// For shortest paths only, find all paths of same length
-					continue
-				}
-			}
-
-			// Add to queue for further exploration
-			queue = append(queue, queueItem{path: newPath, current: depNode})
-		}
-	}
-
-	// If showing only shortest paths, filter to minimum length
-	if !whyAll && len(allPaths) > 1 {
-		minLen := len(allPaths[0])
-		for _, p := range allPaths {
-			if len(p) < minLen {
-				minLen = len(p)
-			}
-		}
-
-		var shortestPaths [][]string
-		for _, p := range allPaths {
-			if len(p) == minLen {
-				shortestPaths = append(shortestPaths, p)
-			}
-		}
-		return shortestPaths, search
-	}
-
-	return allPaths, search
 }
 
 func printWhyJSON(w io.Writer, result WhyResult) error {
@@ -309,43 +219,22 @@ func printWhyJSON(w io.Writer, result WhyResult) error {
 }
 
 func printWhyText(w io.Writer, result WhyResult) error {
-	// Check if it's a direct dependency (path length of 2: root -> target)
-	isDirect := false
-	for _, path := range result.Paths {
-		if len(path) == 2 {
-			isDirect = true
-			break
-		}
-	}
-
-	if isDirect {
+	if slices.ContainsFunc(result.Paths, func(p []string) bool { return len(p) == 2 }) {
 		fmt.Fprintf(w, "%s is a direct dependency\n", result.Module)
 		fmt.Fprintln(w)
 	}
 
 	fmt.Fprintf(w, "%s is required by:\n", result.Module)
 	for _, path := range result.Paths {
-		fmt.Fprintf(w, "  %s\n", formatPath(path))
+		fmt.Fprintf(w, "  %s\n", strings.Join(path, " -> "))
+	}
+	if result.Truncated {
+		fmt.Fprintf(w, "\nnote: more paths exist than the %d shown\n", len(result.Paths))
 	}
 	if len(result.Overridden) > 0 {
 		fmt.Fprintf(w, "\nnote: overridden, so their dependencies were not searched: %s\n", strings.Join(result.Overridden, ", "))
 	}
-
 	return nil
-}
-
-// formatPath formats a path as "a -> b -> c"
-func formatPath(path []string) string {
-	if len(path) == 0 {
-		return ""
-	}
-
-	var result strings.Builder
-	result.WriteString(path[0])
-	for i := 1; i < len(path); i++ {
-		result.WriteString(" -> " + path[i])
-	}
-	return result.String()
 }
 
 func pluralVerb(n int, one, many string) string {
