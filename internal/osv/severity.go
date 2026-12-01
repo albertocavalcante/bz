@@ -25,8 +25,9 @@ const (
 func recordSeverity(v *osvVuln, pkg Package) Severity {
 	entries := slices.Clone(v.Severity)
 	for _, a := range v.Affected {
-		// Package-level severities replace the top-level field
-		// (https://ossf.github.io/osv-schema/#affectedseverity-field).
+		// The schema forbids top-level and package-level severities in one
+		// record (https://ossf.github.io/osv-schema/#affectedseverity-field);
+		// if a record has both, they are merged and the highest rating wins.
 		if a.Package.Name == pkg.Name && a.Package.Ecosystem == pkg.Ecosystem {
 			entries = append(entries, a.Severity...)
 		}

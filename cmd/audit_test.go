@@ -55,7 +55,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.NoError(t, err)
@@ -89,7 +89,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	// Should return error to indicate vulnerabilities found
@@ -126,7 +126,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -176,7 +176,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -226,7 +226,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -272,7 +272,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -307,7 +307,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -340,7 +340,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -371,7 +371,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.Error(t, err)
@@ -393,7 +393,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.NoError(t, err)
@@ -406,7 +406,7 @@ func TestAuditCmd_NoDependencies(t *testing.T) {
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.NoError(t, err)
@@ -459,7 +459,7 @@ bazel_dep(name = "rules_rust", version = "0.40.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.Error(t, err)
@@ -497,7 +497,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -537,8 +537,8 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	auditCmd.SetOut(&buf)
 	auditCmd.SetErr(&buf)
 	t.Cleanup(func() {
-		auditCmd.SetOut(os.Stdout)
-		auditCmd.SetErr(os.Stderr)
+		auditCmd.SetOut(nil)
+		auditCmd.SetErr(nil)
 	})
 
 	err := auditCmd.RunE(auditCmd, []string{})
@@ -570,7 +570,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	_ = auditCmd.RunE(auditCmd, []string{})
 
@@ -593,7 +593,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.Error(t, err)
@@ -632,7 +632,7 @@ disabled = ["audit"]
 
 	var buf bytes.Buffer
 	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { auditCmd.SetOut(nil) })
 
 	err := auditCmd.RunE(auditCmd, []string{})
 	require.Error(t, err)
