@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 func TestNewClient_OwnsItsTransport(t *testing.T) {
@@ -40,7 +42,7 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 		{
 			"escapes terminal control and bidi characters",
 			"\x1b[31mred\u009b\u202e",
-			`OSV API returned status 500: \x1b[31mred\u009b\u202e`,
+			`OSV API returned status 500: "\x1b[31mred\u009b\u202e"`,
 		},
 		{
 			"exactly at the limit is not truncated",
@@ -110,15 +112,15 @@ func TestQuery_RedirectPolicy(t *testing.T) {
 	_, err := NewClient(WithAPIURL(srv.URL+"/same")).Query(context.Background(), "pkg", "1.0.0", "Go")
 	assert.NoError(t, err, "same-origin redirect")
 
-	const note = "\nnote: only redirects within the same scheme, host and port are followed; api.osv.dev does not redirect" +
-		"\nhelp: check for a proxy or captive portal on this network"
+	const note = "\nnote: only redirects within the same scheme, host and port are followed" +
+		"\nhelp: check for a proxy or captive portal on this network; api.osv.dev does not redirect"
 	assert.EqualError(t, queryError(t, srv.URL+"/away"),
 		fmt.Sprintf("send request: Post \"%s/v1/query\": redirect leaves the OSV API origin: %q -> %q", other.URL, srv.URL+"/away", other.URL+"/v1/query")+note)
 	assert.EqualError(t, queryError(t, srv.URL+"/hostile"),
 		fmt.Sprintf("send request: Post \"%s/p%%C2%%9B%%E2%%80%%AE\": redirect leaves the OSV API origin: %q -> %q", other.URL, srv.URL+"/hostile", other.URL+"/p%C2%9B%E2%80%AE")+note)
 
 	assert.EqualError(t, queryError(t, srv.URL+"/loop"), `send request: Post "/loop": stopped after 10 redirects`)
-	assert.EqualValues(t, maxRedirects, loopHits.Load())
+	assert.EqualValues(t, httpclient.MaxRedirects, loopHits.Load())
 }
 
 func TestQuery_TransportErrorHidesCredentialsAndQuery(t *testing.T) {
