@@ -757,7 +757,8 @@ git_override(module_name = "gitmod", remote = "https://example.com/gitmod.git", 
 	var doc sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(run("spdx"), &doc))
 	names := map[string]string{"SPDXRef-DOCUMENT": "DOCUMENT", "NOASSERTION": "NOASSERTION"}
-	var packages, rels []string
+	packages := make([]string, 0, len(doc.Packages))
+	rels := make([]string, 0, len(doc.Relationships))
 	for _, pkg := range doc.Packages {
 		names[pkg.SPDXID] = pkg.Name + "@" + pkg.VersionInfo
 		packages = append(packages, names[pkg.SPDXID])
@@ -778,7 +779,7 @@ git_override(module_name = "gitmod", remote = "https://example.com/gitmod.git", 
 
 	var cdx sbom.CycloneDXBOM
 	require.NoError(t, json.Unmarshal(run("cyclonedx"), &cdx))
-	var refs []string
+	refs := make([]string, 0, len(cdx.Dependencies))
 	for _, d := range cdx.Dependencies {
 		refs = append(refs, d.Ref)
 	}

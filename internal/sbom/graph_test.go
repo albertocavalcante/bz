@@ -109,7 +109,7 @@ func TestUnknownDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rels []string
+	rels := make([]string, 0, len(spdx.Relationships))
 	for _, r := range spdx.Relationships[1:] {
 		rels = append(rels, r.SPDXElementID+" "+r.RelationshipType+" "+r.RelatedSPDXElement)
 	}
@@ -123,7 +123,7 @@ func TestUnknownDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var refs []string
+	refs := make([]string, 0, len(cdx.Dependencies))
 	for _, d := range cdx.Dependencies {
 		refs = append(refs, d.Ref)
 	}
