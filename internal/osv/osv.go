@@ -14,10 +14,22 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 // DefaultAPIURL is the default OSV API endpoint.
 const DefaultAPIURL = "https://api.osv.dev/v1/query"
+
+// HTTP client limits.
+const (
+	requestTimeout   = 30 * time.Second
+	maxResponseBytes = 32 << 20
+	// maxErrorBodyShown bounds the part of an error response put in a message.
+	maxErrorBodyShown = 512
+)
 
 // Severity levels for vulnerabilities.
 type Severity string
@@ -169,14 +181,24 @@ func WithHTTPClient(hc *http.Client) ClientOption {
 // NewClient creates a new OSV API client.
 func NewClient(opts ...ClientOption) *HTTPClient {
 	c := &HTTPClient{
-		apiURL:     DefaultAPIURL,
-		httpClient: http.DefaultClient,
+		apiURL: DefaultAPIURL,
+		httpClient: &http.Client{
+			Timeout:       requestTimeout,
+			Transport:     httpclient.Transport(),
+			CheckRedirect: redirectPolicy.CheckRedirect,
+		},
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 	return c
 }
+
+// redirectPolicy is the OSV client's redirect rule. The default endpoint is
+// https and does not redirect, so a redirect is a proxy or an attacker choosing
+// where the package name and version go. The error stays one line (no Help)
+// because bz audit prints it once per module.
+var redirectPolicy = httpclient.RedirectPolicy{Subject: "OSV API"}
 
 // Query checks a package for known vulnerabilities. The ecosystem is required.
 func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string) ([]Vulnerability, error) {
@@ -205,21 +227,48 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("send request: %w", err)
+		return nil, fmt.Errorf("send request: %w", httpclient.RedactError(err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(bodyBytes))
+		return nil, statusError(resp)
 	}
 
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(data) > maxResponseBytes {
+		return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit (a proxy or captive portal may be answering)", maxResponseBytes)
+	}
 	var queryResp QueryResponse
-	if err := json.NewDecoder(resp.Body).Decode(&queryResp); err != nil {
+	if err := json.Unmarshal(data, &queryResp); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
 	return convertVulns(queryResp.Vulns, req.Package), nil
+}
+
+// statusError describes a non-200 response. The body is untrusted text of
+// unbounded size, so at most maxErrorBodyShown bytes of it are shown, cut at a character
+// boundary. The text is returned as received: whoever prints the error escapes it
+// for their output (bz audit does, for the terminal and for JSON).
+func statusError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyShown+1))
+	note := ""
+	if len(body) > maxErrorBodyShown {
+		cut := maxErrorBodyShown
+		// A character is at most UTFMax bytes: back off at most that far, so
+		// a body that is not UTF-8 is cut where it is rather than emptied.
+		for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(body[cut]); i++ {
+			cut--
+		}
+		body = body[:cut]
+		note = fmt.Sprintf(" (body truncated to %d bytes)", cut)
+	}
+	body = bytes.TrimRight(body, " \t\r\n")
+	return fmt.Errorf("OSV API returned status %d: %s%s", resp.StatusCode, body, note)
 }
 
 // convertVulns transforms OSV API vulnerabilities, found for pkg, to our internal format.
