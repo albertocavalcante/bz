@@ -163,17 +163,24 @@ func runVerify(cmd *cobra.Command, args []string) error {
 // verifyCachedClosure walks the same declared dependency closure that cache
 // download follows. A module is cached only when its MODULE.bazel can be read
 // safely and parsed, because otherwise its children cannot be determined.
-// A root dependency with no version and an override is skipped. Bazel ignores
-// overrides in non-root modules, so the skip is keyed on name@ (empty version):
-// a transitive dependency on the same module at a real version is still
-// checked against the cache, and one with no version is reported missing.
+// Root dependencies follow module.File.RootFetch, the rule cache download uses:
+// a root dependency is checked at the version download fetches, and skipped
+// when download skips it. Bazel ignores overrides in non-root modules, so the
+// rule applies only to roots, and the skip is keyed on the root's own name and
+// version: a transitive dependency on the same module at another version is
+// still checked against the cache, and one with no version is reported missing.
 func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
-	initial := depgraph.FromModuleFileDeps(root)
+	declared := depgraph.FromModuleFileDeps(root)
+	initial := make([]depgraph.ModuleRef, 0, len(declared))
 	overridden := make(map[string]bool)
-	for _, ref := range initial {
-		if ref.Version == "" && len(root.OverridesFor(ref.Name)) > 0 {
+	for _, ref := range declared {
+		version, fetch, _, _ := root.RootFetch(ref.Name, ref.Version)
+		if !fetch {
 			overridden[ref.Key()] = true
+			initial = append(initial, ref)
+			continue
 		}
+		initial = append(initial, depgraph.ModuleRef{Name: ref.Name, Version: version})
 	}
 	seen := make(map[string]bool)
 	queue := append([]depgraph.ModuleRef(nil), initial...)

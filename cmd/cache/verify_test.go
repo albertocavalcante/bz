@@ -529,3 +529,35 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
 	assert.Contains(t, stdout.String(), "rules_go@0.50.1 (missing)")
 }
+
+func TestVerifyCmd_FollowsTheSameRootRuleAsDownload(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
+bazel_dep(name = "vp")
+bazel_dep(name = "pinned", version = "1.0.0")
+bazel_dep(name = "viareg", version = "1.0.0")
+bazel_dep(name = "forked", version = "1.0.0")
+single_version_override(module_name = "vp", version = "2.0.0")
+single_version_override(module_name = "pinned", version = "2.0.0")
+single_version_override(module_name = "viareg", registry = "https://example.com/reg")
+git_override(module_name = "forked", remote = "https://example.com/f.git", commit = "0123456789abcdef")
+`), 0o644))
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "vp", "2.0.0", 100)
+	createMockCacheEntry(t, cacheDir, "pinned", "2.0.0", 100)
+	createMockCacheEntry(t, cacheDir, "forked", "1.0.0", 100)
+	t.Chdir(projectDir)
+
+	verifyJSON = false
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	require.NoError(t, cmd.Execute())
+	var result verifyResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.True(t, result.Complete)
+	assert.Equal(t, []string{"vp@2.0.0", "pinned@2.0.0", "forked@1.0.0"}, result.CachedModules)
+	assert.Equal(t, []string{"viareg"}, result.SkippedModules)
+	assert.Empty(t, result.MissingModules)
+}
