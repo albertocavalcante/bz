@@ -50,12 +50,22 @@ func NewHTTPRegistry(baseURL string) *HTTPRegistry {
 	baseURL = strings.TrimSuffix(baseURL, "/")
 
 	return &HTTPRegistry{
-		baseURL: baseURL,
-		httpClient: &http.Client{
-			Timeout:       httpTimeout,
-			Transport:     httpclient.Transport(),
-			CheckRedirect: redirectPolicy.CheckRedirect,
-		},
+		baseURL:    baseURL,
+		httpClient: NewHTTPClient(redirectPolicy.Help),
+	}
+}
+
+// NewHTTPClient returns a client with the registry access policy: a private
+// transport, the registry timeout and redirectPolicy. help replaces the help
+// line for a refused redirect, so it can name where the caller's registry
+// URL is set.
+func NewHTTPClient(help string) *http.Client {
+	policy := redirectPolicy
+	policy.Help = help
+	return &http.Client{
+		Timeout:       httpTimeout,
+		Transport:     httpclient.Transport(),
+		CheckRedirect: policy.CheckRedirect,
 	}
 }
 
