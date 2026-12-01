@@ -346,21 +346,16 @@ func (r *runner) getSourceJSON(ctx context.Context, moduleName, version string) 
 // src/main/java/com/google/devtools/build/lib/bazel/bzlmod/Version.java), not
 // list order, and prefers stable releases as RegistryUpgrade does. Listed
 // versions that cannot be ranked stay in the selection so the caller reports
-// them, as it does for sync.all. sync.latest skips yanked
-// versions only with the skip_yanked transform, before the count is applied.
+// them, as it does for sync.all. sync.latest skips yanked versions only with
+// the skip_yanked transform, before the count is applied.
 func (r *runner) filterVersions(meta *registry.Metadata) []string {
 	isYanked := func(version string) bool {
 		_, yanked := yankReason(meta.YankedVersions, version)
 		return yanked
 	}
 	latest := func(count int, skip func(string) bool) []string {
-		var unusable []string
-		for _, v := range meta.Versions {
-			if (skip == nil || !skip(v)) && bzversion.Check(v) != nil {
-				unusable = append(unusable, v)
-			}
-		}
-		return append(unusable, bzversion.LatestVersions(meta.Versions, count, skip)...)
+		selected, rejected := bzversion.LatestVersions(meta.Versions, count, skip)
+		return append(rejected, selected...)
 	}
 
 	switch r.workflow.Versions.Type {

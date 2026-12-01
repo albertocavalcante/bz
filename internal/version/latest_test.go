@@ -30,10 +30,19 @@ func TestLatestVersions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := LatestVersions(slices.Clone(tt.versions), tt.n, tt.skip)
+			got, _ := LatestVersions(slices.Clone(tt.versions), tt.n, tt.skip)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("LatestVersions(%q, %d) = %q, want %q", tt.versions, tt.n, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLatestVersionsRejected(t *testing.T) {
+	t.Parallel()
+	skip := func(v string) bool { return v == "1.3_x" }
+	got, rejected := LatestVersions([]string{"1.0", "bad!", "", "1.3_x", "1.1"}, 1, skip)
+	if !slices.Equal(got, []string{"1.1"}) || !slices.Equal(rejected, []string{"bad!", ""}) {
+		t.Errorf("LatestVersions = %q, rejected %q", got, rejected)
 	}
 }

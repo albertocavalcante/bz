@@ -237,13 +237,18 @@ func Check(raw string) error {
 
 // LatestVersions returns up to n highest versions in Bazel order, oldest first.
 // Candidates for which skip returns true are ignored. Entries that fail Check
-// cannot be ranked and are left out; callers report them. Prereleases are
+// cannot be ranked and are returned separately as rejected; they never take
+// one of the n slots. Prereleases are
 // dropped whenever a stable candidate remains. Equivalent build variants order
 // by spelling, so the version without build metadata wins.
-func LatestVersions(versions []string, n int, skip func(string) bool) []string {
+func LatestVersions(versions []string, n int, skip func(string) bool) (latest, rejected []string) {
 	var stable, prerelease []string
 	for _, raw := range versions {
-		if (skip != nil && skip(raw)) || Check(raw) != nil {
+		if skip != nil && skip(raw) {
+			continue
+		}
+		if Check(raw) != nil {
+			rejected = append(rejected, raw)
 			continue
 		}
 		parsed, _ := bazelversion.Parse(raw)
@@ -265,7 +270,7 @@ func LatestVersions(versions []string, n int, skip func(string) bool) []string {
 	})
 	kept = kept[:min(max(n, 0), len(kept))]
 	slices.Reverse(kept)
-	return kept
+	return kept, rejected
 }
 
 func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
@@ -297,7 +302,7 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 		}
 		eligible = append(eligible, candidate)
 	}
-	best := LatestVersions(eligible, 1, nil)
+	best, _ := LatestVersions(eligible, 1, nil)
 	if len(best) == 0 {
 		return "", bazelversion.ParsedVersion{}, nil
 	}

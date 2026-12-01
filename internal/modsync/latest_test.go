@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/bz/internal/config"
@@ -188,29 +187,44 @@ func TestService_Run_BzStarVersionsDefault(t *testing.T) {
 
 func TestService_Run_LatestReportsUnparseableVersions(t *testing.T) {
 	t.Parallel()
-	for _, selector := range []*config.VersionSelector{
-		{Type: "latest", Count: 3},
-		{Type: "all"},
-	} {
-		t.Run(selector.Type, func(t *testing.T) {
+	const wantErr = `mod: invalid module version "1.2_beta": must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'`
+	tests := []struct {
+		name       string
+		selector   *config.VersionSelector
+		yanked     map[string]string
+		transforms []*config.Transform
+		wantErrs   []string
+	}{
+		{"latest", &config.VersionSelector{Type: "latest", Count: 2}, nil, nil, []string{wantErr}},
+		{"all", &config.VersionSelector{Type: "all"}, nil, nil, []string{wantErr}},
+		{"yanked entry without skip_yanked", &config.VersionSelector{Type: "latest", Count: 2}, map[string]string{"1.2_beta": "bad"}, nil, []string{wantErr}},
+		{"yanked entry with skip_yanked", &config.VersionSelector{Type: "latest", Count: 2}, map[string]string{"1.2_beta": "bad"}, []*config.Transform{{Type: "skip_yanked"}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-				"mod": {Versions: []string{"1.0.0", "1.1.0", "1.2_beta"}},
+				"mod": {Versions: []string{"1.0.0", "1.1.0", "1.2_beta"}, YankedVersions: tt.yanked},
 			})
 			destDir := t.TempDir()
 			workflow := &config.Workflow{
-				Name:        "invalid",
-				Origin:      &config.Registry{Type: "file", URL: regDir},
-				Destination: &config.Registry{Type: "file", URL: destDir},
-				Modules:     []string{"mod"},
-				Versions:    selector,
+				Name:            "invalid",
+				Origin:          &config.Registry{Type: "file", URL: regDir},
+				Destination:     &config.Registry{Type: "file", URL: destDir},
+				Modules:         []string{"mod"},
+				Versions:        tt.selector,
+				Transformations: tt.transforms,
 			}
 			result, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), workflow.Name, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Error(), "1.2_beta") {
-				t.Fatalf("errors = %v, want one error naming 1.2_beta", result.Errors)
+			var gotErrs []string
+			for _, e := range result.Errors {
+				gotErrs = append(gotErrs, e.Error())
+			}
+			if !slices.Equal(gotErrs, tt.wantErrs) {
+				t.Fatalf("errors = %q, want %q", gotErrs, tt.wantErrs)
 			}
 			meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
 			if err != nil || !slices.Equal(meta.Versions, []string{"1.0.0", "1.1.0"}) {
