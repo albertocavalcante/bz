@@ -20,6 +20,10 @@ var defaultFileOptions = &syntax.FileOptions{
 	Recursion:       true, // allow recursive functions
 }
 
+// defaultMaxSteps bounds the work a config file may do so that an unbounded
+// loop fails with a located error instead of hanging.
+const defaultMaxSteps = 50_000_000
+
 // Interpreter wraps go.starlark.net with extension points for adding modules and builtins.
 //
 // Design goals:
@@ -42,6 +46,9 @@ type Interpreter struct {
 
 	// fileOptions controls Starlark parsing and execution options
 	fileOptions *syntax.FileOptions
+
+	// maxSteps is the execution step budget of each thread.
+	maxSteps uint64
 }
 
 // Option configures an Interpreter.
@@ -117,6 +124,14 @@ func WithSearchPath(path string) Option {
 	}
 }
 
+// WithMaxSteps sets the execution step budget of the interpreter's threads.
+// The budget is cumulative across files executed on the same thread.
+func WithMaxSteps(n uint64) Option {
+	return func(i *Interpreter) {
+		i.maxSteps = n
+	}
+}
+
 // WithPrint sets a custom print function for the interpreter.
 //
 // Example:
@@ -144,12 +159,14 @@ func New(opts ...Option) *Interpreter {
 		predeclared: make(starlark.StringDict),
 		thread:      &starlark.Thread{Name: "main"},
 		fileOptions: defaultFileOptions,
+		maxSteps:    defaultMaxSteps,
 	}
 
 	// Apply options
 	for _, opt := range opts {
 		opt(i)
 	}
+	i.thread.SetMaxExecutionSteps(i.maxSteps)
 
 	// Create loader with search paths and predeclared values
 	i.loader = NewLoader(
@@ -233,6 +250,7 @@ func (i *Interpreter) ExecFileWithFS(fsys fs.FS, filename string) (starlark.Stri
 		Load:  loader.Load,
 		Print: i.thread.Print,
 	}
+	thread.SetMaxExecutionSteps(i.maxSteps)
 
 	// Execute
 	globals, err := starlark.ExecFileOptions(i.fileOptions, thread, filename, src, i.predeclared)

@@ -1,6 +1,7 @@
 package starlark
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -104,7 +105,7 @@ func (l *Loader) Load(thread *starlark.Thread, module string) (starlark.StringDi
 		return nil, fmt.Errorf("resolve %q: %w", module, err)
 	}
 
-	return l.loadFile(absPath)
+	return l.loadFile(thread, absPath)
 }
 
 // resolvePath resolves a module name to an absolute path.
@@ -153,7 +154,10 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 		}
 	}
 
-	return "", fmt.Errorf("%w: %s", ErrModuleNotFound, module)
+	return "", WithHelp(
+		fmt.Errorf("%w: %s", ErrModuleNotFound, module),
+		"relative paths must start with ./ or ../ and are resolved against the directory of the loading file",
+	)
 }
 
 // fileExists checks if a file exists.
@@ -186,7 +190,7 @@ func (l *Loader) toFSPath(absPath string) (string, error) {
 }
 
 // loadFile loads a file by absolute path, using cache and cycle detection.
-func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
+func (l *Loader) loadFile(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
 	l.mu.Lock()
 
 	// Check cache
@@ -198,7 +202,10 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	// Check for cycles
 	if l.loading[absPath] {
 		l.mu.Unlock()
-		return nil, fmt.Errorf("%w: %s", ErrCyclicLoad, absPath)
+		return nil, WithHelp(
+			fmt.Errorf("%w: %s", ErrCyclicLoad, absPath),
+			"remove the load() cycle by moving shared definitions into a third file",
+		)
 	}
 
 	// Mark as loading
@@ -206,7 +213,7 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	l.mu.Unlock()
 
 	// Load the file
-	globals, err := l.doLoad(absPath)
+	globals, err := l.doLoad(thread, absPath)
 
 	// Update cache
 	l.mu.Lock()
@@ -217,18 +224,19 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	return globals, err
 }
 
-// doLoad performs the actual file loading.
-func (l *Loader) doLoad(absPath string) (starlark.StringDict, error) {
+// doLoad executes the file on the loading thread so thread-locals, print and
+// the execution step budget carry over into loaded files.
+func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
 	// Read file content
 	src, err := l.readFile(absPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, WithHelp(
+			fmt.Errorf("%w: %s", ErrModuleNotFound, absPath),
+			"relative paths must start with ./ or ../ and are resolved against the directory of the loading file",
+		)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", absPath, err)
-	}
-
-	// Create thread for this load
-	thread := &starlark.Thread{
-		Name: absPath,
-		Load: l.Load,
 	}
 
 	// Execute the file

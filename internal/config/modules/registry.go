@@ -2,8 +2,12 @@ package modules
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
@@ -97,7 +101,7 @@ func registryHTTP(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 }
 
 // registryFile creates a registry.file configuration.
-func registryFile(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func registryFile(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("registry.file", args, kwargs)
 
 	var path string
@@ -109,7 +113,33 @@ func registryFile(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 	}
 
 	// For file registries, we store the path in the URL field
-	return newRegistryValue(RegistryTypeFile, path), nil
+	return newRegistryValue(RegistryTypeFile, resolveRegistryPath(thread, path)), nil
+}
+
+// resolveRegistryPath expands a leading ~ and anchors relative paths at the
+// directory of the config file that calls registry.file, so the result does
+// not depend on the working directory.
+func resolveRegistryPath(thread *starlark.Thread, path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[1:])
+		}
+	}
+	if filepath.IsAbs(path) {
+		return path
+	}
+	if caller := callerPosition(thread); filepath.IsAbs(caller.Filename()) {
+		return filepath.Join(filepath.Dir(caller.Filename()), path)
+	}
+	return path
+}
+
+// callerPosition is the source position of the call to the running builtin.
+func callerPosition(thread *starlark.Thread) syntax.Position {
+	if thread.CallStackDepth() < 2 {
+		return syntax.Position{}
+	}
+	return thread.CallFrame(1).Pos
 }
 
 // registryGit creates a registry.git configuration.
