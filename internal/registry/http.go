@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -47,9 +48,59 @@ func NewHTTPRegistry(baseURL string) *HTTPRegistry {
 	return &HTTPRegistry{
 		baseURL: baseURL,
 		httpClient: &http.Client{
-			Timeout: httpTimeout,
+			Timeout:       httpTimeout,
+			Transport:     newTransport(),
+			CheckRedirect: sameOriginRedirect,
 		},
 	}
+}
+
+// newTransport returns a transport private to one registry. The zero-value
+// client uses http.DefaultTransport, which anything in the process can flush
+// with CloseIdleConnections (httptest.Server.Close does), failing in-flight
+// requests with "http: CloseIdleConnections called". A default replaced by
+// another RoundTripper (instrumentation, a test spy) cannot be cloned and is
+// used as is so it keeps seeing the registry's requests.
+func newTransport() http.RoundTripper {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return http.DefaultTransport
+}
+
+// maxRedirects matches net/http's default limit.
+const maxRedirects = 10
+
+// sameOriginRedirect follows a redirect only when it stays on the origin
+// (scheme, host and port) of the original request. The registry client
+// fetches only metadata.json, MODULE.bazel, source.json and listings, never
+// source archives, so there is no CDN hop to allow; a redirect elsewhere
+// would let the registry choose which server answers.
+func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	first := via[0].URL
+	if origin(req.URL) != origin(first) {
+		return fmt.Errorf("redirect leaves the registry origin: %s -> %s\n"+
+			"note: only redirects within the same scheme, host and port are followed\n"+
+			"help: set the registry URL to the redirect target if you trust it",
+			bzconfig.RedactURL(first.String()), bzconfig.RedactURL(req.URL.String()))
+	}
+	return nil
+}
+
+// origin returns scheme://host:port with the default port made explicit.
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // Type returns the registry type identifier.

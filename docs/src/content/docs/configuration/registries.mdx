@@ -28,6 +28,10 @@ private_registry = registry.http(
 )
 ```
 
+### Redirects
+
+`bz` reads `metadata.json`, `MODULE.bazel`, `source.json` and directory listings from an HTTP registry, and follows a redirect only when it stays on the same scheme, host and port. A redirect elsewhere fails with the original and target URLs. Source archives are never downloaded through the registry client, so a registry that serves archives from a CDN is not affected. To use a registry that redirects, configure the final URL.
+
 ## File Registry
 
 Read from a local filesystem path:
