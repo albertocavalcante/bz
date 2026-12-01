@@ -229,7 +229,11 @@ func sbomResolverRegistry(reg registry.Registry, registryURL string) (resolverUR
 		}
 		return fileURL(path), "", nil
 	}
-	if !cli.IsEffectivelyOffline() {
+	offline, err := cli.EffectivelyOffline()
+	if err != nil {
+		return "", "", err
+	}
+	if !offline {
 		return registryURL, "", nil
 	}
 	if cli.GetRegistry() != "" {
