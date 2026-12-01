@@ -422,7 +422,7 @@ func isWorkspaceRoot(e Environment, dir string, trusted []fs.FileInfo) (bool, []
 		if !known {
 			return false, warnings, fmt.Errorf("cannot determine the owner of workspace marker %s", DisplayPath(path))
 		}
-		if uid := e.Getuid(); owner == uid || owner == 0 {
+		if e.acceptedOwner(owner, e.Getuid()) {
 			return true, warnings, nil
 		}
 		inTrusted, err := e.isAnyOf(dir, trusted)

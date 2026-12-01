@@ -41,6 +41,12 @@ func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.Fi
 	if e.Lstat == nil {
 		missing = append(missing, "Lstat")
 	}
+	if e.GOOS != goosWindows && e.Getuid == nil {
+		missing = append(missing, "Getuid")
+	}
+	if e.GOOS != goosWindows && e.FileOwner == nil {
+		missing = append(missing, "FileOwner")
+	}
 	if len(missing) > 0 {
 		return nil, false, fmt.Errorf("cannot read configuration: the environment does not provide %s", strings.Join(missing, ", "))
 	}
@@ -88,10 +94,15 @@ func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.Fi
 }
 
 // checkOwnFile applies the system and user file rules to the regular file
-// fi: owned by root (system) or the current user or root (user), and not
-// writable by group or others. Its directory is not checked: the user file
-// lives in the user's own config directory and the system file under a
-// root-owned /etc.
+// fi: owned by root (system) or by the current user or root (user, see
+// [Environment.acceptedOwner] for sudo), and not writable by group or
+// others. An unknown owner is refused.
+//
+// Known limitation: the directory is not checked. The user file is assumed
+// to live in the user's own config directory, so an XDG_CONFIG_HOME or
+// symlinked directory others can write is not caught; checking it would
+// refuse the group-writable home directories of distributions that give
+// each user a private group. The system file lives under root-owned /etc.
 func (e Environment) checkOwnFile(kind LayerKind, path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
 	dir := filepath.Dir(target)
 	refuse := func(reason UntrustedReason, detail, fix string) error {
@@ -103,27 +114,29 @@ func (e Environment) checkOwnFile(kind LayerKind, path, target string, fi fs.Fil
 	if inTrusted, err := e.isAnyOf(dir, trusted); err != nil || inTrusted {
 		return err
 	}
-	if e.Getuid == nil || e.FileOwner == nil {
-		return refuse(ReasonOwnerUnknown, "its owner cannot be determined", "check its ownership")
-	}
-	uid := e.Getuid()
 	owner, known := e.FileOwner(fi)
 	if !known {
-		return refuse(ReasonOwnerUnknown, "its owner cannot be determined", "check its ownership")
+		// Without an owner the rules cannot hold; never read the owner as root.
+		return refuse(ReasonOwnerUnknown, "its owner cannot be determined on this platform", "check who can change it")
 	}
+	uid := e.Getuid()
 	switch {
 	case kind == LayerSystem && owner != 0:
 		return refuse(ReasonFileOwner, fmt.Sprintf("owned by uid %d, not root", owner),
 			"have an administrator make root its owner")
-	case kind != LayerSystem && owner != uid && owner != 0:
-		return refuse(ReasonFileOwner, fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid),
-			fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner))
+	case kind != LayerSystem && !e.acceptedOwner(owner, uid):
+		fix := fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner)
+		if uid == 0 {
+			fix = "bz is running as root with another user's home directory: run sudo with -H so HOME is root's, " +
+				"or in a container run as the files' owner (--user)"
+		}
+		return refuse(ReasonFileOwner, fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid), fix)
 	}
 	if fi.Mode().Perm()&0o022 != 0 {
 		fix := "have an administrator run chmod go-w on it"
 		switch {
 		case !display.Printable(target):
-			fix = "rename the file to remove control or non-printable characters from its path, then fix its permissions"
+			fix = "rename the file or directory to remove control or non-printable characters from its path, then fix its permissions"
 		case owner == uid:
 			fix = "chmod go-w -- " + shellQuote(target)
 		}

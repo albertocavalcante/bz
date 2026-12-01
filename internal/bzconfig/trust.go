@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // EnvTrustedConfigDirs lists directories (separated like PATH) whose
-// project config files are trusted without the ownership and permission
-// checks, for legitimate shared setups such as a group-writable checkout.
+// config files, of every layer, are trusted without the ownership and
+// permission checks, for legitimate shared setups such as a group-writable
+// checkout.
 // A workspace marker in a listed directory counts regardless of its owner.
 //
 // Trust applies to exactly the listed directories, compared by file
@@ -25,13 +27,14 @@ const EnvTrustedConfigDirs = "BZ_TRUSTED_CONFIG_DIRS"
 // UntrustedReason is the stable reason code of an [*UntrustedConfigError].
 type UntrustedReason int
 
-// Reasons a project config file is refused.
+// Reasons a config file is refused.
 const (
 	// ReasonNotRegular: the file (or its symlink target) is not a regular file.
 	ReasonNotRegular UntrustedReason = iota + 1
 	// ReasonOwnerUnknown: the platform does not expose the file's owner.
 	ReasonOwnerUnknown
-	// ReasonFileOwner: the file is owned by another user (not root).
+	// ReasonFileOwner: the file has an owner its layer does not accept
+	// (another user; for the system file, anyone but root).
 	ReasonFileOwner
 	// ReasonFileWritable: the file is writable by group or others.
 	ReasonFileWritable
@@ -62,10 +65,10 @@ func (r UntrustedReason) String() string {
 }
 
 // ErrUntrustedConfig matches every [*UntrustedConfigError] with errors.Is.
-var ErrUntrustedConfig = errors.New("untrusted project config")
+var ErrUntrustedConfig = errors.New("untrusted config file")
 
-// UntrustedConfigError reports a project config file that fails the trust
-// rules. Match it with errors.As, or with errors.Is(err, ErrUntrustedConfig).
+// UntrustedConfigError reports a config file that fails the trust rules of
+// its layer. Match it with errors.As, or with errors.Is(err, ErrUntrustedConfig).
 type UntrustedConfigError struct {
 	// Path is the file as found; Target is its resolved path (equal to
 	// Path unless Path is a symbolic link); Dir is Target's directory.
@@ -211,16 +214,18 @@ func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted
 	if !known {
 		return refuse(ReasonOwnerUnknown, "its owner cannot be determined", "check its ownership")
 	}
-	if owner != uid && owner != 0 {
-		return refuse(ReasonFileOwner,
-			fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid),
-			fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner))
+	if !e.acceptedOwner(owner, uid) {
+		fix := fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner)
+		if uid == 0 {
+			fix = fmt.Sprintf("bz is running as root: run it as the file's owner (sudo -u '#%d', or --user in a container)", owner)
+		}
+		return refuse(ReasonFileOwner, fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid), fix)
 	}
 	dirOwner, known := e.FileOwner(dfi)
 	if !known {
 		return refuse(ReasonOwnerUnknown, fmt.Sprintf("the owner of its directory %s cannot be determined", DisplayPath(dir)), "check the directory's ownership")
 	}
-	if dirOwner != uid && dirOwner != 0 {
+	if !e.acceptedOwner(dirOwner, uid) {
 		return refuse(ReasonDirOwner,
 			fmt.Sprintf("its directory %s is owned by uid %d, not you (uid %d) or root, so that user can replace the file", DisplayPath(dir), dirOwner, uid),
 			"keep the project in a directory you own")
@@ -252,7 +257,7 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 	if !known {
 		return refuse(ReasonOwnerUnknown, fmt.Sprintf("the owner of the link's directory %s cannot be determined", DisplayPath(linkDir)), "check the directory's ownership")
 	}
-	if dirOwner != uid && dirOwner != 0 {
+	if !e.acceptedOwner(dirOwner, uid) {
 		return refuse(ReasonDirOwner,
 			fmt.Sprintf("it is a symbolic link in %s, which is owned by uid %d, not you (uid %d) or root, so that user can replace the link", DisplayPath(linkDir), dirOwner, uid),
 			"keep the project in a directory you own")
@@ -330,6 +335,22 @@ func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi
 			fix)
 	}
 	return nil
+}
+
+// acceptedOwner reports whether a file owned by owner may configure bz run
+// by uid: the user's own file or root's, and, when running as root under
+// sudo, the invoking user's (SUDO_UID). The sudoer can already run anything
+// as root, so this grants nothing. Git does the same in
+// is_path_owned_by_current_uid (git-compat-util.h, since Git 2.35.3).
+func (e Environment) acceptedOwner(owner, uid int) bool {
+	if owner == uid || owner == 0 {
+		return true
+	}
+	if uid != 0 {
+		return false
+	}
+	sudoUID, err := strconv.Atoi(e.getenv("SUDO_UID"))
+	return err == nil && sudoUID > 0 && owner == sudoUID
 }
 
 // shellQuote quotes s for a POSIX shell with single quotes, so a suggested
