@@ -308,7 +308,7 @@ func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 	defer func() { printCheck(out, check) }()
 
 	major := majorVersion(bazelVersion)
-	setting, err := readBzlmodSetting(root, hostPlatform())
+	setting, err := readBzlmodSetting(root)
 	switch {
 	case err != nil:
 		check.Status = statusFail
@@ -334,7 +334,7 @@ func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 		check.Status = statusFail
 		check.Message = "Bzlmod disabled by " + setting.where
 		check.Suggestion = "Remove the option that disables Bzlmod from that line"
-	case major >= 7:
+	case major >= 7: // 7.0.0 made it the default (BuildLanguageOptions.java)
 		check.Status = statusPass
 		check.Message = "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"
 	case major >= 0:

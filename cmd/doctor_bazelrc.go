@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
@@ -30,21 +29,19 @@ type rcOption struct {
 	command, word, where string
 }
 
-// The rc evaluation below follows Bazel 9.0.0. rc_file.cc (RcFile::ParseFile)
-// reads files and imports; BlazeOptionHandler.getCommandNamesToParse orders
-// options as always, common, build; ConfigExpander expands --config, and
-// --enable_platform_specific_config, in place.
+// The rc evaluation below follows Bazel 9.0.0: rc_file.cc (RcFile::ParseFile)
+// reads files and imports, and BlazeOptionHandler.getCommandNamesToParse
+// orders options as always, common, build.
 var rcCommands = []string{"always", "common", "build"}
 
 // readBzlmodSetting evaluates --enable_bzlmod from root/.bazelrc and its
-// imports. platform names the host's config for
-// --enable_platform_specific_config, such as "linux" or "macos".
-func readBzlmodSetting(root, platform string) (bzlmodSetting, error) {
+// imports.
+func readBzlmodSetting(root string) (bzlmodSetting, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return bzlmodSetting{}, err
 	}
-	r := rcReader{root: root, stack: map[string]bool{}, defined: map[string]bool{}}
+	r := rcReader{root: root, stack: map[string]bool{}}
 	data, err := readRcBytes(filepath.Join(root, ".bazelrc"))
 	if errors.Is(err, os.ErrNotExist) {
 		return bzlmodSetting{}, nil
@@ -55,14 +52,13 @@ func readBzlmodSetting(root, platform string) (bzlmodSetting, error) {
 	if err := r.parse(filepath.Join(root, ".bazelrc"), data); err != nil {
 		return bzlmodSetting{}, err
 	}
-	return r.evaluate(platform)
+	return r.evaluate()
 }
 
 type rcReader struct {
 	root      string
 	stack     map[string]bool // files being read, to detect import cycles
 	opts      []rcOption
-	defined   map[string]bool // commands with options, such as "build:ci"
 	uncertain string
 }
 
@@ -109,7 +105,6 @@ func (r *rcReader) parse(path string, data []byte) error {
 				r.uncertain = where + " imports a file only for some Bazel versions, which bz does not evaluate"
 			}
 		default:
-			r.defined[words[0]] = true
 			for i := 1; i < len(words); i++ {
 				word := words[i]
 				if word == "--config" && i+1 < len(words) {
@@ -140,30 +135,18 @@ func (r *rcReader) include(where, path string, optional bool) error {
 }
 
 // evaluate returns the last --enable_bzlmod among the options that apply to
-// builds, with configs expanded in place.
-func (r *rcReader) evaluate(platform string) (bzlmodSetting, error) {
-	seq, undefined, err := r.flatten(-1, "")
-	if err != nil {
-		return bzlmodSetting{}, err
-	}
-	// --enable_platform_specific_config expands the host's config right after
-	// the option that last set it, when that config exists.
-	platformAt, platformOn := -1, false
-	for i, o := range seq {
-		on, ok, err := parseBoolFlag(o.word, "enable_platform_specific_config")
-		if err != nil {
-			return bzlmodSetting{}, fmt.Errorf("%s: %w", o.where, err)
-		}
-		if ok {
-			platformAt, platformOn = i, on
+// builds. bz does not expand configs, so a --config, or
+// --enable_platform_specific_config, after the deciding option could change
+// the result and makes it uncertain.
+func (r *rcReader) evaluate() (bzlmodSetting, error) {
+	var seq []rcOption
+	for _, command := range rcCommands {
+		for _, o := range r.opts {
+			if o.command == command {
+				seq = append(seq, o)
+			}
 		}
 	}
-	if platformOn && r.hasConfig(platform) {
-		if seq, undefined, err = r.flatten(platformAt, platform); err != nil {
-			return bzlmodSetting{}, err
-		}
-	}
-
 	s := bzlmodSetting{uncertain: r.uncertain}
 	decided := -1
 	for i, o := range seq {
@@ -175,87 +158,21 @@ func (r *rcReader) evaluate(platform string) (bzlmodSetting, error) {
 			s.set, s.enabled, s.where, decided = true, enabled, o.where, i
 		}
 	}
-	// A config defined elsewhere, such as a user rc file, can change the
-	// result only when it comes after the deciding option.
-	for i, o := range seq {
-		if name, ok := undefined[i]; ok && i > decided && s.uncertain == "" {
-			s.uncertain = o.where + " uses --config=" + display.Escape(name) + ", which the workspace .bazelrc does not define"
+	for _, o := range seq[decided+1:] {
+		if s.uncertain != "" {
+			break
+		}
+		platform, _, err := parseBoolFlag(o.word, "enable_platform_specific_config")
+		switch {
+		case err != nil:
+			return bzlmodSetting{}, fmt.Errorf("%s: %w", o.where, err)
+		case strings.HasPrefix(o.word, "--config="):
+			s.uncertain = o.where + " uses " + display.Escape(o.word) + ", which bz does not expand"
+		case platform:
+			s.uncertain = o.where + " sets --enable_platform_specific_config, which bz does not expand"
 		}
 	}
 	return s, nil
-}
-
-// flatten lists the options that apply to builds in order: always, common,
-// then build, each --config replaced in place by the options of always:name,
-// common:name and build:name (ConfigExpander.getExpansion), and the platform
-// config expanded after the option at index platformAt. It also returns the
-// positions of configs the workspace rc files do not define.
-func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int]string, error) {
-	var seq []rcOption
-	undefined := map[int]string{}
-	var emit func(o rcOption, chain []string) error
-	expand := func(name string, chain []string) error {
-		for _, command := range rcCommands {
-			for _, o := range r.opts {
-				if o.command == command+":"+name {
-					if err := emit(o, chain); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	}
-	emit = func(o rcOption, chain []string) error {
-		seq = append(seq, o)
-		if len(seq)-1 == platformAt {
-			if err := expand(platform, []string{platform}); err != nil {
-				return err
-			}
-		}
-		name, ok := strings.CutPrefix(o.word, "--config=")
-		if !ok {
-			return nil
-		}
-		for _, c := range chain {
-			if c == name {
-				return fmt.Errorf("%s: --config=%s expands to itself (%s -> %s)", o.where, display.Escape(name), display.Escape(strings.Join(chain, " -> ")), display.Escape(name))
-			}
-		}
-		if !r.hasConfig(name) {
-			undefined[len(seq)-1] = name
-			return nil
-		}
-		return expand(name, append(chain[:len(chain):len(chain)], name))
-	}
-	for _, command := range rcCommands {
-		for _, o := range r.opts {
-			if o.command == command {
-				if err := emit(o, nil); err != nil {
-					return nil, nil, err
-				}
-			}
-		}
-	}
-	return seq, undefined, nil
-}
-
-func (r *rcReader) hasConfig(name string) bool {
-	for _, command := range rcCommands {
-		if r.defined[command+":"+name] {
-			return true
-		}
-	}
-	return false
-}
-
-// hostPlatform names the config --enable_platform_specific_config selects
-// on this host (ConfigExpander.getPlatformName).
-func hostPlatform() string {
-	if runtime.GOOS == "darwin" {
-		return "macos"
-	}
-	return runtime.GOOS
 }
 
 // rcWords splits a line into words like Bazel's client does
