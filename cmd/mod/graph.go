@@ -65,6 +65,9 @@ type GraphNode struct {
 	Version      string       `json:"version,omitempty"`
 	Dependencies []*GraphNode `json:"dependencies,omitempty"`
 	IsCycle      bool         `json:"is_cycle,omitempty"`
+	// Override is the kind of override that decides where this module comes
+	// from. Its dependencies are not looked up, so it has no children here.
+	Override string `json:"override,omitempty"`
 }
 
 // GraphOutput is the JSON output structure.
@@ -120,7 +123,18 @@ func runGraph(cmd *cobra.Command, args []string) error {
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
 			version := dep.Version.String()
+			ov, overridden := f.VersionOverride(name)
+			if overridden && !ov.FromDefaultRegistry() {
+				root.Dependencies = append(root.Dependencies, &GraphNode{Name: name, Version: version, Override: ov.Kind()})
+				continue
+			}
+			if overridden {
+				version = ov.ResolvedVersion(version)
+			}
 			child := buildGraph(ctx, reg, name, version, visited, visiting, 1)
+			if overridden {
+				child.Override = ov.Kind()
+			}
 			root.Dependencies = append(root.Dependencies, child)
 		}
 		return nil
@@ -221,6 +235,9 @@ func printASCIIChildren(w io.Writer, children []*GraphNode, prefix string) {
 		if child.Version != "" {
 			nodeName += "@" + child.Version
 		}
+		if child.Override != "" {
+			nodeName += " [overridden (" + child.Override + ")]"
+		}
 		if child.IsCycle {
 			nodeName += " (cycle)"
 		}
@@ -278,10 +295,14 @@ func printDOTNode(w io.Writer, node *GraphNode, edges map[string]bool) {
 }
 
 func formatNodeName(node *GraphNode) string {
+	name := node.Name
 	if node.Version != "" {
-		return node.Name + "@" + node.Version
+		name += "@" + node.Version
 	}
-	return node.Name
+	if node.Override != "" {
+		name += " [overridden (" + node.Override + ")]"
+	}
+	return name
 }
 
 // printJSONGraph prints the graph as JSON.

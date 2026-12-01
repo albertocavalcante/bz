@@ -52,12 +52,17 @@ type WhyResult struct {
 	// path does not prove the module is absent.
 	Incomplete  bool     `json:"incomplete,omitempty"`
 	Unreachable []string `json:"unreachable,omitempty"`
+	// Overridden lists root dependencies, as "name (kind)", that an override
+	// takes from somewhere other than the registry. Their dependencies are
+	// not expanded, so they never appear as unreachable.
+	Overridden []string `json:"overridden,omitempty"`
 }
 
 // whySearch records how complete a dependency search was.
 type whySearch struct {
-	fetched     int
+	attempted   int
 	unreachable []string
+	overridden  []string
 	seen        []string
 }
 
@@ -109,9 +114,10 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	paths, search := findDependencyPaths(ctx, reg, f, rootName, targetModule)
 
 	result := WhyResult{
-		Module: targetModule,
-		Found:  len(paths) > 0,
-		Paths:  paths,
+		Module:     targetModule,
+		Found:      len(paths) > 0,
+		Paths:      paths,
+		Overridden: search.overridden,
 	}
 	if !result.Found && len(search.unreachable) > 0 {
 		result.Incomplete = true
@@ -150,7 +156,16 @@ func notFoundError(target, rootName string, search whySearch) error {
 		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d of %d modules unreachable (%s)\n"+
 			"note: the search is incomplete, so %s may be required through a module that could not be fetched\n"+
 			"help: check --registry and your network connection, then retry",
-			target, len(search.unreachable), search.fetched, strings.Join(shown, ", "), target)
+			target, len(search.unreachable), search.attempted, strings.Join(shown, ", "), target)
+		return errors.New(sb.String())
+	}
+
+	if len(search.overridden) > 0 {
+		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d overridden %s not expanded (%s)\n"+
+			"note: an overridden module's dependencies come from its override, which bz does not read, so %s may be required through it\n"+
+			"help: run 'bazel mod explain %s' for the resolved graph",
+			target, len(search.overridden), pluralVerb(len(search.overridden), "dependency was", "dependencies were"),
+			strings.Join(search.overridden, ", "), target, target)
 		return errors.New(sb.String())
 	}
 
@@ -177,7 +192,7 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 	// Check if target is a direct dependency
 	for _, dep := range f.Deps {
 		if dep.Name.String() == targetModule {
-			path := []string{rootName, dep.Name.String() + "@" + dep.Version.String()}
+			path := []string{rootName, depNode{name: dep.Name.String(), version: dep.Version.String()}.String()}
 			allPaths = append(allPaths, path)
 		}
 	}
@@ -201,6 +216,13 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 	for _, dep := range f.Deps {
 		node := depNode{name: dep.Name.String(), version: dep.Version.String()}
 		noteSeen(node.name)
+		if ov, ok := f.VersionOverride(node.name); ok {
+			if !ov.FromDefaultRegistry() {
+				search.overridden = append(search.overridden, fmt.Sprintf("%s (%s)", node.name, ov.Kind()))
+				continue
+			}
+			node.version = ov.ResolvedVersion(node.version)
+		}
 		path := []string{rootName, node.String()}
 		queue = append(queue, queueItem{path: path, current: node})
 	}
@@ -222,7 +244,7 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 			Name:    item.current.name,
 			Version: item.current.version,
 		})
-		search.fetched++
+		search.attempted++
 		if err != nil {
 			search.unreachable = append(search.unreachable, nodeKey)
 			continue
@@ -300,6 +322,9 @@ func printWhyText(w io.Writer, result WhyResult) error {
 	for _, path := range result.Paths {
 		fmt.Fprintf(w, "  %s\n", formatPath(path))
 	}
+	if len(result.Overridden) > 0 {
+		fmt.Fprintf(w, "\nnote: overridden, so their dependencies were not searched: %s\n", strings.Join(result.Overridden, ", "))
+	}
 
 	return nil
 }
@@ -316,4 +341,11 @@ func formatPath(path []string) string {
 		result.WriteString(" -> " + path[i])
 	}
 	return result.String()
+}
+
+func pluralVerb(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

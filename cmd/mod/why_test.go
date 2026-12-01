@@ -406,7 +406,9 @@ func TestWhyCmd_IncompleteSearchJSON(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, cmdutil.IsAlreadyReported(err))
 	assert.JSONEq(t, `{"module":"abseil","found":false,"paths":null,"incomplete":true,"unreachable":["gazelle@0.38.0"]}`, out.String())
-	assert.Contains(t, stderr.String(), "Error: could not determine whether \"abseil\" is a dependency: 1 of 3 modules unreachable")
+	assert.Equal(t, "Error: could not determine whether \"abseil\" is a dependency: 1 of 3 modules unreachable (gazelle@0.38.0)\n"+
+		"note: the search is incomplete, so abseil may be required through a module that could not be fetched\n"+
+		"help: check --registry and your network connection, then retry\n", stderr.String())
 }
 
 func TestWhyCmd_FoundDespiteUnreachableModule(t *testing.T) {

@@ -297,6 +297,14 @@ bz mod graph --depth=2           # limit depth
 | `--json` | Shortcut for `--format=json` |
 | `--depth` | Maximum depth to traverse (0 = unlimited) |
 
+A root dependency with an override is labelled `name [overridden (kind)]`
+(`"override"` in JSON). If the module still comes from bz's registry (a
+`single_version_override`, expanded at its pinned version, or a
+`multiple_version_override`, without a `registry`), its dependencies are shown.
+If it comes from elsewhere (`git`, `archive`, `local_path`, or an override that
+names a `registry`), it has no children: bz does not look it up or invent edges
+for it.
+
 **Example ASCII output:**
 ```
 my_project
@@ -358,6 +366,13 @@ protobuf is required by:
   my_project -> rules_go@0.50.1 -> protobuf@25.3
   my_project -> protobuf@25.3
 ```
+
+Root dependencies whose module comes from elsewhere (`git`, `archive`,
+`local_path`, or an override that names a `registry`) are found as direct
+dependencies but not expanded; they are listed in `overridden`, and if the
+module is not found the command cannot rule it out and exits 1 saying so.
+Overrides that leave the module in the registry are expanded at the version
+Bazel selects.
 
 A module that is not a dependency is an error: the command prints a message
 with a "did you mean" suggestion from your declared dependencies and exits 1.
@@ -487,6 +502,17 @@ For air-gapped environments, bz provides cache management commands.
 ### `bz cache download`
 
 Download modules and their transitive dependencies to the local cache.
+Root dependencies follow the same rule as `bz cache verify`. A dependency with
+no `bazel_dep` version and an override that supplies the module is skipped, and
+so is one whose override names its own `registry`, which bz does not query; they
+are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
+counted neither as downloads nor as failures. If every dependency is skipped the
+command prints `Nothing to download: ...` instead of "No dependencies found".
+A dependency that has a version and an override is downloaded: at the pinned
+version for a `single_version_override` that sets `version`, otherwise at the
+`bazel_dep` version. A dependency with no version and no override still fails.
+Dependencies of the downloaded modules are resolved through the registry, as
+overrides in non-root modules do not apply.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
 `--json` modes. A `source.json` that is missing is skipped; any other
