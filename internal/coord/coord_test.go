@@ -45,7 +45,8 @@ func TestValidateVersion(t *testing.T) {
 		// Other shapes Bazel's Version.parse accepts.
 		"1", "1.0", "v1.0", "1.0.0+build.5", "1.0.0-alpha.1+meta-data", "1.0+..",
 		"1.0.0-rc.1", "18446744073709551615", "9223372036854775808",
-		// Text-first releases are valid in Bazel.
+		// Text-first releases are valid in Bazel; the grammar accepted them before
+		// moving to bazelversion, so these are regression cases.
 		"snapshot", "A", "1.0.patch.3",
 		strings.Repeat("1", 19) + "." + strings.Repeat("a", MaxCoordinateLen-20),
 	}
