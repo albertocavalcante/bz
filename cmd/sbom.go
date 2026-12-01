@@ -149,6 +149,11 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	}
 	if bazelVersion != "" {
 		opts = append(opts, gobzlmod.WithBazelVersion(bazelVersion))
+		if missing := uncachedToolModules(cacheDir, bazelVersion); len(missing) > 0 {
+			return fmt.Errorf("offline mode reads the bz cache at %s, which lacks %d of the modules Bazel %s's bazel_tools requires: %s\n"+
+				"help: run `bz cache download %s` while online, then retry",
+				cacheDir, len(missing), bazelVersion, strings.Join(missing, ", "), strings.Join(missing, " "))
+		}
 	}
 	// With these options the resolver's only warnings are about unfetched
 	// overrides, which unfetchedOverridesNote reports from UnfetchedOverrides.
@@ -229,8 +234,8 @@ func withoutPath(err error) error {
 
 // resolveBazelVersion picks the Bazel release whose MODULE.tools dependencies
 // (those of the built-in bazel_tools module) take part in selection, in
-// Bazelisk's order: --bazel-version, USE_BAZEL_VERSION, then the first line
-// of .bazelversion in the workspace. Without one they are left out; a
+// the order Bazelisk gives them: --bazel-version, USE_BAZEL_VERSION, then the
+// first line of .bazelversion in the workspace (not .bazeliskrc). Without one they are left out; a
 // version bz has no MODULE.tools data for gives a note, or an error for the
 // flag.
 func resolveBazelVersion(workspace string) (version, note string, err error) {
@@ -248,9 +253,17 @@ func resolveBazelVersion(workspace string) (version, note string, err error) {
 		}
 		line, _, _ := strings.Cut(string(data), "\n")
 		version, source = strings.TrimSpace(line), ".bazelversion"
+		if version == "" {
+			return "", "", nil
+		}
 	}
-	if bazeltools.ClosestVersion(version) != "" {
+	switch closest := bazeltools.ClosestVersion(version); closest {
+	case version:
 		return version, "", nil
+	case "":
+	default:
+		return version, fmt.Sprintf("note: %s names Bazel %q; bz has no MODULE.tools data for it and uses the data for %s, "+
+			"so bazel_tools' dependencies may differ from what Bazel selects\n", source, version, closest), nil
 	}
 	known := bazeltools.SupportedVersions()
 	problem := fmt.Sprintf("%s names Bazel %q, for which bz has no MODULE.tools data (it has %s to %s)",
@@ -261,6 +274,23 @@ func resolveBazelVersion(workspace string) (version, note string, err error) {
 	return "", "note: " + problem + "\n" +
 		"  bazel_tools' dependencies are left out, so some modules may be listed at lower versions than Bazel selects\n" +
 		"  help: pass --bazel-version with a release such as " + known[len(known)-1] + "\n", nil
+}
+
+// uncachedToolModules lists, as name@version, the MODULE.tools dependencies
+// of a Bazel release that the offline cache lacks, so one error can name
+// them all; it is empty when the cache is not in use.
+func uncachedToolModules(cacheDir, bazelVersion string) []string {
+	if cacheDir == "" {
+		return nil
+	}
+	var missing []string
+	for _, dep := range bazeltools.LookupDeps(bazelVersion) {
+		file := filepath.Join(cacheDir, filepath.FromSlash(registry.ModuleBazelPath(dep.Name, dep.Version)))
+		if _, err := os.Stat(file); err != nil {
+			missing = append(missing, dep.Name+"@"+dep.Version)
+		}
+	}
+	return missing
 }
 
 // sbomResolverRegistry returns the registry URL for the resolver and, when
@@ -332,20 +362,26 @@ func sbomResolveError(err error, modulePath, registryURL, cacheDir string) error
 }
 
 // resolverCause is the resolver's error text without credentials or the
-// registry's query, which its URLs embed, and without the resolver's
-// repeated "fetch m@v: fetch m@v from <url>" wording.
+// registry's query and fragment, which its URLs embed, and without the
+// resolver's repeated "fetch m@v: fetch m@v from <url>" wording.
 func resolverCause(err error, registryURL string) string {
-	cause := err.Error()
-	if u, perr := url.Parse(registryURL); perr == nil && u.RawQuery != "" {
-		cause = strings.ReplaceAll(cause, "?"+u.RawQuery, "")
+	cause := strings.ReplaceAll(err.Error(), registryURL, displayRegistry(registryURL))
+	if u, perr := url.Parse(registryURL); perr == nil {
+		for _, part := range []string{"?" + u.RawQuery, "#" + u.EscapedFragment(), "#" + u.Fragment} {
+			if len(part) > 1 {
+				cause = strings.ReplaceAll(cause, part, "")
+			}
+		}
 	}
 	cause = urlUserinfo.ReplaceAllString(cause, "$1")
 	return repeatedFetch.ReplaceAllString(cause, "fetch $1 from ")
 }
 
 var (
-	urlUserinfo   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s"]*@`)
-	repeatedFetch = regexp.MustCompile(`fetch (\S+): fetch \S+ from `)
+	// urlUserinfo runs to the last '@' before the host, as url.Parse splits
+	// userinfo, so a password containing '@' is removed whole.
+	urlUserinfo   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s"]*@`)
+	repeatedFetch = regexp.MustCompile(`fetch (?:source for )?(\S+): fetch \S+ from `)
 )
 
 // displayRegistry returns a registry URL without credentials, query or

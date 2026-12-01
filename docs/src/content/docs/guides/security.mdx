@@ -418,7 +418,7 @@ Both formats validate against the official SPDX 2.3 and CycloneDX 1.4 JSON schem
 
 bz resolves your `MODULE.bazel` statically with minimal version selection and your overrides, and lists the selected versions, not every version some dependency asks for. A module the registry cannot serve fails the command and names the module.
 
-Bazel's built-in `bazel_tools` module also requires modules (its `MODULE.tools`), and they can raise the versions selected for your dependencies, such as `rules_java` or `platforms`. Which ones depends on the Bazel release, so bz includes them only when it knows the release: from `--bazel-version`, then `USE_BAZEL_VERSION`, then the first line of `.bazelversion`, as Bazelisk reads them. Without a release, or with one bz has no data for (a note says so), those modules may be listed at lower versions than Bazel selects. Modules that only `bazel_tools` requires take part in selection but are not listed, as in `bazel mod graph`.
+Bazel's built-in `bazel_tools` module also requires modules (its `MODULE.tools`), and they can raise the versions selected for your dependencies, such as `rules_java` or `platforms`. Which ones depends on the Bazel release, so bz includes them only when it knows the release: from `--bazel-version`, then `USE_BAZEL_VERSION`, then the first line of `.bazelversion`, the order Bazelisk gives its flag, environment variable and file (bz does not read `.bazeliskrc`). Without a release, or with one bz has no data for, those modules may be listed at lower versions than Bazel selects. For a release between the ones bz has data for, bz uses the closest one and a note names it. Modules that only `bazel_tools` requires take part in selection but are not listed, as in `bazel mod graph`.
 
 ```bash
 # Every selected module (default)
@@ -433,7 +433,7 @@ bz sbom --include-dev
 
 Dev dependencies are left out by default because an SBOM describes what ships; this matches `bazel build --ignore_dev_dependency`. A plain `bazel build` resolves them too, so with dev dependencies present Bazel can select higher versions of shared modules than this SBOM shows.
 
-Resolution needs the registry. In offline mode (`--offline` or `BZ_OFFLINE`), bz reads the default registry from its cache instead; run `bz cache download` while online first. With a Bazel release, the cache also needs `bazel_tools`' dependencies; the error names each missing module and the `bz cache download <module>@<version>` command that fetches it. An explicit `--registry` URL is refused in offline mode, because cache entries do not record which registry they came from. Earlier versions of bz listed the declared versions for `--include-transitive=false` without contacting the registry.
+Resolution needs the registry. In offline mode (`--offline` or `BZ_OFFLINE`), bz reads the default registry from its cache instead; run `bz cache download` while online first. With a Bazel release, the cache also needs `bazel_tools`' dependencies; the error names the missing ones and the single `bz cache download` command that fetches them. An explicit `--registry` URL is refused in offline mode, because cache entries do not record which registry they came from. Earlier versions of bz listed the declared versions for `--include-transitive=false` without contacting the registry.
 
 ### Reproducible Output
 
