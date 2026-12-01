@@ -1,6 +1,9 @@
 // Package registry provides abstractions for BCR-compatible module registries.
 //
-// A BCR-compatible registry follows this canonical structure:
+// A BCR-compatible registry follows this structure, as read by Bazel's
+// IndexRegistry (src/main/java/com/google/devtools/build/lib/bazel/bzlmod,
+// 9.3.3: modules/<name>/metadata.json, modules/<name>/<version>/MODULE.bazel
+// and source.json, and bazel_registry.json at the root, which bz does not use):
 //
 //	modules/
 //	├── <module_name>/

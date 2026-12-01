@@ -12,7 +12,8 @@ import (
 
 // Well-known registry URLs.
 const (
-	// DefaultBCR is the default Bazel Central Registry URL.
+	// DefaultBCR is the default Bazel Central Registry URL, as in
+	// BazelRepositoryModule.DEFAULT_REGISTRIES (lib/bazel/BazelRepositoryModule.java, 9.3.3).
 	DefaultBCR = "https://bcr.bazel.build"
 )
 
@@ -30,6 +31,10 @@ const (
 //   - http://example.com/registry - HTTP registry
 //   - file:///path/to/registry - Filesystem registry
 //   - /absolute/path - Filesystem registry (implicit file://)
+//
+// Bazel's RegistryFactoryImpl (lib/bazel/bzlmod, 9.3.3) accepts only http://,
+// https:// and file:// URLs and rejects a scheme-less path; bz also accepts an
+// absolute path (Unix or Windows drive) as a convenience.
 //
 // Returns ErrInvalidRegistry for unsupported formats.
 func New(url string) (Registry, error) {

@@ -40,8 +40,8 @@ func (e *InvalidDepError) Error() string {
 func (e *InvalidDepError) Unwrap() error { return e.Err }
 
 // ValidateDep checks a module name and version before they are written as a
-// bazel_dep. The version syntax is Bazel's Version.PATTERN
-// (src/main/java/com/google/devtools/build/lib/bazel/bzlmod/Version.java);
+// bazel_dep. The version syntax is Version.PATTERN
+// (src/main/java/com/google/devtools/build/lib/bazel/bzlmod/Version.java, 9.3.3);
 // anything else could break out of the string literal it is written into.
 func ValidateDep(name, version string) error {
 	if err := coord.Validate(name, version); err != nil {
