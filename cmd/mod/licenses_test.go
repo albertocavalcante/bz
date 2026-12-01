@@ -168,7 +168,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "All licenses are compliant")
+	assert.Contains(t, output, "All 2 module licenses satisfy the policy")
 }
 
 func TestLicensesCmd_CheckWithDenyList_Fail(t *testing.T) {
@@ -252,7 +252,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "All licenses are compliant")
+	assert.Contains(t, output, "All 2 module licenses satisfy the policy")
 }
 
 func TestLicensesCmd_CheckWithAllowList_Fail(t *testing.T) {

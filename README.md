@@ -67,7 +67,7 @@ bz audit
 | `bz mod graph`      | Display dependency graph               |
 | `bz mod stats`      | Show dependency statistics             |
 | `bz mod why`        | Explain why a module is included       |
-| `bz mod licenses`   | Show license information               |
+| `bz mod licenses`   | Show license info (none on the BCR)    |
 | `bz audit`          | Scan via OSV (no module matching yet)  |
 | `bz sbom`           | Generate SBOM (SPDX/CycloneDX)         |
 | `bz cache download` | Download modules to local cache        |
