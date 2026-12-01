@@ -1,13 +1,13 @@
 package sbom
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
-
-	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 // SPDXDocument represents an SPDX 2.3 document.
@@ -32,7 +32,7 @@ type SPDXCreationInfo struct {
 type SPDXPackage struct {
 	SPDXID           string            `json:"SPDXID"`
 	Name             string            `json:"name"`
-	VersionInfo      string            `json:"versionInfo"`
+	VersionInfo      string            `json:"versionInfo,omitempty"`
 	DownloadLocation string            `json:"downloadLocation"`
 	FilesAnalyzed    bool              `json:"filesAnalyzed"`
 	LicenseConcluded string            `json:"licenseConcluded,omitempty"`
@@ -55,72 +55,86 @@ type SPDXRelationship struct {
 	RelatedSPDXElement string `json:"relatedSpdxElement"`
 }
 
-// SPDX builds an SPDX 2.3 document for root and deps. The document namespace
+// noAssertion is the SPDX value for "no information": bz does not read
+// source.json or license data yet.
+const noAssertion = "NOASSERTION"
+
+// SPDX builds an SPDX 2.3 document that DESCRIBES the root module, with a
+// DEPENDS_ON relationship for each dependency edge. The document namespace
 // ends with the SHA-256 of the rest of the document, so it changes exactly
 // when the content does; SPDX 2.3 section 6.5 requires it to be unique per
 // document version.
-func SPDX(root Module, deps []Dependency, meta Meta) SPDXDocument {
-	moduleName := rootName(root)
-	deps = sortedDeps(deps)
+func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
+	g, err := checked(g)
+	if err != nil {
+		return SPDXDocument{}, err
+	}
 
 	doc := SPDXDocument{
 		SPDXVersion: "SPDX-2.3",
 		DataLicense: "CC0-1.0",
 		SPDXID:      "SPDXRef-DOCUMENT",
-		Name:        moduleName,
+		Name:        displayName(g.Root),
 		CreationInfo: SPDXCreationInfo{
 			Created:  meta.Created.UTC().Format(time.RFC3339),
 			Creators: []string{"Tool: bz"},
 		},
-		Packages:      make([]SPDXPackage, 0, len(deps)),
-		Relationships: make([]SPDXRelationship, 0),
+		Packages:      make([]SPDXPackage, 0, len(g.Deps)+1),
+		Relationships: []SPDXRelationship{{"SPDXRef-DOCUMENT", "DESCRIBES", spdxID(g.Root)}},
+	}
+	if v := toolVersion(meta); v != "" {
+		doc.CreationInfo.Creators = []string{"Tool: bz-" + v}
 	}
 
-	if v := meta.ToolVersion; v != "" && v != bzversion.UnsetVersion {
-		doc.CreationInfo.Creators = []string{fmt.Sprintf("Tool: bz-%s", v)}
+	ids := make(map[string]string, len(g.Deps))
+	for _, m := range g.Deps {
+		ids[m.Key()] = spdxID(m)
 	}
-
-	for _, dep := range deps {
-		spdxID := fmt.Sprintf("SPDXRef-Package-%s-%s", sanitizeSPDXID(dep.Name), sanitizeSPDXID(dep.Version))
-
-		pkg := SPDXPackage{
-			SPDXID:           spdxID,
-			Name:             dep.Name,
-			VersionInfo:      dep.Version,
-			DownloadLocation: dep.DownloadLocation,
-			FilesAnalyzed:    false,
-			ExternalRefs: []SPDXExternalRef{
-				{
-					ReferenceCategory: "PACKAGE-MANAGER",
-					ReferenceType:     "purl",
-					ReferenceLocator:  fmt.Sprintf("pkg:bazel/%s@%s", dep.Name, dep.Version),
-				},
-			},
+	for _, m := range append([]Module{g.Root}, g.Deps...) {
+		doc.Packages = append(doc.Packages, spdxPackage(m))
+		for _, dep := range m.DirectDeps {
+			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", ids[dep]})
 		}
-
-		if dep.License != "" {
-			pkg.LicenseConcluded = dep.License
-		} else {
-			pkg.LicenseConcluded = "NOASSERTION"
-		}
-		pkg.CopyrightText = "NOASSERTION"
-
-		doc.Packages = append(doc.Packages, pkg)
-
-		doc.Relationships = append(doc.Relationships, SPDXRelationship{
-			SPDXElementID:      "SPDXRef-DOCUMENT",
-			RelationshipType:   "DESCRIBES",
-			RelatedSPDXElement: spdxID,
-		})
 	}
 
 	content, err := json.Marshal(doc)
 	if err != nil {
 		panic(fmt.Sprintf("sbom: marshal SPDX document: %v", err)) // only strings, bools, structs and slices: cannot fail
 	}
-	doc.DocumentNamespace = fmt.Sprintf("https://spdx.org/spdxdocs/%s-%s-%x",
-		moduleName, root.Version, sha256.Sum256(content))
-	return doc
+	name := url.PathEscape(displayName(g.Root))
+	if g.Root.Version != "" {
+		name += "-" + g.Root.Version
+	}
+	doc.DocumentNamespace = fmt.Sprintf("https://spdx.org/spdxdocs/%s-%x", name, sha256.Sum256(content))
+	return doc, nil
+}
+
+func spdxPackage(m Module) SPDXPackage {
+	pkg := SPDXPackage{
+		SPDXID:           spdxID(m),
+		Name:             displayName(m),
+		VersionInfo:      m.Version,
+		DownloadLocation: noAssertion,
+		LicenseConcluded: noAssertion,
+		LicenseDeclared:  noAssertion,
+		CopyrightText:    noAssertion,
+	}
+	if p := purl(m); p != "" {
+		pkg.ExternalRefs = []SPDXExternalRef{{"PACKAGE-MANAGER", "purl", p}}
+	}
+	return pkg
+}
+
+// spdxID returns a readable package ID. SPDX IDs allow only letters, digits,
+// '.' and '-', so modules such as a_b and a-b would collide; the suffix, a
+// hash of the module key, keeps them apart.
+func spdxID(m Module) string {
+	readable := cmp.Or(sanitizeSPDXID(m.Name), "root")
+	if m.Version != "" {
+		readable += "-" + sanitizeSPDXID(m.Version)
+	}
+	sum := sha256.Sum256([]byte(m.Key()))
+	return fmt.Sprintf("SPDXRef-Package-%s-%x", readable, sum[:8])
 }
 
 // sanitizeSPDXID replaces characters that SPDX IDs do not allow; an ID may

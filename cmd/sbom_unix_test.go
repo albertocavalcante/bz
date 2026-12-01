@@ -63,6 +63,9 @@ func TestSBOMCmd_OutputToDevNull(t *testing.T) {
 }
 
 func TestSBOMCmd_OutputInReadOnlyDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can create files in a read-only directory")
+	}
 	tmpDir := setupSBOMTest(t, sbomOutputModule)
 	dir := filepath.Join(tmpDir, "ro")
 	require.NoError(t, os.Mkdir(dir, 0o755))
@@ -76,6 +79,22 @@ func TestSBOMCmd_OutputInReadOnlyDir(t *testing.T) {
 	content, err := os.ReadFile(out)
 	require.NoError(t, err)
 	assert.Equal(t, string(want), string(content))
+}
+
+func TestSBOMCmd_OutputToDanglingSymlink(t *testing.T) {
+	tmpDir := setupSBOMTest(t, sbomOutputModule)
+	link := filepath.Join(tmpDir, "sbom.json")
+	target := filepath.Join(tmpDir, "target.json")
+	require.NoError(t, os.Symlink(target, link))
+
+	want, err := runSBOMTo(t, link)
+	require.NoError(t, err)
+	content, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(content))
+	info, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.Equal(t, os.ModeSymlink, info.Mode().Type(), "the symlink must not be replaced")
 }
 
 func TestSBOMCmd_OutputErrorNamesTarget(t *testing.T) {

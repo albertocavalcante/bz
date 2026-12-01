@@ -15,55 +15,58 @@ import (
 
 var update = flag.Bool("update", false, "rewrite testdata golden files")
 
-var (
-	goldenRoot = Module{Name: "my_app", Version: "1.2.3"}
-	goldenDeps = []Dependency{
-		{
-			Name:             "rules_x",
-			Version:          "1.0.0",
-			DownloadLocation: "https://bcr.bazel.build/modules/rules_x/1.0.0/source.tar.gz",
-			DirectDeps:       []string{"zlib@1.3", "base@1.1+build.2"},
-		},
-		{
-			Name:             "base",
-			Version:          "1.1+build.2",
-			DownloadLocation: "https://bcr.bazel.build/modules/base/1.1+build.2/source.tar.gz",
-			License:          "Apache-2.0",
-		},
-		{
-			Name:             "base",
-			Version:          "1.0",
-			DownloadLocation: "https://bcr.bazel.build/modules/base/1.0/source.tar.gz",
-		},
+const bcr = "https://bcr.bazel.build"
+
+// goldenGraph covers the identifier edge cases: names that differ only in
+// '_' and '-', two versions of one module, a version with build metadata, a
+// module with a non-registry override and one from a private registry.
+var goldenGraph = Graph{
+	Root: Module{Name: "my_app", Version: "1.2.3", DirectDeps: []string{"rules_x@1.0.0", "a_b@1.0", "a-b@1.0", "over@_"}},
+	Deps: []Module{
+		{Name: "rules_x", Version: "1.0.0", Registry: bcr, DirectDeps: []string{"base@1.1+build.2", "priv@2.0"}},
+		{Name: "base", Version: "1.1+build.2", Registry: bcr},
+		{Name: "a_b", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}},
+		{Name: "a-b", Version: "1.0", Registry: bcr},
+		{Name: "base", Version: "1.0", Registry: bcr},
+		{Name: "over"},
+		{Name: "priv", Version: "2.0", Registry: "https://ci:secret@registry.example.com/bazel/"},
+	},
+	Transitive: true,
+}
+
+var goldenMeta = Meta{Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), ToolVersion: "1.4.0"}
+
+func directOnly(g Graph) Graph {
+	g.Transitive = false
+	return g
+}
+
+// goldenDocs builds each golden document; schema_test.go validates the same files.
+func goldenDocs(t *testing.T) map[string]any {
+	t.Helper()
+	build := func(doc any, err error) any {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
 	}
-	goldenMeta = Meta{
-		Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	return map[string]any{
+		"spdx.json":             build(SPDX(goldenGraph, goldenMeta)),
+		"spdx-unnamed.json":     build(SPDX(Graph{}, Meta{Created: goldenMeta.Created, ToolVersion: "dev"})),
+		"cyclonedx.json":        build(CycloneDX(goldenGraph, goldenMeta)),
+		"cyclonedx-direct.json": build(CycloneDX(directOnly(goldenGraph), Meta{ToolVersion: "1.4.0"})),
 	}
-)
+}
 
 func TestGolden(t *testing.T) {
-	released := goldenMeta
-	released.ToolVersion = "1.4.0"
-	dev := goldenMeta
-	dev.ToolVersion = "dev"
-
-	tests := []struct {
-		name   string
-		golden string
-		doc    any
-	}{
-		{"spdx", "spdx.json", SPDX(goldenRoot, goldenDeps, released)},
-		{"spdx unreleased tool", "spdx-dev.json", SPDX(goldenRoot, goldenDeps, dev)},
-		{"cyclonedx", "cyclonedx.json", CycloneDX(goldenRoot, goldenDeps, released)},
-		{"cyclonedx no deps or time", "cyclonedx-empty.json", CycloneDX(Module{}, nil, Meta{ToolVersion: "1.4.0"})},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for name, doc := range goldenDocs(t) {
+		t.Run(name, func(t *testing.T) {
 			var got bytes.Buffer
-			if err := cmdutil.WriteJSON(&got, tt.doc); err != nil {
+			if err := cmdutil.WriteJSON(&got, doc); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join("testdata", tt.golden)
+			path := filepath.Join("testdata", name)
 			if *update {
 				if err := os.WriteFile(path, got.Bytes(), 0o644); err != nil {
 					t.Fatal(err)
@@ -81,54 +84,77 @@ func TestGolden(t *testing.T) {
 }
 
 func TestOutputIgnoresInputOrder(t *testing.T) {
-	reordered := []Dependency{goldenDeps[2], goldenDeps[1], goldenDeps[0]}
-	reordered[2].DirectDeps = []string{"base@1.1+build.2", "zlib@1.3"}
+	reordered := goldenGraph
+	reordered.Deps = slices.Clone(goldenGraph.Deps)
+	slices.Reverse(reordered.Deps)
+	reordered.Deps[len(reordered.Deps)-1].DirectDeps = []string{"priv@2.0", "base@1.1+build.2", "priv@2.0"}
+	reordered.Root.DirectDeps = []string{"over@_", "a-b@1.0", "a_b@1.0", "rules_x@1.0.0"}
 
 	for _, format := range []struct {
 		name  string
-		build func([]Dependency) any
+		build func(Graph) (any, error)
 	}{
-		{"spdx", func(d []Dependency) any { return SPDX(goldenRoot, d, goldenMeta) }},
-		{"cyclonedx", func(d []Dependency) any { return CycloneDX(goldenRoot, d, goldenMeta) }},
+		{"spdx", func(g Graph) (any, error) { return SPDX(g, goldenMeta) }},
+		{"cyclonedx", func(g Graph) (any, error) { return CycloneDX(g, goldenMeta) }},
 	} {
 		t.Run(format.name, func(t *testing.T) {
-			want, err := json.Marshal(format.build(goldenDeps))
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := json.Marshal(format.build(reordered))
-			if err != nil {
-				t.Fatal(err)
-			}
+			want := marshal(t)(format.build(goldenGraph))
+			got := marshal(t)(format.build(reordered))
 			if !bytes.Equal(got, want) {
 				t.Errorf("reordered input changed the output:\n got %s\nwant %s", got, want)
 			}
 		})
 	}
-	if got := goldenDeps[0].DirectDeps; !slices.Equal(got, []string{"zlib@1.3", "base@1.1+build.2"}) {
+	if got := goldenGraph.Deps[0].DirectDeps; !slices.Equal(got, []string{"base@1.1+build.2", "priv@2.0"}) {
 		t.Errorf("input DirectDeps were modified: %q", got)
 	}
 }
 
-func TestSPDXNamespaceTracksContent(t *testing.T) {
-	base := SPDX(goldenRoot, goldenDeps, goldenMeta).DocumentNamespace
+func marshal(t *testing.T) func(any, error) []byte {
+	return func(doc any, err error) []byte {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+}
 
-	bumped := slices.Clone(goldenDeps)
-	bumped[0].Version = "1.0.1"
+func TestSPDXNamespaceTracksContent(t *testing.T) {
+	namespace := func(g Graph, meta Meta) string {
+		t.Helper()
+		doc, err := SPDX(g, meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc.DocumentNamespace
+	}
+	base := namespace(goldenGraph, goldenMeta)
+
+	bumped := goldenGraph
+	bumped.Deps = slices.Clone(goldenGraph.Deps)
+	bumped.Deps[6].Version = "2.1"
+	bumped.Deps[0].DirectDeps = []string{"base@1.1+build.2", "priv@2.1"}
 	later := goldenMeta
 	later.Created = later.Created.Add(time.Second)
+	rootBumped := goldenGraph
+	rootBumped.Root.Version = "1.2.4"
 
 	tests := []struct {
 		name string
-		doc  SPDXDocument
+		got  string
 	}{
-		{"dependency version", SPDX(goldenRoot, bumped, goldenMeta)},
-		{"creation time", SPDX(goldenRoot, goldenDeps, later)},
-		{"root version", SPDX(Module{Name: "my_app", Version: "1.2.4"}, goldenDeps, goldenMeta)},
+		{"dependency version", namespace(bumped, goldenMeta)},
+		{"creation time", namespace(goldenGraph, later)},
+		{"root version", namespace(rootBumped, goldenMeta)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.doc.DocumentNamespace == base {
+			if tt.got == base {
 				t.Errorf("changing the %s kept documentNamespace %s", tt.name, base)
 			}
 		})

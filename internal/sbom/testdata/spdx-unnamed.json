@@ -1,0 +1,31 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "\u003croot\u003e",
+  "documentNamespace": "https://spdx.org/spdxdocs/%3Croot%3E-5cac02c4ed9a1604f217a48b1f131253d2f414cea7a12eb928384ff8879d6f13",
+  "creationInfo": {
+    "created": "2026-01-02T03:04:05Z",
+    "creators": [
+      "Tool: bz"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-root-d541589a652c2bfd",
+      "name": "\u003croot\u003e",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-root-d541589a652c2bfd"
+    }
+  ]
+}

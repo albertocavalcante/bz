@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_app",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-cb07633f037ecce66dbaa551dee0b13d86c2c05df3efe105a87642c10a1bd534",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-bf9863a24c4d632e8027c812e5794f8106e8f52fbe43a2ed197def116a8d671d",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -12,12 +12,57 @@
   },
   "packages": [
     {
-      "SPDXID": "SPDXRef-Package-base-1.0",
-      "name": "base",
-      "versionInfo": "1.0",
-      "downloadLocation": "https://bcr.bazel.build/modules/base/1.0/source.tar.gz",
+      "SPDXID": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9",
+      "name": "my_app",
+      "versionInfo": "1.2.3",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-a-b-1.0-55c7017def50702c",
+      "name": "a-b",
+      "versionInfo": "1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/a-b@1.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-a-b-1.0-c39e07d44c2b7e7c",
+      "name": "a_b",
+      "versionInfo": "1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/a_b@1.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-base-1.0-4f298871972d7977",
+      "name": "base",
+      "versionInfo": "1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
       "externalRefs": [
         {
@@ -28,28 +73,56 @@
       ]
     },
     {
-      "SPDXID": "SPDXRef-Package-base-1.1-build.2",
+      "SPDXID": "SPDXRef-Package-base-1.1-build.2-f456dc2b7e20bc0d",
       "name": "base",
       "versionInfo": "1.1+build.2",
-      "downloadLocation": "https://bcr.bazel.build/modules/base/1.1+build.2/source.tar.gz",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseConcluded": "Apache-2.0",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:bazel/base@1.1+build.2"
+          "referenceLocator": "pkg:bazel/base@1.1%2Bbuild.2"
         }
       ]
     },
     {
-      "SPDXID": "SPDXRef-Package-rules-x-1.0.0",
-      "name": "rules_x",
-      "versionInfo": "1.0.0",
-      "downloadLocation": "https://bcr.bazel.build/modules/rules_x/1.0.0/source.tar.gz",
+      "SPDXID": "SPDXRef-Package-over-0bf809160e510181",
+      "name": "over",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-priv-2.0-b5c389b3a34409bc",
+      "name": "priv",
+      "versionInfo": "2.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/priv@2.0?repository_url=https:%2F%2Fregistry.example.com%2Fbazel"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
+      "name": "rules_x",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
       "externalRefs": [
         {
@@ -64,17 +137,42 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-Package-base-1.0"
+      "relatedSpdxElement": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9"
     },
     {
-      "spdxElementId": "SPDXRef-DOCUMENT",
-      "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2"
+      "spdxElementId": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-a-b-1.0-55c7017def50702c"
     },
     {
-      "spdxElementId": "SPDXRef-DOCUMENT",
-      "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-Package-rules-x-1.0.0"
+      "spdxElementId": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-a-b-1.0-c39e07d44c2b7e7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-over-0bf809160e510181"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-a-b-1.0-c39e07d44c2b7e7c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-base-1.0-4f298871972d7977"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2-f456dc2b7e20bc0d"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-priv-2.0-b5c389b3a34409bc"
     }
   ]
 }

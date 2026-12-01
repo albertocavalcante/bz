@@ -417,45 +417,6 @@ func TestSBOMCmd_NoDeps(t *testing.T) {
 	// Packages array may be empty or have just the root
 }
 
-func TestSBOMCmd_SPDXHasDownloadLocation(t *testing.T) {
-	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.50.1")
-`)
-
-	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
-		"rules_go": {
-			versions: []string{"0.50.1"},
-			deps:     map[string][]sbomDepInfo{},
-		},
-	})
-
-	resetSBOMFlags()
-	sbomFormat = "spdx"
-
-	oldRegistry := cli.Global.Registry
-	cli.Global.Registry = registryDir
-	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
-
-	var buf bytes.Buffer
-	sbomCmd.SetOut(&buf)
-	t.Cleanup(func() { sbomCmd.SetOut(os.Stdout) })
-
-	err := sbomCmd.RunE(sbomCmd, []string{})
-	require.NoError(t, err)
-
-	var spdx sbom.SPDXDocument
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
-
-	// Find rules_go package and check download location
-	for _, pkg := range spdx.Packages {
-		if pkg.Name == "rules_go" {
-			assert.NotEmpty(t, pkg.DownloadLocation)
-			assert.Contains(t, pkg.DownloadLocation, "rules_go")
-		}
-	}
-}
-
 func TestSBOMCmd_CycloneDXHasPURL(t *testing.T) {
 	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
 
@@ -716,4 +677,59 @@ func TestSBOMCmd_InvalidSourceDateEpoch(t *testing.T) {
 	content, err := os.ReadFile(outFile)
 	require.NoError(t, err)
 	assert.Equal(t, "previous", string(content))
+}
+
+func TestSBOMCmd_SPDXValid(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "a_b", version = "1.0")
+bazel_dep(name = "a-b", version = "1.0")
+bazel_dep(name = "c", version = "1.0+b.1")
+bazel_dep(name = "over")
+local_path_override(module_name = "over", path = "third_party/over")
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
+		"a_b": {versions: []string{"1.0"}},
+		"a-b": {versions: []string{"1.0"}},
+		"c":   {versions: []string{"1.0+b.1"}},
+	})
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	resetSBOMFlags()
+	cli.Global.Registry = registryDir
+	t.Cleanup(func() { cli.Global.Registry = ""; sbomCmd.SetOut(os.Stdout) })
+	var buf bytes.Buffer
+	sbomCmd.SetOut(&buf)
+
+	require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+
+	assert.NotContains(t, buf.String(), registryDir, "a local registry path must not leak into the SBOM")
+	var doc sbom.SPDXDocument
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &doc))
+	ids := map[string]string{} // SPDXID -> name@version
+	var purls []string
+	locations := make([]string, 0, len(doc.Packages))
+	for _, pkg := range doc.Packages {
+		key := pkg.Name + "@" + pkg.VersionInfo
+		require.NotContains(t, ids, pkg.SPDXID, "duplicate SPDXID for %s and %s", key, ids[pkg.SPDXID])
+		ids[pkg.SPDXID] = key
+		for _, ref := range pkg.ExternalRefs {
+			purls = append(purls, ref.ReferenceLocator)
+		}
+		locations = append(locations, pkg.DownloadLocation)
+	}
+	assert.Equal(t, []string{"pkg:bazel/a-b@1.0", "pkg:bazel/a_b@1.0", "pkg:bazel/c@1.0%2Bb.1"}, purls)
+	assert.Equal(t, []string{"NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION"}, locations)
+
+	ids["SPDXRef-DOCUMENT"] = "DOCUMENT"
+	rels := make([]string, 0, len(doc.Relationships))
+	for _, r := range doc.Relationships {
+		rels = append(rels, ids[r.SPDXElementID]+" "+r.RelationshipType+" "+ids[r.RelatedSPDXElement])
+	}
+	assert.Equal(t, []string{
+		"DOCUMENT DESCRIBES my_module@1.0.0",
+		"my_module@1.0.0 DEPENDS_ON a-b@1.0",
+		"my_module@1.0.0 DEPENDS_ON a_b@1.0",
+		"my_module@1.0.0 DEPENDS_ON c@1.0+b.1",
+		"my_module@1.0.0 DEPENDS_ON over@",
+	}, rels)
 }
