@@ -283,7 +283,7 @@ Example SPDX output (truncated):
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_project",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_project-0.1.0-...",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_project-0.1.0-<sha256>",
   "packages": [
     {
       "SPDXID": "SPDXRef-Package-rules-go-0.50.1",
@@ -315,7 +315,6 @@ Example CycloneDX output (truncated):
   "specVersion": "1.4",
   "version": 1,
   "metadata": {
-    "timestamp": "2024-01-15T10:30:00Z",
     "component": {
       "type": "application",
       "name": "my_project",
@@ -343,6 +342,20 @@ bz sbom --include-transitive=true
 bz sbom --include-transitive=false
 ```
 
+### Reproducible Output
+
+The same bz version, `MODULE.bazel` and registry contents give byte-identical SBOMs:
+
+- Packages, relationships, components and dependency lists are sorted.
+- There are no random identifiers. The SPDX `documentNamespace` ends with the SHA-256 of the rest of the document, so it changes exactly when the content does. CycloneDX output has no `serialNumber`, which is optional and which the CycloneDX specification asks to be new on every generation.
+- SPDX 2.3 requires a creation time. bz uses [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) when it is set and the current time otherwise, so SPDX output is reproducible only with `SOURCE_DATE_EPOCH` set. CycloneDX output includes `metadata.timestamp` only when `SOURCE_DATE_EPOCH` is set.
+- `SOURCE_DATE_EPOCH` must be an integer number of seconds, as `date +%s` prints, for a time in the years 0000 to 9999; anything else is an error.
+- `--output` replaces a regular file by writing a temporary file and renaming it over the target, so the file is never left half-written. Other targets, such as `/dev/null` or a FIFO, are written in place.
+
+```bash
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom --output=sbom.spdx.json
+```
+
 ### CI/CD Integration
 
 ```yaml
@@ -352,6 +365,7 @@ jobs:
     steps:
       - name: Generate SBOM
         run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           bz sbom --format=spdx --output=sbom.spdx.json
           bz sbom --format=cyclonedx --output=sbom.cdx.json
       - name: Upload SBOM
@@ -404,6 +418,7 @@ jobs:
       - name: Generate SBOM
         if: ${{ !cancelled() }}
         run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           bz sbom --format=spdx --output=sbom.spdx.json
           bz sbom --format=cyclonedx --output=sbom.cdx.json
 

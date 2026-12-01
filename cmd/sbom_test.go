@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -596,6 +597,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 }
 
 func TestSBOMCmd_SPDXHasCreationInfo(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "")
 	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.50.1")
@@ -625,8 +627,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
-	// Should have creation info
-	assert.NotEmpty(t, spdx.CreationInfo.Created)
+	created, err := time.Parse(time.RFC3339, spdx.CreationInfo.Created)
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now(), created, time.Minute, "created defaults to the current time")
 	assert.NotEmpty(t, spdx.CreationInfo.Creators)
 
 	// Should have tool creator
@@ -637,4 +640,80 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		}
 	}
 	assert.True(t, foundToolCreator, "should have 'Tool: bz' in creators")
+}
+
+func TestSBOMCmd_Reproducible(t *testing.T) {
+	tests := []struct {
+		name, format, epoch string
+		timeField           string // JSON path of the creation time
+		wantTime            any
+	}{
+		{"spdx with SOURCE_DATE_EPOCH", "spdx", "1767225600", "creationInfo.created", "2026-01-01T00:00:00Z"},
+		{"cyclonedx with SOURCE_DATE_EPOCH", "cyclonedx", "1767225600", "metadata.timestamp", "2026-01-01T00:00:00Z"},
+		{"cyclonedx without SOURCE_DATE_EPOCH", "cyclonedx", "", "metadata.timestamp", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "mod_a", version = "1.0.0")
+bazel_dep(name = "mod_b", version = "1.0.0")
+bazel_dep(name = "mod_c", version = "1.0.0")
+bazel_dep(name = "mod_d", version = "1.0.0")
+`)
+			modules := map[string]sbomModuleInfo{}
+			for _, name := range []string{"mod_a", "mod_b", "mod_c", "mod_d"} {
+				modules[name] = sbomModuleInfo{versions: []string{"1.0.0"}}
+			}
+			registryDir := setupSBOMTestRegistry(t, tmpDir, modules)
+			t.Setenv("SOURCE_DATE_EPOCH", tt.epoch)
+			t.Cleanup(func() { cli.Global.Registry = ""; sbomCmd.SetOut(os.Stdout) })
+
+			run := func(output string) []byte {
+				resetSBOMFlags()
+				sbomFormat = tt.format
+				sbomOutput = output
+				cli.Global.Registry = registryDir
+				var buf bytes.Buffer
+				sbomCmd.SetOut(&buf)
+				require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+				return buf.Bytes()
+			}
+
+			first := run("")
+			for range 4 {
+				require.Equal(t, string(first), string(run("")))
+			}
+			outFile := filepath.Join(tmpDir, "sbom.json")
+			run(outFile)
+			written, err := os.ReadFile(outFile)
+			require.NoError(t, err)
+			assert.Equal(t, string(first), string(written), "--output must write the same bytes as stdout")
+
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal(first, &doc))
+			parent, field, _ := strings.Cut(tt.timeField, ".")
+			assert.Equal(t, tt.wantTime, doc[parent].(map[string]any)[field])
+			assert.NotContains(t, doc, "serialNumber")
+		})
+	}
+}
+
+func TestSBOMCmd_InvalidSourceDateEpoch(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+`)
+	outFile := filepath.Join(tmpDir, "sbom.json")
+	require.NoError(t, os.WriteFile(outFile, []byte("previous"), 0o644))
+	t.Setenv("SOURCE_DATE_EPOCH", "2026-01-01")
+
+	resetSBOMFlags()
+	sbomOutput = outFile
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.EqualError(t, err, `invalid SOURCE_DATE_EPOCH "2026-01-01": want an integer number of seconds since 1970-01-01T00:00:00Z `+
+		`from -62167219200 to 253402300799 (years 0000 to 9999)`+
+		"\nhelp: set it to a commit time, for example SOURCE_DATE_EPOCH=$(git log -1 --format=%ct), or unset it")
+	content, err := os.ReadFile(outFile)
+	require.NoError(t, err)
+	assert.Equal(t, "previous", string(content))
 }

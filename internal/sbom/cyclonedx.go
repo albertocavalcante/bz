@@ -9,7 +9,6 @@ import (
 type CycloneDXBOM struct {
 	BOMFormat    string                `json:"bomFormat"`
 	SpecVersion  string                `json:"specVersion"`
-	SerialNumber string                `json:"serialNumber,omitempty"`
 	Version      int                   `json:"version"`
 	Metadata     *CycloneDXMetadata    `json:"metadata,omitempty"`
 	Components   []CycloneDXComponent  `json:"components"`
@@ -57,17 +56,18 @@ type CycloneDXDependency struct {
 	DependsOn []string `json:"dependsOn,omitempty"`
 }
 
-// CycloneDX builds a CycloneDX 1.4 BOM for root and deps.
+// CycloneDX builds a CycloneDX 1.4 BOM for root and deps. It omits the
+// optional serialNumber: the specification asks for a new one on every
+// generation, which would make identical inputs produce different bytes.
 func CycloneDX(root Module, deps []Dependency, meta Meta) CycloneDXBOM {
 	moduleName := rootName(root)
+	deps = sortedDeps(deps)
 
 	bom := CycloneDXBOM{
-		BOMFormat:    "CycloneDX",
-		SpecVersion:  "1.4",
-		SerialNumber: fmt.Sprintf("urn:uuid:%s", meta.UUID),
-		Version:      1,
+		BOMFormat:   "CycloneDX",
+		SpecVersion: "1.4",
+		Version:     1,
 		Metadata: &CycloneDXMetadata{
-			Timestamp: meta.Created.UTC().Format(time.RFC3339),
 			Tools: []CycloneDXTool{
 				{
 					Vendor:  "bz",
@@ -85,6 +85,9 @@ func CycloneDX(root Module, deps []Dependency, meta Meta) CycloneDXBOM {
 		},
 		Components:   make([]CycloneDXComponent, 0, len(deps)),
 		Dependencies: make([]CycloneDXDependency, 0),
+	}
+	if !meta.Created.IsZero() {
+		bom.Metadata.Timestamp = meta.Created.UTC().Format(time.RFC3339)
 	}
 
 	for _, dep := range deps {

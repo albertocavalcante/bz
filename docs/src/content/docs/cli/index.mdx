@@ -414,6 +414,7 @@ bz sbom                          # SPDX 2.3 JSON to stdout
 bz sbom --format=cyclonedx       # CycloneDX 1.4 JSON
 bz sbom --output=sbom.json       # write to file
 bz sbom --include-transitive=false
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 ```
 
 | Flag | Description |
@@ -426,6 +427,8 @@ bz sbom --include-transitive=false
 **Supported formats:**
 - **SPDX 2.3** - ISO/IEC 5962:2021 standard
 - **CycloneDX 1.4** - OWASP standard
+
+Output is sorted and has no random identifiers. SPDX requires a creation time, taken from `SOURCE_DATE_EPOCH` when set and the current time otherwise; see [reproducible output](/bz/guides/security/#reproducible-output).
 
 ---
 

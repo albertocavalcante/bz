@@ -1,14 +1,15 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
@@ -42,10 +43,18 @@ Supported formats:
   - spdx (default): SPDX 2.3 JSON format
   - cyclonedx: CycloneDX 1.4 JSON format
 
+Output is sorted and has no random identifiers, so the same bz version,
+MODULE.bazel and registry contents give the same bytes. SPDX requires a
+creation time: it is SOURCE_DATE_EPOCH when set, otherwise the current time.
+CycloneDX output has a timestamp only when SOURCE_DATE_EPOCH is set. --output
+replaces a regular file atomically and writes other targets, such as /dev/null
+or a FIFO, in place.
+
 Examples:
   bz sbom
   bz sbom --format=cyclonedx
   bz sbom --output=sbom.json
+  SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom
   bz sbom --include-transitive=false`,
 	RunE:          runSBOM,
 	SilenceUsage:  true,
@@ -78,6 +87,11 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	format := strings.ToLower(sbomFormat)
 	if format != sbomFormatSPDX && format != sbomFormatCycloneDX {
 		return fmt.Errorf("unknown format: %s (valid formats: spdx, cyclonedx)", sbomFormat)
+	}
+
+	created, fixedTime, err := sbom.ParseSourceDateEpoch(os.Getenv("SOURCE_DATE_EPOCH"))
+	if err != nil {
+		return err
 	}
 
 	f, err := module.FindAndLoad()
@@ -121,36 +135,70 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Determine output writer
-	var out io.Writer
-	if sbomOutput != "" {
-		file, err := os.Create(sbomOutput)
-		if err != nil {
-			return fmt.Errorf("failed to create output file: %w", err)
-		}
-		defer file.Close()
-		out = file
-	} else {
-		out = cmd.OutOrStdout()
-	}
-
 	root := sbom.Module{Name: f.Name(), Version: f.Version()}
 	list := make([]sbom.Dependency, 0, len(deps))
 	for _, dep := range deps {
 		list = append(list, *dep)
 	}
-	meta := sbom.Meta{Created: time.Now(), UUID: uuid.New().String()}
+	meta := sbom.Meta{Created: created}
 
+	var doc any
 	switch format {
 	case sbomFormatSPDX:
+		if !fixedTime {
+			meta.Created = time.Now() // SPDX 2.3 requires creationInfo.created
+		}
 		meta.ToolVersion = buildInfo().Version
-		return cmdutil.WriteJSON(out, sbom.SPDX(root, list, meta))
+		doc = sbom.SPDX(root, list, meta)
 	case sbomFormatCycloneDX:
 		meta.ToolVersion = version
-		return cmdutil.WriteJSON(out, sbom.CycloneDX(root, list, meta))
-	default:
-		return fmt.Errorf("unknown format: %s", format)
+		doc = sbom.CycloneDX(root, list, meta)
 	}
+
+	if sbomOutput == "" {
+		return cmdutil.WriteJSON(cmd.OutOrStdout(), doc)
+	}
+	var buf bytes.Buffer
+	if err := cmdutil.WriteJSON(&buf, doc); err != nil {
+		return err
+	}
+	if err := writeSBOMOutput(sbomOutput, buf.Bytes()); err != nil {
+		return fmt.Errorf("cannot write --output %s: %w", sbomOutput, err)
+	}
+	return nil
+}
+
+// writeSBOMOutput replaces a regular file atomically. Anything else, such as
+// /dev/null, a FIFO or a /dev/fd path, is written in place: renaming over it
+// would replace the special file or fail. A regular file in a directory the
+// user cannot write is also written in place, as it could be before.
+func writeSBOMOutput(path string, data []byte) error {
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return writeInPlace(path, data)
+	}
+	err := module.WriteFileAtomic(path, data)
+	if errors.Is(err, fs.ErrPermission) {
+		return writeInPlace(path, data)
+	}
+	return withoutPath(err)
+}
+
+func writeInPlace(path string, data []byte) error {
+	return withoutPath(os.WriteFile(path, data, 0o644))
+}
+
+// withoutPath drops the file name from err, which may name a temporary file;
+// the caller reports the --output path.
+func withoutPath(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return linkErr.Err
+	}
+	return err
 }
 
 // collectTransitiveDeps recursively collects all transitive dependencies.
