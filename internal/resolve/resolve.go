@@ -183,10 +183,12 @@ func versionlessDep(f *module.File, includeDev bool) error {
 		if versioned {
 			continue
 		}
+		// Bazel's own wording (ModuleFileFunction.getModuleFile, Bazel 9.3.3).
 		at := f.OriginOf(dep)
-		return fmt.Errorf("bazel_dep(name = %q) at %s:%d:%d has no version, and no override gives it one\n"+
+		return fmt.Errorf("%s:%d:%d: bad bazel_dep on module '%s' with no version. "+
+			"Did you forget to specify a version, or a non-registry override?\n"+
 			"help: add a version, or override the module with git_override, archive_override, local_path_override "+
-			"or a single_version_override that sets version", name, at.File, at.Pos.Start.Line, at.Pos.Start.Column)
+			"or a single_version_override that sets version", at.File, at.Pos.Start.Line, at.Pos.Start.Column, name)
 	}
 	return nil
 }

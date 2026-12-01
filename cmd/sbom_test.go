@@ -999,7 +999,8 @@ multiple_version_override(module_name = "lib", versions = ["1.0"])
 
 	err := sbomCmd.RunE(sbomCmd, []string{})
 
-	require.EqualError(t, err, `bazel_dep(name = "lib") at MODULE.bazel:3:1 has no version, and no override gives it one`+"\n"+
+	require.EqualError(t, err, "MODULE.bazel:3:1: bad bazel_dep on module 'lib' with no version. "+
+		"Did you forget to specify a version, or a non-registry override?\n"+
 		"help: add a version, or override the module with git_override, archive_override, local_path_override "+
 		"or a single_version_override that sets version")
 }

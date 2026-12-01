@@ -117,7 +117,7 @@ func TestVersionlessDep(t *testing.T) {
 	const help = "help: add a version, or override the module with git_override, archive_override, local_path_override " +
 		"or a single_version_override that sets version"
 	missing := func(at string) string {
-		return `bazel_dep(name = "a") at ` + at + " has no version, and no override gives it one\n" + help
+		return at + ": bad bazel_dep on module 'a' with no version. Did you forget to specify a version, or a non-registry override?\n" + help
 	}
 	tests := []struct {
 		name, module string
