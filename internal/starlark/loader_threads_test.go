@@ -99,6 +99,11 @@ func TestExec_ErrorsHaveLocationAndHelp(t *testing.T) {
 			src:  "def f(n):\n    return f(n + 1)\n\nf(0)\n",
 			want: "/cfg/bz.star:2:12: Starlark stack overflow\n  help: a function calls itself without end; add a base case",
 		},
+		{
+			name: "user message mentioning a limit gets no help",
+			src:  "fail(\"stack overflow in my data\")\n",
+			want: "/cfg/bz.star:1:5: fail: stack overflow in my data",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

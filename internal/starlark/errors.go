@@ -144,14 +144,22 @@ func innermostPosition(stack starlark.CallStack) syntax.Position {
 	return syntax.Position{}
 }
 
+// stackOverflowMessage is the error go.starlark.net returns when the call
+// depth limit is exceeded (starlark/interp.go, CallInternal).
+const stackOverflowMessage = "Starlark stack overflow"
+
+// helpFor matches whole messages so a script's own fail("...") text cannot
+// trigger runtime-limit help. The step-limit position is the frame PC mapped
+// through the line table, which records only some instructions, so the line
+// can lag where execution stopped.
 func helpFor(err error, msg string) string {
 	var h *helpError
 	switch {
 	case errors.As(err, &h):
 		return h.help
-	case strings.Contains(msg, stepLimitMessage):
+	case msg == stepLimitMessage:
 		return "the script ran past the execution step limit; look for an unbounded loop or runaway recursion near this location"
-	case strings.Contains(msg, "stack overflow"):
+	case msg == stackOverflowMessage:
 		return "a function calls itself without end; add a base case"
 	}
 	return ""

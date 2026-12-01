@@ -150,7 +150,7 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 // moduleNotFoundHelp is shown when a load() path does not resolve. The
 // working directory is deliberately not searched: the same config must load
 // the same files wherever bz runs.
-const moduleNotFoundHelp = `load() paths are resolved against the directory of the loading file; for a sibling file write load("./name.star", ...)`
+const moduleNotFoundHelp = "the working directory is not searched; put the file next to the loading file or use a path relative to it"
 
 // fileExists checks if a file exists.
 func (l *Loader) fileExists(path string) bool {
