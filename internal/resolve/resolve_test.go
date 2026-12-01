@@ -11,6 +11,7 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -110,4 +111,54 @@ func TestResolverRegistryOffline(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, cacheDir, dir)
 	assert.Equal(t, fileURL(cacheDir), resolverURL)
+}
+
+func TestVersionlessDep(t *testing.T) {
+	const help = "help: add a version, or override the module with git_override, archive_override, local_path_override " +
+		"or a single_version_override that sets version"
+	missing := func(at string) string {
+		return `bazel_dep(name = "a") at ` + at + " has no version, and no override gives it one\n" + help
+	}
+	tests := []struct {
+		name, module string
+		includeDev   bool
+		want         string
+	}{
+		{name: "versioned", module: `bazel_dep(name = "a", version = "1.0")`},
+		{name: "computed version", module: "V = \"1.0\"\n" + `bazel_dep(name = "a", version = V)`},
+		{name: "git override", module: `bazel_dep(name = "a")` + "\n" + `git_override(module_name = "a", remote = "https://example.com/a.git", commit = "abc")`},
+		{name: "local_path override", module: `bazel_dep(name = "a")` + "\n" + `local_path_override(module_name = "a", path = "a")`},
+		{name: "pinned", module: `bazel_dep(name = "a")` + "\n" + `single_version_override(module_name = "a", version = "1.0")`},
+		{name: "dev dependency left out", module: `bazel_dep(name = "a", dev_dependency = True)`},
+		{name: "absent", module: `bazel_dep(name = "a")`, want: missing("MODULE.bazel:2:1")},
+		{name: "empty literal", module: `bazel_dep(name = "a", version = "")`, want: missing("MODULE.bazel:2:1")},
+		{name: "dev dependency resolved", module: `bazel_dep(name = "a", dev_dependency = True)`, includeDev: true, want: missing("MODULE.bazel:2:1")},
+		{
+			name: "registry-only override", module: `bazel_dep(name = "a")` + "\n" + `single_version_override(module_name = "a", registry = "https://example.com")`,
+			want: missing("MODULE.bazel:2:1"),
+		},
+		{
+			name: "multiple_version_override", module: `bazel_dep(name = "a")` + "\n" + `multiple_version_override(module_name = "a", versions = ["1.0"])`,
+			want: missing("MODULE.bazel:2:1"),
+		},
+		{name: "included file", module: `include("//d:x.MODULE.bazel")`, want: missing("d/x.MODULE.bazel:1:1")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "d"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "d", "x.MODULE.bazel"), []byte(`bazel_dep(name = "a")`+"\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"m\")\n"+tt.module+"\n"), 0o644))
+			f, err := module.Load(filepath.Join(dir, "MODULE.bazel"))
+			require.NoError(t, err)
+
+			err = versionlessDep(f, tt.includeDev)
+
+			if tt.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.want)
+			}
+		})
+	}
 }

@@ -984,6 +984,26 @@ bazel_dep(name = "lib", version = LIB_VERSION)
 		"and override calls as literals, in calls at the top level of the file")
 }
 
+// A bazel_dep without a version that no override gives one fails as in
+// Bazel, naming the declaration instead of blaming the registry.
+func TestSBOMCmd_VersionlessDep(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "lib")
+multiple_version_override(module_name = "lib", versions = ["1.0"])
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
+	resetSBOMFlags()
+	cli.Global.Registry = registryDir
+	t.Cleanup(resetSBOMFlags)
+
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.EqualError(t, err, `bazel_dep(name = "lib") at MODULE.bazel:3:1 has no version, and no override gives it one`+"\n"+
+		"help: add a version, or override the module with git_override, archive_override, local_path_override "+
+		"or a single_version_override that sets version")
+}
+
 // Bazel ignores include(..., dev_dependency = True) in a registry module and
 // rejects any other include() there.
 func TestSBOMCmd_RegistryModuleInclude(t *testing.T) {

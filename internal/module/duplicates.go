@@ -42,6 +42,12 @@ func (s depSite) repoName() string {
 // hasComputedRepoName reports whether the bazel_dep call passes repo_name as
 // something other than a string literal, which go-bzlmod-ast leaves empty.
 func (s depSite) hasComputedRepoName() bool {
+	return s.computed("repo_name")
+}
+
+// computed reports whether the bazel_dep call passes the keyword argument
+// name as something other than a string literal.
+func (s depSite) computed(name string) bool {
 	for _, stmt := range s.src.Raw().Stmt {
 		call, ok := stmt.(*build.CallExpr)
 		if !ok || !startsAt(call, s.dep.Pos.Start) {
@@ -52,10 +58,22 @@ func (s depSite) hasComputedRepoName() bool {
 			if !ok {
 				continue
 			}
-			if id, ok := kw.LHS.(*build.Ident); ok && id.Name == "repo_name" {
+			if id, ok := kw.LHS.(*build.Ident); ok && id.Name == name {
 				_, literal := kw.RHS.(*build.StringExpr)
 				return !literal
 			}
+		}
+	}
+	return false
+}
+
+// ComputedVersion reports whether a bazel_dep call passes its version as
+// something other than a string literal, such as a variable. go-bzlmod-ast
+// leaves such a version empty, as it does an omitted one.
+func (f *File) ComputedVersion(dep *ast.BazelDep) bool {
+	for _, s := range f.depSites {
+		if s.dep == dep {
+			return s.computed("version")
 		}
 	}
 	return false

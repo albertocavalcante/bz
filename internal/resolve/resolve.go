@@ -82,6 +82,9 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if opts.IncludeDev {
 		resolveOpts = append(resolveOpts, gobzlmod.WithDevDeps())
 	}
+	if err := versionlessDep(f, opts.IncludeDev); err != nil {
+		return nil, err
+	}
 	version, bazelNote, err := bazelVersion(opts.BazelVersion, opts.BazelVersionFlag, filepath.Dir(f.Path))
 	if err != nil {
 		return nil, err
@@ -154,6 +157,36 @@ func bazelVersion(flag, flagName, workspace string) (version, note string, err e
 	return "", "note: " + problem + "\n" +
 		"  bazel_tools' dependencies are left out, so some modules may be listed at lower versions than Bazel selects\n" +
 		"  help: " + help + "\n", nil
+}
+
+// versionlessDep refuses a root bazel_dep without a version that would be
+// looked up in a registry. Only a git, archive or local_path override, or a
+// single_version_override that sets a version, gives such a dependency one
+// (Discovery.applyOverrides, Bazel 9.3.3); otherwise Bazel asks the registry
+// for an empty version and fails. A computed version is left to the
+// resolver, which says it cannot read it, and a dev dependency counts only
+// when dev dependencies are resolved.
+func versionlessDep(f *module.File, includeDev bool) error {
+	for _, dep := range f.UniqueDeps() {
+		if dep.Version.String() != "" || f.ComputedVersion(dep) || (dep.DevDependency && !includeDev) {
+			continue
+		}
+		name := dep.Name.String()
+		versioned := false
+		for _, ov := range f.OverridesFor(name) {
+			if ov.Type != module.OverrideMultipleVersion && (ov.Type != module.OverrideSingleVersion || ov.Pins) {
+				versioned = true
+			}
+		}
+		if versioned {
+			continue
+		}
+		at := f.OriginOf(dep)
+		return fmt.Errorf("bazel_dep(name = %q) at %s:%d:%d has no version, and no override gives it one\n"+
+			"help: add a version, or override the module with git_override, archive_override, local_path_override "+
+			"or a single_version_override that sets version", name, at.File, at.Pos.Start.Line, at.Pos.Start.Column)
+	}
+	return nil
 }
 
 // uncachedToolModules lists, as name@version, the MODULE.tools dependencies
