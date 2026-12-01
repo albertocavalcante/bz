@@ -31,7 +31,7 @@
 //	)
 //
 // Version selectors:
-//   - sync.latest(count = N): Last N versions
+//   - sync.latest(count = N): N highest versions in Bazel order
 //   - sync.all(): All versions
 //   - sync.since(date = "YYYY-MM-DD"): Versions since a date
 //   - sync.range(min = "X.Y.Z", max = "A.B.C"): Version range

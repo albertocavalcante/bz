@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -224,6 +225,54 @@ func RegistryUpgrade(current string, versions []string, yanked map[string]string
 	return latest, Unknown, nil
 }
 
+// Check reports why a registry version cannot be used: it must be a valid
+// registry coordinate and parse as a Bazel version.
+func Check(raw string) error {
+	if err := coord.ValidateVersion(raw); err != nil {
+		return err
+	}
+	_, err := bazelversion.Parse(raw)
+	return err
+}
+
+// LatestVersions returns up to n highest versions in Bazel order, oldest first.
+// Candidates for which skip returns true are ignored. Entries that fail Check
+// cannot be ranked and are returned separately as rejected; they never take
+// one of the n slots. Prereleases are
+// dropped whenever a stable candidate remains. Equivalent build variants order
+// by spelling, so the version without build metadata wins.
+func LatestVersions(versions []string, n int, skip func(string) bool) (latest, rejected []string) {
+	var stable, prerelease []string
+	for _, raw := range versions {
+		if skip != nil && skip(raw) {
+			continue
+		}
+		if Check(raw) != nil {
+			rejected = append(rejected, raw)
+			continue
+		}
+		parsed, _ := bazelversion.Parse(raw)
+		if len(parsed.Prerelease) == 0 {
+			stable = append(stable, raw)
+		} else {
+			prerelease = append(prerelease, raw)
+		}
+	}
+	kept := stable
+	if len(kept) == 0 {
+		kept = prerelease
+	}
+	slices.SortStableFunc(kept, func(a, b string) int {
+		if order := bazelversion.Compare(b, a); order != 0 {
+			return order
+		}
+		return strings.Compare(a, b)
+	})
+	kept = kept[:min(max(n, 0), len(kept))]
+	slices.Reverse(kept)
+	return kept, rejected
+}
+
 func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
 	// Bazel parses yanked version keys, so equivalent build spellings are
 	// yanked together.
@@ -239,38 +288,26 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 			yankedVersions[parsed.Normalized] = true
 		}
 	}
-	var latest string
-	var selected bazelversion.ParsedVersion
+	var eligible []string
 	for _, candidate := range versions {
 		if _, skip := yanked[candidate]; skip {
 			continue
 		}
-		if err := coord.ValidateVersion(candidate); err != nil {
+		if err := Check(candidate); err != nil {
 			return "", bazelversion.ParsedVersion{}, err
 		}
-		parsed, err := bazelversion.Parse(candidate)
-		if err != nil {
-			return "", bazelversion.ParsedVersion{}, err
-		}
+		parsed, _ := bazelversion.Parse(candidate)
 		if yankedVersions[parsed.Normalized] {
 			continue
 		}
-		if latest == "" || preferRegistryVersion(candidate, latest, parsed, selected) {
-			latest, selected = candidate, parsed
-		}
+		eligible = append(eligible, candidate)
 	}
-	return latest, selected, nil
-}
-
-func preferRegistryVersion(candidate, latest string, parsed, selected bazelversion.ParsedVersion) bool {
-	candidateStable, latestStable := len(parsed.Prerelease) == 0, len(selected.Prerelease) == 0
-	if candidateStable != latestStable {
-		return candidateStable
+	best, _ := LatestVersions(eligible, 1, nil)
+	if len(best) == 0 {
+		return "", bazelversion.ParsedVersion{}, nil
 	}
-	order := bazelversion.Compare(candidate, latest)
-	// Equivalent build variants use spelling as a deterministic tiebreaker.
-	// If present, the version without build metadata comes first.
-	return order > 0 || (order == 0 && candidate < latest)
+	parsed, err := bazelversion.Parse(best[0])
+	return best[0], parsed, err
 }
 
 func classifyBump(current, latest string, installed, candidate bazelversion.ParsedVersion) UpdateType {

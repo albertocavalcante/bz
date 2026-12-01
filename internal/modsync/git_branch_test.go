@@ -74,7 +74,7 @@ func TestService_Run_GitDestinationBranch(t *testing.T) {
 			refs := func() string { return git(t, remote, "show-ref", "--heads") }
 			before := refs()
 			origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"0.50.0"}}})
-			workflow := &config.Workflow{Name: "sync", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "git", URL: remote, Branch: tc.branch}, Modules: []string{"rules_go"}}
+			workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "latest", Count: 1}, Name: "sync", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "git", URL: remote, Branch: tc.branch}, Modules: []string{"rules_go"}}
 			svc := NewService(&config.Config{Workflows: []*config.Workflow{workflow}})
 			result, err := svc.Run(t.Context(), "sync", Options{DryRun: true})
 			if err != nil || len(result.Errors) != 0 || result.VersionsPlanned != 1 {

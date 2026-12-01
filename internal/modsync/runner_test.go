@@ -8,65 +8,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
-func TestLatestN_EdgeCases(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		versions []string
-		n        int
-		want     []string
-	}{
-		{
-			name:     "last 2 of 5",
-			versions: []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"},
-			n:        2,
-			want:     []string{"1.3.0", "1.4.0"},
-		},
-		{
-			name:     "n equals length returns all",
-			versions: []string{"1.0.0", "2.0.0", "3.0.0"},
-			n:        3,
-			want:     []string{"1.0.0", "2.0.0", "3.0.0"},
-		},
-		{
-			name:     "nil input",
-			versions: nil,
-			n:        2,
-			want:     nil,
-		},
-		{
-			name:     "n is zero returns empty tail slice",
-			versions: []string{"1.0.0", "2.0.0"},
-			n:        0,
-			want:     []string{},
-		},
-		{
-			name:     "single element n=1",
-			versions: []string{"1.0.0"},
-			n:        1,
-			want:     []string{"1.0.0"},
-		},
-		{
-			name:     "n exactly one less than length",
-			versions: []string{"a", "b", "c", "d"},
-			n:        3,
-			want:     []string{"b", "c", "d"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := latestN(tt.versions, tt.n)
-
-			if !stringSliceEqual(got, tt.want) {
-				t.Errorf("latestN(%v, %d) = %v, want %v", tt.versions, tt.n, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSelectVersions_SinceIsAnError(t *testing.T) {
 	t.Parallel()
 

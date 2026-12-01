@@ -47,7 +47,7 @@ This guide shows you how to create a local mirror of the [Bazel Central Registry
        origin = bcr,
        destination = mirror,
        modules = modules,
-       versions = sync.latest(count = 5),  # Keep last 5 versions
+       versions = sync.latest(count = 5),  # Keep the 5 highest versions
        transforms = [
            sync.skip_yanked(),
        ],

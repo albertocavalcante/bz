@@ -125,8 +125,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 	}
 
 	// Filter versions based on workflow.Versions
-	selectionMeta := normalizedSelectionMetadata(meta)
-	versions, err := r.selectVersions(selectionMeta)
+	versions, err := r.selectVersions(meta)
 	if err != nil {
 		return err
 	}
@@ -150,7 +149,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 	for _, version := range versions {
 		// Versions come from untrusted source metadata; an invalid one fails
 		// only that version and nothing is written for it.
-		if err := coord.ValidateVersion(version); err != nil {
+		if err := bzversion.Check(version); err != nil {
 			// The error quotes the version; do not echo it unquoted.
 			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", moduleName, err))
 			continue
@@ -342,27 +341,21 @@ func (r *runner) getSourceJSON(ctx context.Context, moduleName, version string) 
 	return nil, nil
 }
 
-func normalizedSelectionMetadata(meta *registry.Metadata) *registry.Metadata {
-	// LatestVersion consults exact keys; normalize yanks against origin versions.
-	selectionMeta := *meta
-	selectionMeta.YankedVersions = make(map[string]string)
-	for _, version := range meta.Versions {
-		if reason, ok := yankReason(meta.YankedVersions, version); ok {
-			selectionMeta.YankedVersions[version] = reason
-		}
-	}
-	return &selectionMeta
-}
-
-// filterVersions filters versions based on the workflow's version selector.
+// filterVersions applies the workflow's version selector. "Latest" follows
+// Bazel's version ordering (compareTo in
+// src/main/java/com/google/devtools/build/lib/bazel/bzlmod/Version.java), not
+// list order, and prefers stable releases as RegistryUpgrade does. Listed
+// versions that cannot be ranked stay in the selection so the caller reports
+// them, as it does for sync.all. sync.latest skips yanked versions only with
+// the skip_yanked transform, before the count is applied.
 func (r *runner) filterVersions(meta *registry.Metadata) []string {
-	if r.workflow.Versions == nil {
-		// Default: latest version only
-		latest := meta.LatestVersion()
-		if latest == "" {
-			return nil
-		}
-		return []string{latest}
+	isYanked := func(version string) bool {
+		_, yanked := yankReason(meta.YankedVersions, version)
+		return yanked
+	}
+	latest := func(count int, skip func(string) bool) []string {
+		selected, rejected := bzversion.LatestVersions(meta.Versions, count, skip)
+		return append(rejected, selected...)
 	}
 
 	switch r.workflow.Versions.Type {
@@ -371,7 +364,10 @@ func (r *runner) filterVersions(meta *registry.Metadata) []string {
 		if count <= 0 {
 			count = 1
 		}
-		return latestN(meta.Versions, count)
+		if r.hasTransform(config.Transform{Type: "skip_yanked"}) {
+			return latest(count, isYanked)
+		}
+		return latest(count, nil)
 
 	case "all":
 		return meta.Versions
@@ -383,12 +379,7 @@ func (r *runner) filterVersions(meta *registry.Metadata) []string {
 		return filterRange(meta.Versions, r.workflow.Versions.MinVer, r.workflow.Versions.MaxVer)
 
 	default:
-		// Unknown selector, default to latest
-		latest := meta.LatestVersion()
-		if latest == "" {
-			return nil
-		}
-		return []string{latest}
+		return latest(1, isYanked)
 	}
 }
 
@@ -402,17 +393,6 @@ func (r *runner) hasTransform(t config.Transform) bool {
 	return false
 }
 
-// latestN returns the last N elements from a slice.
-func latestN(versions []string, n int) []string {
-	if len(versions) == 0 {
-		return nil
-	}
-	if n >= len(versions) {
-		return versions
-	}
-	return versions[len(versions)-n:]
-}
-
 // errSinceUnsupported is returned for workflows that use sync.since.
 func errSinceUnsupported(workflow string) error {
 	return fmt.Errorf("workflow %q: sync.since is not supported yet: release dates are not available from the registry; use sync.latest, sync.range or sync.all", workflow)
@@ -421,7 +401,7 @@ func errSinceUnsupported(workflow string) error {
 // selectVersions applies the workflow's version selector, failing for
 // selectors that cannot be honored instead of silently selecting nothing.
 func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
-	if r.workflow.Versions != nil && r.workflow.Versions.Type == "since" {
+	if r.workflow.Versions.Type == "since" {
 		return nil, errSinceUnsupported(r.workflow.Name)
 	}
 	return r.filterVersions(meta), nil

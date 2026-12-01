@@ -2,6 +2,7 @@ package modules
 
 import (
 	"fmt"
+	"slices"
 
 	"go.starlark.net/starlark"
 
@@ -360,6 +361,16 @@ func parseWorkflowVersions(versionsVal starlark.Value) (*VersionSelector, error)
 	return v, nil
 }
 
+// defaultSkipYanked adds skip_yanked to a workflow that omits versions, so the
+// default latest(1) never selects a yanked version.
+func defaultSkipYanked(versionsVal starlark.Value, transforms []*TransformValue) []*TransformValue {
+	omitted := versionsVal == nil || versionsVal == starlark.None
+	if omitted && !slices.ContainsFunc(transforms, func(t *TransformValue) bool { return t.Kind == TransformSkipYanked }) {
+		return append(transforms, newTransformValue(TransformSkipYanked))
+	}
+	return transforms
+}
+
 // mergeTransformsAlias resolves the documented "transforms" keyword and its
 // "transformations" alias; passing both is an error.
 func mergeTransformsAlias(workflow string, transforms, alias starlark.Value) (starlark.Value, error) {
@@ -463,6 +474,8 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 			transforms[i] = t
 		}
 	}
+
+	transforms = defaultSkipYanked(versionsVal, transforms)
 
 	// Create the workflow
 	w := &WorkflowValue{
