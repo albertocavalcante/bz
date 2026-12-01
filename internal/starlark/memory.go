@@ -14,13 +14,14 @@ const memoryPollInterval = 10 * time.Millisecond
 // heapObjects is the number of bytes occupied by heap objects, live or not yet
 // swept (the Go runtime's "/memory/classes/heap/objects:bytes").
 func heapObjects() uint64 {
-	var sample [1]metrics.Sample
-	sample[0].Name = "/memory/classes/heap/objects:bytes"
-	metrics.Read(sample[:])
-	if sample[0].Value.Kind() != metrics.KindUint64 {
-		return 0
+	samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(samples)
+	for _, sample := range samples {
+		if sample.Value.Kind() == metrics.KindUint64 {
+			return sample.Value.Uint64()
+		}
 	}
-	return sample[0].Value.Uint64()
+	return 0
 }
 
 // watchMemory cancels the thread when the heap grows by more than the memory
