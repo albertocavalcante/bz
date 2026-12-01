@@ -178,7 +178,10 @@ minor, or patch labels when the bump is clear. Other verified upgrades are
 labeled `non-semver`. JSON output assigns these upgrades `update_type` 5 and
 includes them in the `outdated` count. The dependency list includes versions
 that could not be compared and registry errors. The `outdated` count includes
-only verified upgrades.
+only verified upgrades. If any dependency could not be looked up, the command
+still prints every row, reports `could not check N of M dependencies` on
+stderr, and exits 1. JSON output carries the number of failed lookups in the
+top-level `failed` field, and each failed entry has an `error` field.
 
 ```bash
 bz mod outdated
@@ -433,6 +436,11 @@ For air-gapped environments, bz provides cache management commands.
 ### `bz cache download`
 
 Download modules and their transitive dependencies to the local cache.
+If any module fails, including a registry metadata failure under `--all`, the
+command lists it, reports the count on stderr, and exits 1 in both text and
+`--json` modes. A `source.json` that is missing is skipped; any other
+`source.json` error fails the module. In `--json` output `modules` is `[]`,
+never `null`, when nothing was downloaded.
 
 ```bash
 bz cache download                    # cache deps from MODULE.bazel

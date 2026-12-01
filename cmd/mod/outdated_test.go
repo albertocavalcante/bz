@@ -3,6 +3,8 @@ package mod
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 	"github.com/albertocavalcante/bz/internal/version"
 )
@@ -196,8 +199,11 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	outdatedCmd.SetOut(&buf)
 	defer outdatedCmd.SetOut(os.Stdout)
 
+	outdatedCmd.SetErr(&bytes.Buffer{})
+	defer outdatedCmd.SetErr(os.Stderr)
+
 	err := outdatedCmd.RunE(outdatedCmd, []string{})
-	require.NoError(t, err)
+	require.Error(t, err)
 
 	output := buf.String()
 	assert.Contains(t, output, "rules_go")
@@ -229,13 +235,15 @@ bazel_dep(name = "b", version = "1.0.0-rc_2")
 	})
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
+	outdatedCmd.SetErr(&bytes.Buffer{})
 	outdatedJSON = true
 	t.Cleanup(func() {
 		outdatedCmd.SetOut(os.Stdout)
+		outdatedCmd.SetErr(os.Stderr)
 		outdatedJSON = false
 	})
 
-	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
+	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
 	var result struct {
 		Outdated int           `json:"outdated"`
 		Deps     []OutdatedDep `json:"dependencies"`
@@ -248,6 +256,101 @@ bazel_dep(name = "b", version = "1.0.0-rc_2")
 
 	buf.Reset()
 	outdatedJSON = false
-	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
-	assert.Contains(t, buf.String(), "No verified dependency updates found.")
+	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.NotContains(t, buf.String(), "No verified dependency updates found.")
+}
+
+func TestOutdatedCmd_LookupFailureExitsNonZero(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, asJSON := range []bool{false, true} {
+		name := "text"
+		if asJSON {
+			name = "json"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "demo", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "rules_python", version = "0.31.0")
+`), 0o644))
+			t.Chdir(dir)
+
+			oldRegistry := registryFlag
+			registryFlag = srv.URL
+			outdatedJSON = asJSON
+			t.Cleanup(func() { registryFlag, outdatedJSON = oldRegistry, false })
+
+			var stdout, stderr bytes.Buffer
+			outdatedCmd.SetOut(&stdout)
+			outdatedCmd.SetErr(&stderr)
+			t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedCmd.SetErr(os.Stderr) })
+
+			err := outdatedCmd.RunE(outdatedCmd, nil)
+			require.Error(t, err)
+			assert.True(t, cmdutil.IsAlreadyReported(err))
+			where := "the table above shows each error"
+			if asJSON {
+				where = `each failed entry has an "error" field`
+			}
+			assert.Equal(t, "Error: could not check 2 of 2 dependencies: rules_go, rules_python\n"+
+				"note: the registry lookup failed, so they may be outdated\n"+
+				"help: check --registry and your network connection, then retry ("+where+")\n", stderr.String())
+			assert.NotContains(t, stdout.String(), "up to date")
+			assert.NotContains(t, stdout.String(), "No verified")
+
+			if asJSON {
+				var got struct {
+					Total  int `json:"total"`
+					Failed int `json:"failed"`
+					Deps   []struct {
+						Name  string `json:"name"`
+						Error string `json:"error"`
+					} `json:"dependencies"`
+				}
+				require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+				assert.Equal(t, 2, got.Total)
+				assert.Equal(t, 2, got.Failed)
+				require.Len(t, got.Deps, 2)
+				assert.NotEmpty(t, got.Deps[0].Error)
+				assert.NotEmpty(t, got.Deps[1].Error)
+			} else {
+				assert.Contains(t, stdout.String(), "rules_go")
+				assert.Contains(t, stdout.String(), "error")
+			}
+		})
+	}
+}
+
+func TestOutdatedCmd_PartialLookupFailureStillFails(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_python": {Versions: []string{"0.31.0"}},
+	})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "demo", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "rules_python", version = "0.31.0")
+`), 0o644))
+	t.Chdir(dir)
+
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	outdatedJSON = false
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	var stdout, stderr bytes.Buffer
+	outdatedCmd.SetOut(&stdout)
+	outdatedCmd.SetErr(&stderr)
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedCmd.SetErr(os.Stderr) })
+
+	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.Contains(t, stderr.String(), "Error: could not check 1 of 2 dependencies: rules_go\n")
+	assert.Contains(t, stderr.String(), "so it may be outdated")
+	assert.Contains(t, stdout.String(), "rules_python")
+	assert.NotContains(t, stdout.String(), "up to date")
 }

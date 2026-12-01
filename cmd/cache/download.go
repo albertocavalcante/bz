@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -126,7 +127,8 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			}
 			meta, err := reg.GetMetadata(ctx, name)
 			if err != nil {
-				continue // Skip modules we can't fetch metadata for
+				modulesToDownload = append(modulesToDownload, moduleVersion{name: name, err: fmt.Errorf("get metadata: %w", err)})
+				continue
 			}
 			// Download all versions
 			for _, version := range meta.Versions {
@@ -193,6 +195,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 
 	// Download modules
 	result := downloadResult{
+		Modules:  []string{},
 		CacheDir: cacheDir,
 	}
 
@@ -218,10 +221,12 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	}
 
 	if downloadJSON {
-		return printDownloadJSON(out, result)
+		if err := printDownloadJSON(out, result); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(out, "\nDownloaded %d module(s) to %s\n", result.Downloaded, cacheDir)
 	}
-
-	fmt.Fprintf(out, "\nDownloaded %d module(s) to %s\n", result.Downloaded, cacheDir)
 	if result.Failed > 0 {
 		err := fmt.Errorf("%d of %d module(s) failed to download", result.Failed, len(modulesToDownload))
 		fmt.Fprintln(cmd.ErrOrStderr(), err)
@@ -241,6 +246,9 @@ type moduleVersion struct {
 // label renders the coordinate for messages. Invalid coordinates are quoted
 // so registry-supplied text cannot inject control characters.
 func (mv moduleVersion) label() string {
+	if mv.version == "" && coord.ValidateModuleName(mv.name) == nil {
+		return mv.name
+	}
 	if coord.Validate(mv.name, mv.version) == nil {
 		return mv.name + "@" + mv.version
 	}
@@ -311,11 +319,17 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 		return fmt.Errorf("write MODULE.bazel: %w", err)
 	}
 
-	// Try to download source.json (optional, not all registries have it)
+	// source.json is optional: only "not found" may be skipped.
 	if sourceReg, ok := reg.(registry.SourceGetter); ok {
 		sourceJSON, err := sourceReg.GetSource(ctx, name, version)
-		if err == nil {
-			_ = root.WriteFile(filepath.Join(versionDir, "source.json"), sourceJSON, 0o644) // non-fatal: optional metadata
+		switch {
+		case err == nil:
+			if err := root.WriteFile(filepath.Join(versionDir, "source.json"), sourceJSON, 0o644); err != nil {
+				return fmt.Errorf("write source.json: %w", err)
+			}
+		case errors.Is(err, registry.ErrVersionNotFound), errors.Is(err, registry.ErrModuleNotFound):
+		default:
+			return fmt.Errorf("get source.json: %w", err)
 		}
 	}
 
