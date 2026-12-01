@@ -240,8 +240,10 @@ func TestWriteAll_PartialFailureNamesWrittenAndUnwrittenFiles(t *testing.T) {
 	if len(perr.Written) != 1 || perr.Written[0] != "MODULE.bazel" || len(perr.NotWritten) != 1 || perr.NotWritten[0] != "d/x.MODULE.bazel" {
 		t.Errorf("written %v, not written %v", perr.Written, perr.NotWritten)
 	}
-	if !strings.Contains(err.Error(), "re-run") || !strings.Contains(err.Error(), "disk full") {
-		t.Errorf("message lacks cause or guidance: %v", err)
+	want := "failed to write d/x.MODULE.bazel: disk full; files written: MODULE.bazel; files NOT written: d/x.MODULE.bazel. " +
+		"Each written file is complete and valid; fix the cause and re-run to finish the remaining files"
+	if err.Error() != want {
+		t.Errorf("message = %q, want %q", err.Error(), want)
 	}
 	got := readAll(t, dir, "MODULE.bazel", "d/x.MODULE.bazel")
 	if got[0] != string(edits[0].Updated) || got[1] != string(edits[1].Original) {

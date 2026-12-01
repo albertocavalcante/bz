@@ -259,18 +259,23 @@ func TestHTTPClient_Query_ParsesVulnerabilityDetails(t *testing.T) {
 	assert.Equal(t, "https://github.com/security/advisories/GHSA-test", v.Link)
 }
 
-func TestNewClient_Options(t *testing.T) {
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestQuery_UsesTheConfiguredURLAndHTTPClient(t *testing.T) {
 	t.Parallel()
-	customHTTP := &http.Client{}
-	customURL := "https://custom.osv.dev/api"
+	var gotURL string
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotURL = r.URL.String()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: http.Header{}}, nil
+	})}
 
-	client := NewClient(
-		WithAPIURL(customURL),
-		WithHTTPClient(customHTTP),
-	)
+	_, err := NewClient(WithAPIURL("https://custom.osv.test/api"), WithHTTPClient(hc)).
+		Query(context.Background(), "pkg", "1.0.0", "Go")
 
-	assert.Equal(t, customURL, client.apiURL)
-	assert.Equal(t, customHTTP, client.httpClient)
+	require.NoError(t, err)
+	assert.Equal(t, "https://custom.osv.test/api", gotURL)
 }
 
 func TestNewClient_Defaults(t *testing.T) {

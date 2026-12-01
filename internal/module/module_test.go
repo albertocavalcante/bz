@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -119,12 +118,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		t.Fatalf("WriteJSON failed: %v", err)
 	}
 
-	output := buf.String()
-	if !strings.Contains(output, `"name": "mymod"`) {
-		t.Error("expected JSON to contain module name")
-	}
-	if !strings.Contains(output, `"rules_go"`) {
-		t.Error("expected JSON to contain rules_go")
+	want := "{\n  \"name\": \"mymod\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": [\n    {\n      \"name\": \"rules_go\",\n      \"version\": \"0.50.1\"\n    }\n  ]\n}\n"
+	if got := buf.String(); got != want {
+		t.Errorf("WriteJSON() = %q, want %q", got, want)
 	}
 }
 
@@ -173,9 +169,8 @@ func TestLoadContent_ParseErrorIncludesPosition(t *testing.T) {
 		t.Fatal("expected parse error, got nil")
 	}
 
-	errText := err.Error()
-	if !strings.Contains(errText, "MODULE.bazel:") {
-		t.Fatalf("expected parse error to include file position, got: %q", errText)
+	if want := "parse error: syntax error: MODULE.bazel:2:1: syntax error"; err.Error() != want {
+		t.Fatalf("error = %q, want %q", err.Error(), want)
 	}
 }
 
@@ -199,12 +194,9 @@ func TestLoadContent_MalformedIncludeIsReported(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected malformed include() to be reported, got nil")
 			}
-			msg := err.Error()
-			if !strings.Contains(msg, "one positional string literal") {
-				t.Fatalf("expected include shape message, got: %q", msg)
-			}
-			if !strings.HasPrefix(msg, "MODULE.bazel:2:") {
-				t.Fatalf("expected file:line:col prefix, got: %q", msg)
+			const want = "MODULE.bazel:2:1: include: must be called with one positional string literal and optionally dev_dependency = True/False"
+			if msg := err.Error(); msg != want {
+				t.Fatalf("error = %q, want %q", msg, want)
 			}
 		})
 	}
@@ -326,8 +318,8 @@ func TestFind_NotFound(t *testing.T) {
 		t.Fatal("expected findFrom() error, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "MODULE.bazel not found") {
-		t.Fatalf("findFrom() error = %q, want missing file message", err.Error())
+	if want := "MODULE.bazel not found in " + empty + " or any parent directory"; err.Error() != want {
+		t.Fatalf("findFrom() error = %q, want %q", err.Error(), want)
 	}
 	if !errors.Is(err, ErrModuleFileNotFound) {
 		t.Fatalf("findFrom() error = %v, want errors.Is(..., ErrModuleFileNotFound)", err)
