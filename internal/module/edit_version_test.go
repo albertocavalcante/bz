@@ -25,6 +25,26 @@ var hostileVersions = []struct {
 	{"empty", "", `refusing to write module "a": invalid module version: version is empty (overridden modules have no registry version)`},
 }
 
+func TestSetDepVersion_RefusesInvalidVersion(t *testing.T) {
+	t.Parallel()
+
+	const src = "module(name = \"m\", version = \"1.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"
+	for _, tc := range hostileVersions {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := []byte(src)
+			got, changed, err := setDepVersion(in, VersionEdit{Name: "a", Version: tc.version})
+			require.EqualError(t, err, tc.want)
+			assert.False(t, changed)
+			var invalid *InvalidDepError
+			require.ErrorAs(t, err, &invalid)
+			assert.Equal(t, "a", invalid.Module)
+			assert.Nil(t, got)
+			assert.Equal(t, src, string(in))
+		})
+	}
+}
+
 func TestAppendDeps_RefusesInvalidDep(t *testing.T) {
 	t.Parallel()
 

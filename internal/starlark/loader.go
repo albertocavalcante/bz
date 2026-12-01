@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -25,9 +24,6 @@ type Loader struct {
 	// loading tracks modules currently being loaded (for cycle detection)
 	loading map[string]bool
 
-	// searchPaths are directories to search for imports
-	searchPaths []string
-
 	// predeclared are globals available to all loaded files
 	predeclared starlark.StringDict
 
@@ -43,13 +39,6 @@ type cacheEntry struct {
 
 // LoaderOption configures a Loader.
 type LoaderOption func(*Loader)
-
-// WithSearchPaths adds directories to search for imports.
-func WithSearchPaths(paths ...string) LoaderOption {
-	return func(l *Loader) {
-		l.searchPaths = append(l.searchPaths, paths...)
-	}
-}
 
 // WithLoaderPredeclared sets predeclared globals for loaded files.
 func WithLoaderPredeclared(predeclared starlark.StringDict) LoaderOption {
@@ -112,7 +101,7 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 		return filepath.Abs(filepath.Join(baseDir, module))
 	}
 
-	dirs := slices.Clone(l.searchPaths)
+	var dirs []string
 	if currentFile != "" {
 		dirs = append(dirs, filepath.Dir(currentFile))
 	}

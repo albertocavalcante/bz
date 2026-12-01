@@ -20,26 +20,10 @@ func TestNewLoader_Defaults(t *testing.T) {
 	assert.NotNil(t, l.loading)
 	assert.NotNil(t, l.predeclared)
 	assert.Equal(t, defaultFileOptions, l.fileOptions)
-	assert.Empty(t, l.searchPaths)
 }
 
 func TestNewLoader_WithOptions(t *testing.T) {
 	t.Parallel()
-
-	t.Run("WithSearchPaths", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(WithSearchPaths("/a", "/b"))
-		assert.Equal(t, []string{"/a", "/b"}, l.searchPaths)
-	})
-
-	t.Run("WithSearchPaths appends", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(
-			WithSearchPaths("/a"),
-			WithSearchPaths("/b", "/c"),
-		)
-		assert.Equal(t, []string{"/a", "/b", "/c"}, l.searchPaths)
-	})
 
 	t.Run("WithLoaderPredeclared", func(t *testing.T) {
 		t.Parallel()
@@ -433,11 +417,6 @@ def greet(name):
 // writeTestFile is a helper to write content to a file path.
 func writeTestFile(path string, content []byte) error {
 	return os.WriteFile(path, content, 0o644)
-}
-
-// mkdirAll is a helper to create directories.
-func mkdirAll(path string) error {
-	return os.MkdirAll(path, 0o755)
 }
 
 // treeLoader writes fsys to a temporary directory and returns a loader plus
