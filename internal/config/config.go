@@ -4,23 +4,8 @@ package config
 
 // Config represents the complete bz configuration from a bz.star file.
 type Config struct {
-	// Defaults are the CLI defaults
-	Defaults *Defaults
-
 	// Workflows are the sync workflows defined
 	Workflows []*Workflow
-}
-
-// Defaults represents config.defaults() values.
-type Defaults struct {
-	// Registry is the default registry to use.
-	Registry *Registry
-
-	// CacheDir is the directory for caching module data.
-	CacheDir string
-
-	// FallbackRegistries is a list of registries to try if the default fails.
-	FallbackRegistries []*Registry
 }
 
 // Registry represents a registry configuration.

@@ -40,14 +40,4 @@
 //   - sync.rewrite_source_urls(pattern, replacement): Rewrite source URLs
 //   - sync.skip_yanked(): Skip yanked versions
 //   - sync.include_patches(enabled = True): Include patch files
-//
-// # Config Module
-//
-// The config module allows setting default configuration values:
-//
-//	config.defaults(
-//	    registry = bcr,
-//	    cache_dir = "~/.cache/bz",
-//	    fallback_registries = [bcr_mirror, local_cache],
-//	)
 package modules

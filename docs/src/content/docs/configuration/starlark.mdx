@@ -176,9 +176,9 @@ sync.workflow(
 )
 ```
 
-Loaded files can define workflows and call any bz function. Relative
-`load()` paths and relative `registry.file()` paths are resolved against the
-directory of the file that contains them, and `registry.file("~/...")` expands
+Loaded files can define workflows and call any bz function. `load()` paths (`load("./modules.star", ...)` or `load("modules.star", ...)`) and
+relative `registry.file()` paths are resolved against the directory of the
+file that contains them, never the working directory, and `registry.file("~/...")` expands
 to your home directory.
 
 ## Limits and Validation
@@ -186,8 +186,8 @@ to your home directory.
 - Workflow names must be unique across the config and every loaded file.
   A duplicate stops the load and names where the first one was defined.
 - A config file may run at most 50 million execution steps. A runaway loop
-  fails with an error naming the file instead of hanging.
-- `config.defaults()` is validated but its values are not applied yet.
+  fails with an error naming the file, and a line near where it stopped, instead of hanging.
+- `config.defaults()` no longer exists. Set defaults in `.bzconfig.toml`.
 
 ## Best Practices
 

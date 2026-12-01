@@ -13,7 +13,7 @@ func TestAll_ReturnsExpectedModules(t *testing.T) {
 
 	modules := All()
 
-	expectedKeys := []string{"registry", "auth", "sync", "config"}
+	expectedKeys := []string{"registry", "auth", "sync"}
 	for _, key := range expectedKeys {
 		if _, ok := modules[key]; !ok {
 			t.Errorf("All() missing expected module %q", key)
@@ -42,7 +42,7 @@ func TestPredeclared_ReturnsModuleValues(t *testing.T) {
 
 	predeclared := Predeclared()
 
-	expectedModules := []string{"registry", "auth", "sync", "config"}
+	expectedModules := []string{"registry", "auth", "sync"}
 	for _, name := range expectedModules {
 		val, ok := predeclared[name]
 		if !ok {
@@ -132,7 +132,6 @@ func TestModuleValue_Attr_Exists(t *testing.T) {
 		{"registry", "http"},
 		{"auth", "basic"},
 		{"sync", "workflow"},
-		{"config", "defaults"},
 	}
 
 	predeclared := Predeclared()

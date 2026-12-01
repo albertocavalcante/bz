@@ -91,3 +91,14 @@ sync.workflow(name = "dev", origin = bcr, destination = out, modules = ["b"])
 			"  help: give each workflow a unique name",
 		err.Error())
 }
+
+func TestRegistryFile_TildeWithoutHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	cfg := writeConfig(t, t.TempDir(), "bz.star", "r = registry.file(\"~/mirror\")\n")
+
+	_, err := newConfigInterpreter().ExecFile(cfg)
+
+	require.Error(t, err)
+	assert.Equal(t, cfg+":1:18: registry.file: cannot expand ~ in \"~/mirror\": $HOME is not defined\n  help: set HOME or write an absolute path", err.Error())
+}

@@ -63,7 +63,51 @@ func TestExec_StepLimitCoversLoadedFiles(t *testing.T) {
 
 	_, err := New(WithMaxSteps(1000)).ExecFile(main)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), filepath.Join(dir, "spin.star")+":1:1: Starlark computation cancelled")
+	assert.Equal(t, filepath.Join(dir, "spin.star")+":1:1: Starlark computation cancelled: too many steps\n"+
+		"  help: the script ran past the execution step limit; look for an unbounded loop or runaway recursion near this location",
+		err.Error())
+}
+
+func TestExec_BareLoadDoesNotSearchWorkingDirectory(t *testing.T) {
+	cfgDir := t.TempDir()
+	cwd := t.TempDir()
+	writeStar(t, cwd, "modules.star", "x = 1\n")
+	main := writeStar(t, cfgDir, "bz.star", "load(\"modules.star\", \"x\")\n")
+	t.Chdir(cwd)
+
+	_, err := New().ExecFile(main)
+
+	require.Error(t, err)
+	assert.Equal(t, main+":1:1: cannot load modules.star: module not found: modules.star (searched "+cfgDir+")\n"+
+		"  help: "+moduleNotFoundHelp, err.Error())
+}
+
+func TestExec_ErrorsHaveLocationAndHelp(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "undefined name",
+			src:  "x = 1\ny = z\n",
+			want: "/cfg/bz.star:2:5: undefined: z",
+		},
+		{
+			name: "runaway recursion",
+			src:  "def f(n):\n    return f(n + 1)\n\nf(0)\n",
+			want: "/cfg/bz.star:2:12: Starlark stack overflow\n  help: a function calls itself without end; add a base case",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := New().ExecSource("/cfg/bz.star", []byte(tt.src))
+			require.Error(t, err)
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
 }
 
 func TestExec_LoadErrorsHaveLocationAndHelp(t *testing.T) {
@@ -83,7 +127,7 @@ func TestExec_LoadErrorsHaveLocationAndHelp(t *testing.T) {
 			name: "missing module",
 			file: missing,
 			want: missing + ":2:1: cannot load ./nope.star: module not found: " + filepath.Join(dir, "nope.star") + "\n" +
-				"  help: relative paths must start with ./ or ../ and are resolved against the directory of the loading file",
+				"  help: " + moduleNotFoundHelp,
 		},
 		{
 			name: "cycle",

@@ -29,12 +29,6 @@ type ToGoOptions struct {
 //   - List/Tuple -> []any
 //   - Dict -> map[string]any
 func ToGoValue(val starlark.Value, opts ToGoOptions) (any, error) {
-	return toGo(val, opts, make(map[starlark.Value]bool))
-}
-
-// toGo converts val; active holds the lists and dicts being converted so a
-// value that contains itself is reported instead of recursing forever.
-func toGo(val starlark.Value, opts ToGoOptions, active map[starlark.Value]bool) (any, error) {
 	switch v := val.(type) {
 	case starlark.NoneType:
 		return nil, nil //nolint:nilnil // nil is the correct Go representation of Starlark None
@@ -54,11 +48,11 @@ func toGo(val starlark.Value, opts ToGoOptions, active map[starlark.Value]bool) 
 	case starlark.Float:
 		return float64(v), nil
 	case *starlark.List:
-		return containerToGo(v, active, func() (any, error) { return listToGo(v, opts, active) })
+		return listToGo(v, opts)
 	case starlark.Tuple:
-		return tupleToGo(v, opts, active)
+		return tupleToGo(v, opts)
 	case *starlark.Dict:
-		return containerToGo(v, active, func() (any, error) { return dictToGo(v, opts, active) })
+		return dictToGo(v, opts)
 	default:
 		if opts.UnknownAsValue {
 			return v, nil
@@ -67,10 +61,10 @@ func toGo(val starlark.Value, opts ToGoOptions, active map[starlark.Value]bool) 
 	}
 }
 
-func listToGo(v *starlark.List, opts ToGoOptions, active map[starlark.Value]bool) ([]any, error) {
+func listToGo(v *starlark.List, opts ToGoOptions) ([]any, error) {
 	result := make([]any, v.Len())
 	for i := 0; i < v.Len(); i++ {
-		elem, err := toGo(v.Index(i), opts, active)
+		elem, err := ToGoValue(v.Index(i), opts)
 		if err != nil {
 			return nil, err
 		}
@@ -79,10 +73,10 @@ func listToGo(v *starlark.List, opts ToGoOptions, active map[starlark.Value]bool
 	return result, nil
 }
 
-func tupleToGo(v starlark.Tuple, opts ToGoOptions, active map[starlark.Value]bool) ([]any, error) {
+func tupleToGo(v starlark.Tuple, opts ToGoOptions) ([]any, error) {
 	result := make([]any, len(v))
 	for i, elem := range v {
-		converted, err := toGo(elem, opts, active)
+		converted, err := ToGoValue(elem, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -91,27 +85,18 @@ func tupleToGo(v starlark.Tuple, opts ToGoOptions, active map[starlark.Value]boo
 	return result, nil
 }
 
-func dictToGo(v *starlark.Dict, opts ToGoOptions, active map[starlark.Value]bool) (map[string]any, error) {
+func dictToGo(v *starlark.Dict, opts ToGoOptions) (map[string]any, error) {
 	result := make(map[string]any, v.Len())
 	for _, item := range v.Items() {
 		k, ok := item[0].(starlark.String)
 		if !ok {
 			return nil, fmt.Errorf("dict key: expected string, got %s", item[0].Type())
 		}
-		converted, err := toGo(item[1], opts, active)
+		converted, err := ToGoValue(item[1], opts)
 		if err != nil {
 			return nil, err
 		}
 		result[string(k)] = converted
 	}
 	return result, nil
-}
-
-func containerToGo(v starlark.Value, active map[starlark.Value]bool, convert func() (any, error)) (any, error) {
-	if active[v] {
-		return nil, fmt.Errorf("cannot convert a %s that contains itself", v.Type())
-	}
-	active[v] = true
-	defer delete(active, v)
-	return convert()
 }

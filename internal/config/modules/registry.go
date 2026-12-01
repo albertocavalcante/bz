@@ -9,6 +9,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
+	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
 
@@ -113,25 +114,34 @@ func registryFile(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 	}
 
 	// For file registries, we store the path in the URL field
-	return newRegistryValue(RegistryTypeFile, resolveRegistryPath(thread, path)), nil
+	resolved, err := resolveRegistryPath(thread, path)
+	if err != nil {
+		return nil, err
+	}
+	return newRegistryValue(RegistryTypeFile, resolved), nil
 }
 
 // resolveRegistryPath expands a leading ~ and anchors relative paths at the
 // directory of the config file that calls registry.file, so the result does
 // not depend on the working directory.
-func resolveRegistryPath(thread *starlark.Thread, path string) string {
+func resolveRegistryPath(thread *starlark.Thread, path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			path = filepath.Join(home, path[1:])
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", bzstarlark.WithHelp(
+				fmt.Errorf("registry.file: cannot expand ~ in %q: %w", path, err),
+				"set HOME or write an absolute path",
+			)
 		}
+		path = filepath.Join(home, path[1:])
 	}
 	if filepath.IsAbs(path) {
-		return path
+		return path, nil
 	}
 	if caller := callerPosition(thread); filepath.IsAbs(caller.Filename()) {
-		return filepath.Join(filepath.Dir(caller.Filename()), path)
+		return filepath.Join(filepath.Dir(caller.Filename()), path), nil
 	}
-	return path
+	return path, nil
 }
 
 // callerPosition is the source position of the call to the running builtin.

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -102,7 +103,7 @@ func (l *Loader) Load(thread *starlark.Thread, module string) (starlark.StringDi
 	// Resolve the module path
 	absPath, err := l.resolvePath(thread, module)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %q: %w", module, err)
+		return nil, err
 	}
 
 	return l.loadFile(thread, absPath)
@@ -125,40 +126,31 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 		return filepath.Abs(filepath.Join(baseDir, module))
 	}
 
-	// Try search paths
-	for _, searchPath := range l.searchPaths {
-		candidate := filepath.Join(searchPath, module)
-		if l.fileExists(candidate) {
-			return filepath.Abs(candidate)
-		}
-	}
-
-	// Try relative to current file's directory
+	dirs := slices.Clone(l.searchPaths)
 	if currentFile != "" {
-		baseDir := filepath.Dir(currentFile)
-		candidate := filepath.Join(baseDir, module)
-		if l.fileExists(candidate) {
-			return filepath.Abs(candidate)
-		}
+		dirs = append(dirs, filepath.Dir(currentFile))
 	}
-
-	// Try as absolute path or relative to working directory
-	if filepath.IsAbs(module) {
-		if l.fileExists(module) {
-			return module, nil
-		}
-	} else {
-		candidate, err := filepath.Abs(module)
+	for _, dir := range dirs {
+		candidate, err := filepath.Abs(filepath.Join(dir, module))
 		if err == nil && l.fileExists(candidate) {
 			return candidate, nil
 		}
 	}
 
+	if filepath.IsAbs(module) && l.fileExists(module) {
+		return module, nil
+	}
+
 	return "", WithHelp(
-		fmt.Errorf("%w: %s", ErrModuleNotFound, module),
-		"relative paths must start with ./ or ../ and are resolved against the directory of the loading file",
+		fmt.Errorf("%w: %s (searched %s)", ErrModuleNotFound, module, strings.Join(dirs, ", ")),
+		moduleNotFoundHelp,
 	)
 }
+
+// moduleNotFoundHelp is shown when a load() path does not resolve. The
+// working directory is deliberately not searched: the same config must load
+// the same files wherever bz runs.
+const moduleNotFoundHelp = `load() paths are resolved against the directory of the loading file; for a sibling file write load("./name.star", ...)`
 
 // fileExists checks if a file exists.
 func (l *Loader) fileExists(path string) bool {
@@ -230,10 +222,7 @@ func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.Strin
 	// Read file content
 	src, err := l.readFile(absPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, WithHelp(
-			fmt.Errorf("%w: %s", ErrModuleNotFound, absPath),
-			"relative paths must start with ./ or ../ and are resolved against the directory of the loading file",
-		)
+		return nil, WithHelp(fmt.Errorf("%w: %s", ErrModuleNotFound, absPath), moduleNotFoundHelp)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", absPath, err)

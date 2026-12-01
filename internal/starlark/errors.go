@@ -151,6 +151,8 @@ func helpFor(err error, msg string) string {
 		return h.help
 	case strings.Contains(msg, stepLimitMessage):
 		return "the script ran past the execution step limit; look for an unbounded loop or runaway recursion near this location"
+	case strings.Contains(msg, "stack overflow"):
+		return "a function calls itself without end; add a base case"
 	}
 	return ""
 }

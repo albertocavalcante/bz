@@ -1,7 +1,6 @@
 package convertutil
 
 import (
-	"fmt"
 	"math"
 	"testing"
 
@@ -247,47 +246,3 @@ func TestToGoValue_EmptyDict(t *testing.T) {
 		t.Fatalf("expected empty map, got %d entries", len(m))
 	}
 }
-
-func TestToGoValue_SelfReferencingContainers(t *testing.T) {
-	t.Parallel()
-	list := starlark.NewList(nil)
-	if err := list.Append(list); err != nil {
-		t.Fatal(err)
-	}
-	dict := starlark.NewDict(1)
-	if err := dict.SetKey(starlark.String("self"), dict); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, tc := range []struct {
-		name string
-		in   starlark.Value
-		want string
-	}{
-		{"list", list, "cannot convert a list that contains itself"},
-		{"dict", dict, "cannot convert a dict that contains itself"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := ToGoValue(tc.in, ToGoOptions{})
-			if err == nil || err.Error() != tc.want {
-				t.Fatalf("err = %v, want %q", err, tc.want)
-			}
-		})
-	}
-}
-
-func TestToGoValue_SharedButAcyclicValue(t *testing.T) {
-	t.Parallel()
-	shared := starlark.NewList([]starlark.Value{starlark.MakeInt(1)})
-	got, err := ToGoValue(starlark.NewList([]starlark.Value{shared, shared}), ToGoOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []any{[]any{int64(1)}, []any{int64(1)}}
-	if g, w := fmtAny(got), fmtAny(want); g != w {
-		t.Fatalf("got %s, want %s", g, w)
-	}
-}
-
-func fmtAny(v any) string { return fmt.Sprintf("%#v", v) }
