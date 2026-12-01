@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -141,5 +142,29 @@ func TestHTTPPublisher_BasePathNormalization(t *testing.T) {
 		if last != "PUT "+tc.want {
 			t.Errorf("base %q: last request = %q, want PUT %s", tc.base, last, tc.want)
 		}
+	}
+}
+
+// displayURL drops userinfo entirely before httpclient.DisplayURL redacts
+// and trims the rest, so a base URL's credentials never appear, not even as
+// a redaction marker.
+func TestDisplayURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		url  *neturl.URL
+		want string
+	}{
+		{"password", &neturl.URL{Scheme: "https", User: neturl.UserPassword("user", "pw"), Host: "reg.example", Path: "/a/b"}, "https://reg.example/a/b"},
+		{"username-only token", &neturl.URL{Scheme: "https", User: neturl.User("TOKEN"), Host: "reg.example", Path: "/a"}, "https://reg.example/a"},
+		{"query and fragment", &neturl.URL{Scheme: "https", Host: "reg.example", Path: "/a", RawQuery: "sig=x", Fragment: "f"}, "https://reg.example/a"},
+		{"unprintable path", &neturl.URL{Scheme: "https", Host: "reg.example", Path: "/a b/\u202e"}, "https://reg.example/a%20b/%E2%80%AE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := displayURL(tc.url); got != tc.want {
+				t.Errorf("displayURL() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
