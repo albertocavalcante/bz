@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	ast "github.com/albertocavalcante/go-bzlmod-ast"
 )
 
 // Workspace is a loaded MODULE.bazel together with the directory it lives in.
@@ -155,29 +153,12 @@ func (w *Workspace) openCapturedFile(rel string) (*os.File, error) {
 }
 
 // Declarations returns where each bazel_dep named name is declared, in
-// evaluation order. A file included more than once is reported once.
+// evaluation order.
 func (f *File) Declarations(name string) []Origin {
 	var out []Origin
-	seen := map[*ast.BazelDep]bool{}
 	for _, d := range f.Deps {
-		if d.Name.String() != name || seen[d] {
-			continue
-		}
-		seen[d] = true
-		out = append(out, f.OriginOf(d))
-	}
-	return out
-}
-
-// UniqueDeps returns Deps without the repeats a file included more than once
-// produces.
-func (f *File) UniqueDeps() []*ast.BazelDep {
-	seen := map[*ast.BazelDep]bool{}
-	out := make([]*ast.BazelDep, 0, len(f.Deps))
-	for _, d := range f.Deps {
-		if !seen[d] {
-			seen[d] = true
-			out = append(out, d)
+		if d.Name.String() == name {
+			out = append(out, f.OriginOf(d))
 		}
 	}
 	return out

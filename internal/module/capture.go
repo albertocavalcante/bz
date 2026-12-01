@@ -51,6 +51,12 @@ func (w *Workspace) capture(ctx context.Context, modulePath string) (map[string]
 		return nil, err
 	}
 
+	if len(w.File.Includes) == 0 {
+		if err := w.File.checkRootDeps(); err != nil {
+			return nil, err
+		}
+	}
+
 	src := captureFS{FS: w.root.FS(), sources: map[string][]byte{w.rootRel: content}}
 	if len(w.File.Includes) > 0 {
 		x, err := ast.ExpandIncludes(ctx, result, src, ast.IncludeOptions{})

@@ -67,7 +67,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 	found := make(map[string]bool)
 
 	var declared []string
-	for _, dep := range f.UniqueDeps() {
+	for _, dep := range f.Deps {
 		name := dep.Name.String()
 		declared = append(declared, name)
 		if toRemove[name] {

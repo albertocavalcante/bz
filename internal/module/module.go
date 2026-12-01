@@ -119,8 +119,11 @@ func (f *File) HasExtensions() bool {
 func Load(path string) (*File, error) {
 	result, err := ast.ParseFile(path)
 	f, err := loadParsed(path, result, err)
-	if err != nil || len(f.Includes) == 0 {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if len(f.Includes) == 0 {
+		return f, f.checkRootDeps()
 	}
 	return expandIncludes(path, result)
 }
@@ -145,7 +148,34 @@ func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
 	if x.HasErrors() {
 		return nil, parseErrorf(x.Errors[0])
 	}
-	return fromExpanded(path, x), nil
+	f := fromExpanded(path, x)
+	if err := checkDuplicateDeps(expandedDepSites(x)); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// checkRootDeps applies checkDuplicateDeps to a file without include().
+func (f *File) checkRootDeps() error {
+	sites := make([]depSite, len(f.Deps))
+	for i, d := range f.Deps {
+		sites[i] = depSite{dep: d, file: moduleFileName}
+	}
+	return checkDuplicateDeps(sites)
+}
+
+func expandedDepSites(x *ast.ExpandedFile) []depSite {
+	var sites []depSite
+	for _, es := range x.Statements {
+		if dep, ok := es.Statement.(*ast.BazelDep); ok {
+			file := moduleFileName
+			if len(es.Chain) > 0 {
+				file = es.File.Path
+			}
+			sites = append(sites, depSite{dep: dep, file: file, chain: es.Chain})
+		}
+	}
+	return sites
 }
 
 // includeError names the include() call when the error is positioned elsewhere,

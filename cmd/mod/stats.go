@@ -112,6 +112,8 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 		allModules[key] = true
 	}
 
+	distinctDirect := len(allModules)
+
 	// Calculate max depth and find all transitive deps
 	maxDepth := 0
 	visited := make(map[depgraph.ModuleRef]bool)
@@ -127,8 +129,9 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 	stats.MaxDepth = maxDepth
 	stats.TotalModules = len(allModules)
 
-	// Transitive deps = total - direct
-	stats.TransitiveDeps = stats.TotalModules - stats.DirectDeps
+	// Several bazel_dep calls can name the same module and version under
+	// different repo names, so subtract distinct modules, not declarations.
+	stats.TransitiveDeps = stats.TotalModules - distinctDirect
 
 	return stats
 }

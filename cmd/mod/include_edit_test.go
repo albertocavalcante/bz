@@ -70,26 +70,28 @@ func TestRm_EditsOnlyTheDeclaringIncludedFile(t *testing.T) {
 	assert.Equal(t, "Removed b (from d/x.MODULE.bazel)\n", out.String())
 }
 
-func TestRm_FileIncludedTwiceIsEditedAndReportedOnce(t *testing.T) {
-	dir := includeWorkspace(t, map[string]string{
+func TestRm_RefusesFileIncludedTwice(t *testing.T) {
+	files := map[string]string{
 		"MODULE.bazel":     "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
-		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\")\nbazel_dep(name = \"c\", version = \"2\")\n",
-	})
-	var out bytes.Buffer
-	rmCmd.SetOut(&out)
-	t.Cleanup(func() { rmCmd.SetOut(os.Stdout) })
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\")\n",
+	}
+	dir := includeWorkspace(t, files)
 
-	require.NoError(t, rmCmd.RunE(rmCmd, []string{"b"}))
+	err := rmCmd.RunE(rmCmd, []string{"b"})
+	require.EqualError(t, err, "d/x.MODULE.bazel:1:1 (included at MODULE.bazel:3:1): the repo name \"b\" is already used by the bazel_dep at d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1)\n"+
+		"  note: Bazel rejects a repo name used by two bazel_dep() calls\n"+
+		"  help: include the file only once")
 
-	assert.Equal(t, "bazel_dep(name = \"c\", version = \"2\")\n", readRel(t, dir, "d/x.MODULE.bazel"))
-	assert.Equal(t, "Removed b (from d/x.MODULE.bazel)\n", out.String())
+	for name, want := range files {
+		assert.Equal(t, want, readRel(t, dir, name), name)
+	}
 }
 
 func TestRmAndUpdate_RefuseDependencyDeclaredInTwoFiles(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"b": {Versions: []string{"1.0.0", "2.0.0"}}})
 	files := map[string]string{
 		"MODULE.bazel":     "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0.0\")\ninclude(\"//d:x.MODULE.bazel\")\n",
-		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1.0.0\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1.0.0\", repo_name = \"b_again\")\n",
 	}
 	dir := includeWorkspace(t, files)
 

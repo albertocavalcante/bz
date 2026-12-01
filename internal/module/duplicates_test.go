@@ -1,0 +1,105 @@
+package module
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const dupHelp = "\n  note: Bazel rejects a repo name used by two bazel_dep() calls\n  help: "
+
+func TestLoad_RejectsRepoNameUsedTwice(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{
+			name: "twice in the root file",
+			files: map[string]string{"MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n" +
+				"bazel_dep(name = \"a\", version = \"2\", dev_dependency = True)\n"},
+			want: "MODULE.bazel:2:1: the repo name \"a\" is already used by the bazel_dep at MODULE.bazel:1:1" +
+				dupHelp + "remove one declaration, or give one of them a different repo_name",
+		},
+		{
+			name: "root and included file",
+			files: map[string]string{
+				"MODULE.bazel":     "bazel_dep(name = \"a\", version = \"1\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+				"d/x.MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n",
+			},
+			want: "d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1): the repo name \"a\" is already used by the bazel_dep at MODULE.bazel:1:1" +
+				dupHelp + "remove one declaration, or give one of them a different repo_name",
+		},
+		{
+			name: "file included twice",
+			files: map[string]string{
+				"MODULE.bazel":     "include(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+				"d/x.MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n",
+			},
+			want: "d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1): the repo name \"a\" is already used by the bazel_dep at d/x.MODULE.bazel:1:1 (included at MODULE.bazel:1:1)" +
+				dupHelp + "include the file only once",
+		},
+		{
+			name: "nested include reached from two files",
+			files: map[string]string{
+				"MODULE.bazel":     "include(\"//d:x.MODULE.bazel\")\ninclude(\"//d:y.MODULE.bazel\")\n",
+				"d/x.MODULE.bazel": "include(\"//d:z.MODULE.bazel\")\n",
+				"d/y.MODULE.bazel": "include(\"//d:z.MODULE.bazel\")\n",
+				"d/z.MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n",
+			},
+			want: "d/z.MODULE.bazel:1:1 (included at d/y.MODULE.bazel:1:1): the repo name \"a\" is already used by the bazel_dep at d/z.MODULE.bazel:1:1 (included at d/x.MODULE.bazel:1:1)" +
+				dupHelp + "include the file only once",
+		},
+		{
+			name: "explicit repo_name collides with another module's name",
+			files: map[string]string{"MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n" +
+				"bazel_dep(name = \"b\", version = \"1\", repo_name = \"a\")\n"},
+			want: "MODULE.bazel:2:1: the repo name \"a\" is already used by the bazel_dep at MODULE.bazel:1:1" +
+				dupHelp + "remove one declaration, or give one of them a different repo_name",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := writeTree(t, tt.files)
+			path := filepath.Join(dir, "MODULE.bazel")
+
+			_, err := Load(path)
+			require.EqualError(t, err, tt.want)
+
+			ws, _, err := OpenWorkspaceForUpdate(context.Background(), path)
+			if ws != nil {
+				_ = ws.Close()
+			}
+			require.EqualError(t, err, tt.want)
+
+			_, err = OpenWorkspace(path)
+			require.EqualError(t, err, tt.want)
+		})
+	}
+}
+
+func TestLoad_AcceptsSameModuleUnderDifferentRepoNames(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n" +
+			"bazel_dep(name = \"a\", version = \"1\", repo_name = \"a2\")\n" +
+			"bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n" +
+			"bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n",
+	})
+
+	f, err := Load(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+	assert.Len(t, f.Deps, 4)
+}
+
+func TestLoadContent_DoesNotCheckRepoNames(t *testing.T) {
+	t.Parallel()
+	f, err := LoadContent("registry/MODULE.bazel", []byte("bazel_dep(name = \"a\", version = \"1\")\nbazel_dep(name = \"a\", version = \"1\")\n"))
+	require.NoError(t, err)
+	assert.Len(t, f.Deps, 2)
+}

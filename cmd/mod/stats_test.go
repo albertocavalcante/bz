@@ -295,3 +295,27 @@ func TestStatsCmd_NoModuleFile(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "MODULE.bazel")
 }
+
+func TestStatsCmd_SameModuleUnderTwoRepoNames(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.50.1"}},
+	})
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(`module(name = "m")
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "rules_go", version = "0.50.1", repo_name = "io_bazel_rules_go")
+`), 0o644))
+
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	defer func() { registryFlag = oldRegistry }()
+	statsJSON = true
+	defer func() { statsJSON = false }()
+	var buf bytes.Buffer
+	statsCmd.SetOut(&buf)
+	defer statsCmd.SetOut(os.Stdout)
+
+	require.NoError(t, statsCmd.RunE(statsCmd, nil))
+
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":0}`, buf.String())
+}

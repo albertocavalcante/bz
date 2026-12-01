@@ -82,7 +82,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	}
 	defer ws.Close()
 	f := ws.File
-	deps := f.UniqueDeps()
+	deps := f.Deps
 
 	// A module declared in several files must not be updated in just one.
 	for _, dep := range deps {
