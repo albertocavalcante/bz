@@ -97,13 +97,13 @@ func sameOriginRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func redirectAllowed(first, prev, next *url.URL) bool {
-	if prev.Scheme == "https" && next.Scheme == "http" {
+	if prev.Scheme == TypeHTTPS && next.Scheme == TypeHTTP {
 		return false
 	}
 	if origin(next) == origin(first) {
 		return true
 	}
-	return first.Scheme == "http" && next.Scheme == "https" &&
+	return first.Scheme == TypeHTTP && next.Scheme == TypeHTTPS &&
 		strings.EqualFold(first.Hostname(), next.Hostname()) && (next.Port() == "" || next.Port() == "443")
 }
 
@@ -119,7 +119,7 @@ func displayURL(u *url.URL) string {
 func origin(u *url.URL) string {
 	port := u.Port()
 	if port == "" {
-		if u.Scheme == "https" {
+		if u.Scheme == TypeHTTPS {
 			port = "443"
 		} else {
 			port = "80"
