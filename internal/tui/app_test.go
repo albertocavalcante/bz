@@ -686,3 +686,48 @@ func TestApp_Info_DescribesSearchResultSource(t *testing.T) {
 }
 
 func keyDown() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyDown} }
+
+func TestApp_FilterInput_EnterCommitsFilterWithoutOpeningInfo(t *testing.T) {
+	t.Parallel()
+	app := listedApp(t)
+	model, _ := app.Update(keyRunes("/"))
+	app = model.(App)
+	model, _ = app.Update(keyRunes("g"))
+	app = model.(App)
+	model, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app = model.(App)
+
+	if cmd != nil {
+		if _, ok := cmd().(ModuleSelectedMsg); ok {
+			t.Fatal("enter while typing a filter opened Info")
+		}
+	}
+	if app.state != StateList || app.list.list.SettingFilter() || !app.list.list.IsFiltered() {
+		t.Fatalf("state=%v setting=%v filtered=%v, want list with applied filter", app.state, app.list.list.SettingFilter(), app.list.list.IsFiltered())
+	}
+}
+
+func TestApp_LateSearchResults_AfterBackAreIgnored(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("s"), keyRunes("b"),
+		SearchResultsMsg{Query: "gazelle", Results: []ModuleResult{{Name: "gazelle", Version: "0.40.0"}}},
+	)
+	if app.state != StateList {
+		t.Fatalf("state = %v, want StateList", app.state)
+	}
+	if got := app.list.list.Title; got != "demo - Dependencies" {
+		t.Fatalf("title = %q, want dependency list", got)
+	}
+}
+
+func TestApp_CtrlC_QuitsWhileFiltering(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("/"))
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatal("expected quit command")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("ctrl+c while filtering did not quit")
+	}
+}

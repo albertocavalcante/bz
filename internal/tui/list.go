@@ -97,6 +97,9 @@ func (m ListModel) Update(msg tea.Msg) (ListModel, tea.Cmd) {
 			return m, tea.Quit
 
 		case key.Matches(msg, listKeys.Select):
+			if m.list.SettingFilter() {
+				break
+			}
 			if item, ok := m.list.SelectedItem().(ModuleItem); ok {
 				m.selected = &item
 				return m, func() tea.Msg {
