@@ -12,7 +12,7 @@ func TestSelectVersions_SinceIsAnError(t *testing.T) {
 	t.Parallel()
 
 	r := &runner{workflow: &config.Workflow{Name: "recent", Versions: &config.VersionSelector{Type: "since", Since: "2099-01-01"}}}
-	got, err := r.selectVersions(&registry.Metadata{Versions: []string{"1.0.0", "1.1.0"}})
+	got, err := r.selectVersions("mod", &registry.Metadata{Versions: []string{"1.0.0", "1.1.0"}})
 	if err == nil || !strings.Contains(err.Error(), "not supported yet") || !strings.Contains(err.Error(), `"recent"`) {
 		t.Fatalf("err = %v, want not-supported error naming the workflow", err)
 	}

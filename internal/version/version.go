@@ -143,7 +143,7 @@ func LatestVersions(versions []string, n int, skip func(string) bool) (latest, r
 // Stable versions win over prereleases, as in RegistryUpgrade. Entries that
 // fail Check are ignored.
 func Latest(versions []string, yanked map[string]string) string {
-	best, _ := LatestVersions(versions, 1, yankMatcher(yanked))
+	best, _ := LatestVersions(versions, 1, isYanked(yanked))
 	if len(best) == 0 {
 		return ""
 	}
@@ -181,7 +181,7 @@ func YankLookup(yanked map[string]string) func(string) (string, bool) {
 	}
 }
 
-func yankMatcher(yanked map[string]string) func(string) bool {
+func isYanked(yanked map[string]string) func(string) bool {
 	lookup := YankLookup(yanked)
 	return func(candidate string) bool {
 		_, ok := lookup(candidate)
@@ -206,10 +206,10 @@ func compareDescending(a, b string) int {
 }
 
 func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
-	isYanked := yankMatcher(yanked)
+	yankedVersion := isYanked(yanked)
 	var eligible []string
 	for _, candidate := range versions {
-		if isYanked(candidate) {
+		if yankedVersion(candidate) {
 			continue
 		}
 		if err := Check(candidate); err != nil {

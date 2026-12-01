@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
+	"strings"
 
 	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
@@ -127,7 +129,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 	}
 
 	// Filter versions based on workflow.Versions
-	versions, err := r.selectVersions(meta)
+	versions, err := r.selectVersions(moduleName, meta)
 	if err != nil {
 		return err
 	}
@@ -414,22 +416,38 @@ func checkRangeBounds(workflow *config.Workflow) error {
 		if err := bzversion.Check(bound.value); err != nil {
 			return fmt.Errorf("workflow %q: sync.range %s %q is not a valid Bazel version: %w", workflow.Name, bound.key, bound.value, err)
 		}
-		// Bazel accepts "v1" as an identifier but orders it after every
-		// numeric release, so a tag-style bound would silently match nothing.
-		if len(bound.value) > 1 && bound.value[0] == 'v' && bound.value[1] >= '0' && bound.value[1] <= '9' {
-			return fmt.Errorf("workflow %q: sync.range %s %q looks like a tag, and Bazel orders it after every numeric version\nhelp: write %q", workflow.Name, bound.key, bound.value, bound.value[1:])
-		}
 	}
 	return nil
 }
 
 // selectVersions applies the workflow's version selector, failing for
 // selectors that cannot be honored instead of silently selecting nothing.
-func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
+func (r *runner) selectVersions(moduleName string, meta *registry.Metadata) ([]string, error) {
 	if r.workflow.Versions.Type == "since" {
 		return nil, errSinceUnsupported(r.workflow.Name)
 	}
+	if sel := r.workflow.Versions; sel.Type == "range" {
+		if err := checkTagStyleBounds(moduleName, sel, meta.Versions); err != nil {
+			return nil, err
+		}
+	}
 	return r.filterVersions(meta), nil
+}
+
+// checkTagStyleBounds rejects a numeric-looking tag bound such as "v1.2"
+// against a catalog without v-prefixed versions: Bazel orders "v1" after every
+// numeric release, so the range would silently match nothing.
+func checkTagStyleBounds(moduleName string, sel *config.VersionSelector, versions []string) error {
+	if slices.ContainsFunc(versions, func(v string) bool { return strings.HasPrefix(v, "v") }) {
+		return nil
+	}
+	for _, bound := range []struct{ key, value string }{{"min", sel.MinVer}, {"max", sel.MaxVer}} {
+		v := bound.value
+		if len(v) > 1 && v[0] == 'v' && v[1] >= '0' && v[1] <= '9' {
+			return fmt.Errorf("sync.range %s %q: Bazel orders v-prefixed versions after numeric ones, and the versions of %s are numeric\nhelp: did you mean %q?", bound.key, v, moduleName, v[1:])
+		}
+	}
+	return nil
 }
 
 // filterRange keeps versions between the inclusive bounds in Bazel order.
