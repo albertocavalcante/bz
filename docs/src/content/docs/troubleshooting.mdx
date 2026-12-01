@@ -41,7 +41,7 @@ go build -o bz .
 
 ### "loading config: executing config file"
 
-The Starlark configuration failed to run. The message ends with `file:line:column` and the cause, for example `got end of file, want primary expression` for an unclosed bracket. Check for:
+The Starlark configuration failed to run. The message ends with `file:line:column` and the cause, for example `got end of file, want ')'` for an unclosed call, or `got int literal, want ','` for a missing comma. Check for:
 
 1. **Missing commas** between function arguments
 2. **Unclosed brackets** or parentheses
