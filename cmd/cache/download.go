@@ -176,6 +176,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		}
 
 		if len(modulesToDownload) == 0 {
+			if downloadJSON {
+				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir})
+			}
 			fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
 			return nil
 		}
