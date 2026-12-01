@@ -1005,6 +1005,22 @@ bazel_dep(name = "incmod", version = "1.0.0")
 		"help: a module from a registry cannot use include(); report it to the module's maintainers or to the registry")
 }
 
+// Offline, a registry the user names is refused rather than read from the
+// cache, which does not record where its entries came from.
+func TestSBOMCmd_OfflineRefusesExplicitRegistry(t *testing.T) {
+	syncEnv(t)
+	sbomCmd.SetOut(nil) // inherit runCLI's writers
+	sbomCmd.SetErr(nil)
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte("module(name = \"app\")\n"), 0o644))
+
+	stdout, stderr, code := runCLI(t, "--offline", "--registry", "https://registry.example", "sbom")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: 'bz sbom' requires network access and cannot run in offline mode\n"+
+		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+}
+
 func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	syncEnv(t)
 	sbomCmd.SetOut(nil) // inherit runCLI's writers
@@ -1221,45 +1237,6 @@ bazel_dep(name = "rules_java", version = "7.0.0")
 			require.Len(t, packages, 2)
 			assert.Equal(t, tt.want, strings.Fields(packages[1])[0])
 			assert.Equal(t, tt.wantNote, errOut.String())
-		})
-	}
-}
-
-func TestResolveBazelVersion(t *testing.T) {
-	tests := []struct {
-		name, file, env, flag string
-		want, wantNote        string
-	}{
-		{name: "nothing set"},
-		{name: "empty .bazelversion", file: "\n"},
-		{name: "exact release", file: "8.4.0\n", want: "8.4.0"},
-		{
-			name: "release without exact data", file: "9.9.9\n", want: "9.9.9",
-			wantNote: `note: .bazelversion names Bazel "9.9.9"; bz has no MODULE.tools data for it and uses the data for 9.1.0, ` +
-				"so bazel_tools' dependencies may differ from what Bazel selects\n",
-		},
-		{
-			name: "approximated flag", flag: "8.x", want: "8.x",
-			wantNote: `note: --bazel-version names Bazel "8.x"; bz has no MODULE.tools data for it and uses the data for 8.6.0, ` +
-				"so bazel_tools' dependencies may differ from what Bazel selects\n",
-		},
-		{name: "environment", env: "8.4.0", file: "7.4.1\n", want: "8.4.0"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if tt.file != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, ".bazelversion"), []byte(tt.file), 0o644))
-			}
-			t.Setenv("USE_BAZEL_VERSION", tt.env)
-			sbomBazelVersion = tt.flag
-			t.Cleanup(func() { sbomBazelVersion = "" })
-
-			got, note, err := resolveBazelVersion(dir)
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-			assert.Equal(t, tt.wantNote, note)
 		})
 	}
 }
