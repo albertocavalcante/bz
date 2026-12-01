@@ -61,31 +61,35 @@ func publishModule(root *os.Root, name, version string, files moduleFiles) (err 
 // writeFileAtomic writes data to rel inside root through a temporary file in
 // the same directory, then renames it into place. A reader sees the old file
 // or the whole new one, never a prefix, and a failed write leaves no file.
-func writeFileAtomic(root *os.Root, rel string, data []byte) (err error) {
+func writeFileAtomic(root *os.Root, rel string, data []byte) error {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return err
 	}
 	tmp := path.Join(path.Dir(rel), "."+path.Base(rel)+"."+hex.EncodeToString(suffix[:])+".tmp")
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err := writeSynced(root, tmp, data); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	if err := root.Rename(tmp, rel); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// writeSynced creates name exclusively, writes data and flushes it to disk.
+func writeSynced(root *os.Root, name string, data []byte) error {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			_ = root.Remove(tmp)
-		}
-	}()
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		return err
+	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
 	}
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return err
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
 	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return root.Rename(tmp, rel)
+	return werr
 }
