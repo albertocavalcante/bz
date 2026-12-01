@@ -34,6 +34,16 @@ const (
 	OverrideMultipleVersion = "multiple_version"
 )
 
+// Kind is the override's name for output: its Type, except that a
+// single_version_override that only names a registry is
+// "single_version_registry", since it pins nothing.
+func (o Override) Kind() string {
+	if o.Type == OverrideSingleVersion && !o.Pins {
+		return "single_version_registry"
+	}
+	return o.Type
+}
+
 // Location renders where the override is declared as file:line:column, naming
 // root for an override in the root MODULE.bazel.
 func (o Override) Location(root string) string {

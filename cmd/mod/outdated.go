@@ -45,8 +45,8 @@ type OutdatedDep struct {
 	Latest     string             `json:"latest"`
 	UpdateType version.UpdateType `json:"update_type"`
 	Error      string             `json:"error,omitempty"`
-	// Override is the kind of override (single_version, multiple_version, git,
-	// archive or local_path) that stops the registry from deciding this
+	// Override is the kind of override (single_version, single_version_registry,
+	// multiple_version, git, archive or local_path) that stops the registry from deciding this
 	// module's version. The registry is not asked, so Latest is empty and
 	// UpdateType is Unknown.
 	Override string `json:"override,omitempty"`
@@ -88,7 +88,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 
 			od := OutdatedDep{Name: name, Current: current, Latest: current}
 			if ov, ok := f.VersionOverride(name); ok {
-				od.Override = ov.Type
+				od.Override = ov.Kind()
 				od.Latest = ""
 				od.UpdateType = version.Unknown
 			} else if current != "" {

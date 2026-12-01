@@ -165,7 +165,7 @@ still apply verified upgrades for other modules.
 | Kind | What it does in Bazel | Why bz does not bump it |
 |------|-----------------------|-------------------------|
 | `single_version` with `version` | replaces the `bazel_dep` version | the `bazel_dep` version has no effect |
-| `single_version` with `registry` only | fetches the module from that registry | bz queries only its own registry |
+| `single_version_registry` (`single_version_override` with `registry` only) | fetches the module from that registry | bz queries only its own registry |
 | `multiple_version` | allows several versions; dependents move up to the nearest allowed one, and a requirement above all of them fails resolution | the allowed versions are yours to choose |
 | `git`, `archive`, `local_path` | takes the module from that source | the registry version does not apply |
 
@@ -198,8 +198,8 @@ minor, or patch labels when the bump is clear. Other verified upgrades are
 labeled `non-semver`. JSON output assigns these upgrades `update_type` 5 and
 includes them in the `outdated` count. The dependency list includes versions
 that could not be compared and registry errors. Overridden modules are listed
-as `overridden (<kind>)`, where kind is `single_version`, `multiple_version`,
-`git`, `archive` or `local_path`; in JSON they carry `"override"` with that
+as `overridden (<kind>)`, where kind is `single_version`, `single_version_registry`,
+`multiple_version`, `git`, `archive` or `local_path`; in JSON they carry `"override"` with that
 kind, an empty `latest` and `update_type` 4 (unknown), because the registry was
 not asked. The `outdated` count includes
 only verified upgrades. If any dependency could not be looked up, the command

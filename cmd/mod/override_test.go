@@ -141,7 +141,7 @@ func TestUpdate_SingleVersionOverrideWithRegistryIsNotQueried(t *testing.T) {
 	t.Cleanup(func() { updateCmd.SetOut(os.Stdout) })
 
 	require.NoError(t, updateCmd.RunE(updateCmd, nil))
-	assert.Equal(t, "Skipping b: overridden (single_version) at MODULE.bazel:3:1; bz queries only its own registry, not the override's\nNo verified dependency updates found.\n", out.String())
+	assert.Equal(t, "Skipping b: overridden (single_version_registry) at MODULE.bazel:3:1; bz queries only its own registry, not the override's\nNo verified dependency updates found.\n", out.String())
 
 	require.EqualError(t, updateCmd.RunE(updateCmd, []string{"b"}),
 		"cannot update b: it is fetched from its own registry https://example.com/reg by single_version_override\n"+
@@ -158,10 +158,21 @@ func TestUpdate_VersionlessDependencyWithOverrideIsSkippedNotRefused(t *testing.
 	t.Cleanup(func() { updateCmd.SetOut(os.Stdout) })
 
 	require.NoError(t, updateCmd.RunE(updateCmd, []string{"b"}))
-	assert.Equal(t, "Skipping b: no version argument in bazel_dep (version is managed elsewhere)\nAll dependencies are up to date!\n", out.String())
+	assert.Equal(t, "Skipping b: no version argument in bazel_dep (version is managed elsewhere)\nNo verified dependency updates found.\n", out.String())
 }
 
 func TestOverrideNotesDoNotPassRawEscapes(t *testing.T) {
 	err := overrideRefusal("b", module.Override{Type: "git", Detail: "tag\x1b[31m", Line: 1, Column: 1}, "MODULE.bazel")
-	assert.Contains(t, err.Error(), `git_override ("tag\x1b[31m")`)
+	assert.EqualError(t, err, "cannot update b: it is taken from git_override (\"tag\\x1b[31m\"), not from the registry\n"+
+		"note: the override is at MODULE.bazel:1:1; Bazel ignores the bazel_dep version for an overridden module, so a bump would have no effect\n"+
+		"help: update `commit` (or `tag`, `branch`) in the git_override at MODULE.bazel:1:1; bz does not edit overrides")
+}
+
+func TestOverrideRefusalRedactsRegistryCredentialsAndNamesMVORegistry(t *testing.T) {
+	err := overrideRefusal("b", module.Override{Type: "single_version", Registry: "https://user:secret@example.com/reg", Line: 3, Column: 1}, "MODULE.bazel")
+	assert.NotContains(t, err.Error(), "secret")
+	assert.Contains(t, err.Error(), "https://xxxxx@example.com/reg")
+
+	err = overrideRefusal("b", module.Override{Type: "multiple_version", Detail: "1.0.0, 2.0.0", Registry: "https://user:secret@example.com/reg", Line: 3, Column: 1}, "MODULE.bazel")
+	assert.Equal(t, "cannot update b: it is resolved by multiple_version_override (1.0.0, 2.0.0) from registry https://xxxxx@example.com/reg", strings.SplitN(err.Error(), "\n", 2)[0])
 }
