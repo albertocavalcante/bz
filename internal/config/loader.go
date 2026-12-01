@@ -61,7 +61,7 @@ func (l *Loader) Load(filename string) (*Config, error) {
 	}
 
 	// Create interpreter with all bz modules and builtins
-	interp := l.createInterpreter()
+	interp := l.createInterpreter(absPath == userConfigPath())
 
 	// Set up thread-local storage for workflows
 	thread := interp.Thread()
@@ -129,8 +129,15 @@ func (l *Loader) LoadDefault() (*Config, error) {
 }
 
 // createInterpreter creates a Starlark interpreter with all bz modules and builtins.
-func (l *Loader) createInterpreter() *bzstarlark.Interpreter {
+//
+// The user-level config is trusted: its load() may read outside its directory,
+// so a dotfiles tool such as GNU Stow can symlink it. Any other config, in
+// particular one shipped in a repository, is confined to its own directory.
+func (l *Loader) createInterpreter(trusted bool) *bzstarlark.Interpreter {
 	opts := []bzstarlark.Option{}
+	if trusted {
+		opts = append(opts, bzstarlark.WithTrustedConfig())
+	}
 
 	// Add all bz modules
 	for name, module := range modules.All() {

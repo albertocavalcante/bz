@@ -556,3 +556,26 @@ func TestLoader_FailMessageIsEscaped(t *testing.T) {
 
 	require.EqualError(t, err, `executing config file: `+configPath+`:1:5: bad \x1b[31mred\x1b[0m\x0anext \u202e`)
 }
+
+func TestLoader_OnlyTheUserConfigMayLoadOutsideItsDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	shared := filepath.Join(home, "dotfiles")
+	require.NoError(t, os.MkdirAll(shared, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(shared, "lib.star"), []byte("N = \"w\"\n"), 0o644))
+	body := "load(\"./lib.star\", \"N\")\nsync.workflow(name = N, origin = registry.http(\"https://bcr.bazel.build\"), destination = registry.file(\"/tmp/r\"), modules = [\"a\"])\n"
+
+	userDir := filepath.Join(home, ".config", "bz")
+	require.NoError(t, os.MkdirAll(userDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(userDir, "config.star"), []byte(body), 0o644))
+	require.NoError(t, os.Symlink(filepath.Join(shared, "lib.star"), filepath.Join(userDir, "lib.star")))
+	cfg, err := NewLoader().Load(filepath.Join(userDir, "config.star"))
+	require.NoError(t, err)
+	require.Len(t, cfg.Workflows, 1)
+
+	repo := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "bz.star"), []byte(body), 0o644))
+	require.NoError(t, os.Symlink(filepath.Join(shared, "lib.star"), filepath.Join(repo, "lib.star")))
+	_, err = NewLoader().Load(filepath.Join(repo, "bz.star"))
+	require.EqualError(t, err, "executing config file: "+filepath.Join(repo, "bz.star")+`:1:1: cannot load ./lib.star: load path "./lib.star" leaves the config directory `+repo+"\n  help: loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there")
+}

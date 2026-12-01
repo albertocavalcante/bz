@@ -183,12 +183,23 @@ to your home directory.
 
 ## Limits and Validation
 
+- `load()` reads only `.star` and `.bzl` files, and for a project config only inside the directory of the config file: absolute paths, `..` escapes and symlinks that leave the directory are errors. Symlinks inside the directory must be relative. The user-level config (`~/.config/bz/config.star`) is trusted: it may load files from elsewhere, including by absolute path, so a dotfiles tool can symlink it.
 - Workflow names must be unique across the config and every loaded file.
   A duplicate stops the load and names where the first one was defined.
 - A config file may run at most 50 million execution steps. A runaway loop
   fails with an error naming the file, and a line near where it stopped, instead of hanging.
 - Text a config file produces (`fail()` messages, `print()` output, error messages, workflow names and descriptions in `bz mod sync` output) is escaped before it reaches the terminal: control characters appear as `\x1b`, `\u202e` and so on. `print()` keeps newlines and tabs.
 - `config.defaults()` no longer exists. Set defaults in `.bzconfig.toml`.
+
+## Trust Model
+
+A `bz.star` that ships in a repository is untrusted input: bz evaluates it every time it loads the config, before you have decided to run anything. bz limits what it can do:
+
+- It cannot run programs or write files, and it has a step budget.
+- `load()` is confined as described above. Hard links cannot be detected: a file named `x.star` that is hard-linked to any file is read as Starlark.
+- Text it produces is escaped before it reaches the terminal.
+
+It can still read environment variables with `env()` (access control for `env()` is planned) and name local paths in `registry.file()`, so do not run `bz mod sync` against a repository whose `bz.star` you have not read.
 
 ## Best Practices
 
