@@ -3,6 +3,7 @@ package starlark
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -153,6 +154,9 @@ func TestExec_LoadErrorsHaveLocationAndHelp(t *testing.T) {
 }
 
 func TestExec_ErrorTextIsEscaped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ESC and BEL cannot appear in Windows file names")
+	}
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "\x1b]0;x\x07.star")
