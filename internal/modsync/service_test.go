@@ -254,59 +254,6 @@ func TestRunner_HasTransform(t *testing.T) {
 	}
 }
 
-func TestLatestN(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		versions []string
-		n        int
-		want     []string
-	}{
-		{
-			name:     "n=1",
-			versions: []string{"1.0", "2.0", "3.0"},
-			n:        1,
-			want:     []string{"3.0"},
-		},
-		{
-			name:     "n=2",
-			versions: []string{"1.0", "2.0", "3.0"},
-			n:        2,
-			want:     []string{"2.0", "3.0"},
-		},
-		{
-			name:     "n greater than length",
-			versions: []string{"1.0", "2.0"},
-			n:        5,
-			want:     []string{"1.0", "2.0"},
-		},
-		{
-			name:     "empty slice",
-			versions: []string{},
-			n:        1,
-			want:     nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := latestN(tt.versions, tt.n)
-
-			if len(got) != len(tt.want) {
-				t.Errorf("latestN() returned %d items, want %d", len(got), len(tt.want))
-				return
-			}
-
-			for i, v := range got {
-				if v != tt.want[i] {
-					t.Errorf("latestN()[%d] = %q, want %q", i, v, tt.want[i])
-				}
-			}
-		})
-	}
-}
-
 func TestFilterRange(t *testing.T) {
 	t.Parallel()
 	versions := []string{"1.0.0", "1.1.0", "1.2.0", "1.10.0", "2.0.0"}
