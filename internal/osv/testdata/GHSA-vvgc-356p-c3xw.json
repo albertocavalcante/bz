@@ -1,0 +1,19 @@
+{
+  "id": "GHSA-vvgc-356p-c3xw",
+  "modified": "2026-09-10T03:50:24.031676301Z",
+  "severity": [
+    {
+      "type": "CVSS_V4",
+      "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N"
+    }
+  ],
+  "database_specific": {
+    "github_reviewed": true,
+    "github_reviewed_at": "2025-04-16T19:22:51Z",
+    "nvd_published_at": "2025-04-16T18:16:04Z",
+    "cwe_ids": [
+      "CWE-79"
+    ],
+    "severity": "MODERATE"
+  }
+}

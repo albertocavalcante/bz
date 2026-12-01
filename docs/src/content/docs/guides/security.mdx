@@ -54,7 +54,13 @@ No direct dependency could be checked; no vulnerability data was obtained.
 Error: 3 of 3 direct dependencies were not checked (use --allow-unchecked to accept this)
 ```
 
-A dependency is also reported as not checked when its OSV query fails (`query failed: ...`). A finding whose severity could not be determined is shown as `UNKNOWN` and is never hidden by `--severity`.
+A dependency is also reported as not checked when its OSV query fails (`query failed: ...`).
+
+### Severity
+
+A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vectors (those of the queried package, when the record rates each package separately). A CVSS v4 vector takes precedence over a CVSS v3 one and is scored with any threat metrics it carries, so `E:U` lowers it; a CVSS v3 vector gives its base score. With several vectors of the same version, the highest rating wins. A GitHub advisory without a CVSS vector uses GitHub's own rating, with `MODERATE` shown as `MEDIUM`. A score of 0.0 is `NONE`, which any `--severity` threshold hides.
+
+A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors and Ubuntu priorities are not used), or when any of its CVSS v3 or v4 vectors does not parse. `--severity` never hides `UNKNOWN` findings.
 
 ### Show Fix Suggestions
 

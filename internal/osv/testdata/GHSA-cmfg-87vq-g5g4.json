@@ -1,0 +1,19 @@
+{
+  "id": "GHSA-cmfg-87vq-g5g4",
+  "modified": "2024-03-15T01:18:17.903231Z",
+  "severity": [
+    {
+      "type": "CVSS_V3",
+      "score": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
+    }
+  ],
+  "database_specific": {
+    "cwe_ids": [
+      "CWE-502"
+    ],
+    "severity": "MODERATE",
+    "github_reviewed": true,
+    "github_reviewed_at": "2019-07-17T14:51:50Z",
+    "nvd_published_at": "2019-06-19T14:15:10Z"
+  }
+}

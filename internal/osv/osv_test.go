@@ -24,6 +24,7 @@ func TestSeverity_Order(t *testing.T) {
 		{SeverityHigh, 3},
 		{SeverityMedium, 2},
 		{SeverityLow, 1},
+		{SeverityNone, 0},
 		{SeverityUnknown, 0},
 	}
 
@@ -77,7 +78,7 @@ func TestScoreToSeverity(t *testing.T) {
 		{4.0, SeverityMedium},
 		{3.9, SeverityLow},
 		{0.1, SeverityLow},
-		{0.0, SeverityUnknown},
+		{0.0, SeverityNone},
 	}
 
 	for _, tt := range tests {
@@ -115,7 +116,7 @@ func TestHTTPClient_Query(t *testing.T) {
 						Summary: "Test vulnerability",
 						Details: "This is a test vulnerability",
 						Severity: []osvSeverity{
-							{Type: "CVSS_V3", Score: "9.8"},
+							{Type: "CVSS_V3", Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
 						},
 						Affected: []osvAffected{
 							{
@@ -214,7 +215,7 @@ func TestHTTPClient_Query_ParsesVulnerabilityDetails(t *testing.T) {
 				Details: "A detailed description of the vulnerability",
 				Aliases: []string{"CVE-2024-1234"},
 				Severity: []osvSeverity{
-					{Type: "CVSS_V3", Score: "9.8"},
+					{Type: "CVSS_V3", Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
 				},
 				Affected: []osvAffected{
 					{
@@ -256,82 +257,6 @@ func TestHTTPClient_Query_ParsesVulnerabilityDetails(t *testing.T) {
 	assert.Equal(t, SeverityCritical, v.Severity)
 	assert.Equal(t, "1.2.3", v.Fixed)
 	assert.Equal(t, "https://github.com/security/advisories/GHSA-test", v.Link)
-}
-
-func TestHTTPClient_Query_SeverityParsing(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		severities  []osvSeverity
-		expectedSev Severity
-	}{
-		{
-			name:        "no severity",
-			severities:  nil,
-			expectedSev: SeverityUnknown,
-		},
-		{
-			name: "CVSS_V3 critical score",
-			severities: []osvSeverity{
-				{Type: "CVSS_V3", Score: "9.8"},
-			},
-			expectedSev: SeverityCritical,
-		},
-		{
-			name: "CVSS_V3 high score",
-			severities: []osvSeverity{
-				{Type: "CVSS_V3", Score: "7.5"},
-			},
-			expectedSev: SeverityHigh,
-		},
-		{
-			name: "CVSS_V3 medium score",
-			severities: []osvSeverity{
-				{Type: "CVSS_V3", Score: "5.5"},
-			},
-			expectedSev: SeverityMedium,
-		},
-		{
-			name: "CVSS_V3 low score",
-			severities: []osvSeverity{
-				{Type: "CVSS_V3", Score: "2.0"},
-			},
-			expectedSev: SeverityLow,
-		},
-		{
-			name: "CVSS_V2 fallback",
-			severities: []osvSeverity{
-				{Type: "CVSS_V2", Score: "8.0"},
-			},
-			expectedSev: SeverityHigh,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			response := QueryResponse{
-				Vulns: []osvVuln{
-					{
-						ID:       "GHSA-test",
-						Severity: tt.severities,
-					},
-				},
-			}
-
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				json.NewEncoder(w).Encode(response)
-			}))
-			defer server.Close()
-
-			client := NewClient(WithAPIURL(server.URL))
-			vulns, err := client.Query(context.Background(), "test", "1.0.0", "Go")
-
-			require.NoError(t, err)
-			require.Len(t, vulns, 1)
-			assert.Equal(t, tt.expectedSev, vulns[0].Severity)
-		})
-	}
 }
 
 func TestNewClient_Options(t *testing.T) {

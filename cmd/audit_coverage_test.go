@@ -245,6 +245,7 @@ func TestSeverityFiltered(t *testing.T) {
 	assert.False(t, severityFiltered(osv.SeverityLow, osv.SeverityUnknown))
 	assert.True(t, severityFiltered(osv.SeverityLow, osv.SeverityHigh))
 	assert.False(t, severityFiltered(osv.SeverityHigh, osv.SeverityHigh))
+	assert.True(t, severityFiltered(osv.SeverityNone, osv.SeverityLow))
 }
 
 func TestAudit_Grammar(t *testing.T) {
@@ -273,9 +274,9 @@ func TestAudit_SeverityThresholdWording(t *testing.T) {
 
 bazel_dep(name = "rules_go", version = "0.50.1")
 `
-	// A bare numeric CVSS score is understood by the current parser: 3.1 is LOW.
-	two := `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"3.1"}]},{"id":"B","severity":[{"type":"CVSS_V3","score":"2.0"}]}]}`
-	one := `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"3.1"}]}]}`
+	// Both vectors score LOW: 3.1 and 2.8.
+	two := `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"}]},{"id":"B","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:L/I:N/A:N"}]}]}`
+	one := `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"}]}]}`
 
 	auditProject(t, proj)
 	osvServer(t, http.StatusOK, two)

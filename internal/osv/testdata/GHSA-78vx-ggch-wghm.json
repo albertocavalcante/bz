@@ -1,0 +1,23 @@
+{
+  "id": "GHSA-78vx-ggch-wghm",
+  "modified": "2024-11-26T05:26:46.437479Z",
+  "severity": [
+    {
+      "type": "CVSS_V3",
+      "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"
+    },
+    {
+      "type": "CVSS_V4",
+      "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+    }
+  ],
+  "database_specific": {
+    "github_reviewed_at": "2023-08-29T21:47:28Z",
+    "nvd_published_at": "2012-07-31T17:55:00Z",
+    "cwe_ids": [
+      "CWE-79"
+    ],
+    "severity": "CRITICAL",
+    "github_reviewed": true
+  }
+}
