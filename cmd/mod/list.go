@@ -2,6 +2,7 @@ package mod
 
 import (
 	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/module"

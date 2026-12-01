@@ -25,12 +25,12 @@ const (
 var ErrModuleFileExists = errors.New("MODULE.bazel already exists")
 
 func writeNewFile(path string, flags int, content string) error {
-	f, err := os.OpenFile(path, flags, 0o644)
+	f, err := os.OpenFile(path, flags, 0o644) //nolint:gosec // MODULE.bazel is a source file meant to be readable by the whole team
 	if err != nil {
 		return err
 	}
 	if _, err := f.WriteString(content); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()
