@@ -3,6 +3,7 @@ package module
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,14 +20,26 @@ const (
 	DefaultModuleVersion = "0.0.0"
 )
 
+// ErrModuleFileExists is returned by InitInDir when MODULE.bazel is already
+// present and force is false.
+var ErrModuleFileExists = errors.New("MODULE.bazel already exists")
+
+func writeNewFile(path string, flags int, content string) error {
+	f, err := os.OpenFile(path, flags, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 // InitInDir creates a MODULE.bazel in dir.
 // If name is empty, the directory name is sanitized and used.
 func InitInDir(dir, name, version string, force bool) (string, string, error) {
 	modulePath := filepath.Join(dir, moduleFileName)
-
-	if _, err := os.Stat(modulePath); err == nil && !force {
-		return "", "", fmt.Errorf("MODULE.bazel already exists (use --force to overwrite)")
-	}
 
 	fromDir := name == ""
 	if fromDir {
@@ -48,7 +61,15 @@ func InitInDir(dir, name, version string, force bool) (string, string, error) {
 	}
 
 	content := FormatModuleFile(name, version)
-	if err := os.WriteFile(modulePath, []byte(content), 0o644); err != nil {
+	// O_EXCL makes the existence check and the creation one atomic step.
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if force {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	if err := writeNewFile(modulePath, flags, content); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return "", "", fmt.Errorf("%w in %s", ErrModuleFileExists, dir)
+		}
 		return "", "", fmt.Errorf("failed to write MODULE.bazel: %w", err)
 	}
 

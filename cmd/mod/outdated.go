@@ -30,6 +30,7 @@ Examples:
   bz mod outdated
   bz mod outdated --json
   bz mod outdated --registry=https://my-registry.example.com`,
+	Args: noPositionalArgs,
 	RunE: runOutdated,
 }
 
@@ -177,12 +178,12 @@ func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
 		return err
 	}
 
-	switch {
-	case !hasUpdates && failed > 0:
-	case !hasUpdates && incomplete:
-		fmt.Fprintln(w, "\nNo verified dependency updates found.")
-	case !hasUpdates:
-		fmt.Fprintln(w, "\n"+cli.Success("All dependencies are up to date!"))
+	if !hasUpdates && failed == 0 {
+		if incomplete {
+			fmt.Fprintln(w, "\nNo verified dependency updates found.")
+		} else {
+			fmt.Fprintln(w, "\n"+cli.Success("All dependencies are up to date!"))
+		}
 	}
 
 	return nil

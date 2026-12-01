@@ -2,6 +2,7 @@ package mod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -104,10 +105,36 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
 	if whyJSON {
-		return printWhyJSON(out, result)
+		if err := printWhyJSON(out, result); err != nil {
+			return err
+		}
+		if !result.Found {
+			err := notDependencyError(targetModule, rootName, f)
+			fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+err.Error())
+			return cmdutil.AlreadyReported(err)
+		}
+		return nil
 	}
 
-	return printWhyText(out, result, rootName)
+	if !result.Found {
+		return notDependencyError(targetModule, rootName, f)
+	}
+	return printWhyText(out, result)
+}
+
+func notDependencyError(target, rootName string, f *module.File) error {
+	declared := make([]string, 0, len(f.Deps))
+	for _, dep := range f.Deps {
+		declared = append(declared, dep.Name.String())
+	}
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%q is not a dependency of %s", target, rootName)
+	if s := registry.FindSuggestions(target, declared, 3); len(s) > 0 {
+		fmt.Fprintf(&sb, "\nhelp: did you mean %s?", strings.Join(s, ", "))
+	}
+	sb.WriteString("\nhelp: run 'bz mod list' to see the declared dependencies")
+	return errors.New(sb.String())
 }
 
 // findDependencyPaths finds all paths from root to target module using BFS.
@@ -217,12 +244,7 @@ func printWhyJSON(w io.Writer, result WhyResult) error {
 	return cmdutil.WriteJSON(w, result)
 }
 
-func printWhyText(w io.Writer, result WhyResult, rootName string) error {
-	if !result.Found {
-		fmt.Fprintf(w, "%s is not a dependency of %s\n", result.Module, rootName)
-		return nil
-	}
-
+func printWhyText(w io.Writer, result WhyResult) error {
 	// Check if it's a direct dependency (path length of 2: root -> target)
 	isDirect := false
 	for _, path := range result.Paths {

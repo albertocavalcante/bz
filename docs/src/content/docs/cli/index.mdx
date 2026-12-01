@@ -64,6 +64,10 @@ bz init --name=foo --version=1.0.0
 bz init --force                  # overwrite existing MODULE.bazel
 ```
 
+Without `--force`, `bz init` refuses to touch an existing MODULE.bazel and
+exits 1; the file is created exclusively, so concurrent runs cannot overwrite
+each other.
+
 | Flag | Description |
 |------|-------------|
 | `--name` | Module name (defaults to directory name) |
@@ -179,8 +183,16 @@ labeled `non-semver`. JSON output assigns these upgrades `update_type` 5 and
 includes them in the `outdated` count. The dependency list includes versions
 that could not be compared and registry errors. The `outdated` count includes
 only verified upgrades. If any dependency could not be looked up, the command
-still prints every row, reports `could not check N of M dependencies` on
-stderr, and exits 1. JSON output carries the number of failed lookups in the
+still prints every row, reports the failure on
+stderr, and exits 1:
+
+```text
+Error: could not check 1 of 2 dependencies: rules_go
+note: the registry lookup failed, so it may be outdated
+help: check --registry and your network connection, then retry (the table above shows each error)
+```
+
+JSON output carries the number of failed lookups in the
 top-level `failed` field, and each failed entry has an `error` field.
 
 ```bash
@@ -320,6 +332,10 @@ protobuf is required by:
   my_project -> rules_go@0.50.1 -> protobuf@25.3
   my_project -> protobuf@25.3
 ```
+
+A module that is not a dependency is an error: the command prints a message
+with a "did you mean" suggestion from your declared dependencies and exits 1.
+With `--json` it still prints the document (`"found": false`) first.
 
 ---
 

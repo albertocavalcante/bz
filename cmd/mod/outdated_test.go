@@ -199,11 +199,15 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	outdatedCmd.SetOut(&buf)
 	defer outdatedCmd.SetOut(os.Stdout)
 
-	outdatedCmd.SetErr(&bytes.Buffer{})
+	var stderr bytes.Buffer
+	outdatedCmd.SetErr(&stderr)
 	defer outdatedCmd.SetErr(os.Stderr)
 
 	err := outdatedCmd.RunE(outdatedCmd, []string{})
 	require.Error(t, err)
+	assert.Equal(t, "Error: could not check 1 of 1 dependency: rules_go\n"+
+		"note: the registry lookup failed, so it may be outdated\n"+
+		"help: check --registry and your network connection, then retry (the table above shows each error)\n", stderr.String())
 
 	output := buf.String()
 	assert.Contains(t, output, "rules_go")

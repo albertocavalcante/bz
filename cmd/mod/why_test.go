@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -173,12 +174,11 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	whyCmd.SetOut(&buf)
 	defer whyCmd.SetOut(os.Stdout)
 
-	err := whyCmd.RunE(whyCmd, []string{"protobuf"})
-	require.NoError(t, err)
-
-	output := buf.String()
-	assert.Contains(t, output, "protobuf")
-	assert.Contains(t, output, "not a dependency")
+	err := whyCmd.RunE(whyCmd, []string{"rules_gp"})
+	require.EqualError(t, err, "\"rules_gp\" is not a dependency of my_project\n"+
+		"help: did you mean rules_go?\n"+
+		"help: run 'bz mod list' to see the declared dependencies")
+	assert.Empty(t, buf.String())
 }
 
 func TestWhyCmd_JSONOutput(t *testing.T) {
@@ -258,8 +258,15 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	whyCmd.SetOut(&buf)
 	defer whyCmd.SetOut(os.Stdout)
 
+	var stderr bytes.Buffer
+	whyCmd.SetErr(&stderr)
+	defer whyCmd.SetErr(os.Stderr)
+
 	err := whyCmd.RunE(whyCmd, []string{"nonexistent"})
-	require.NoError(t, err)
+	require.Error(t, err)
+	assert.True(t, cmdutil.IsAlreadyReported(err))
+	assert.Equal(t, "Error: \"nonexistent\" is not a dependency of my_project\n"+
+		"help: run 'bz mod list' to see the declared dependencies\n", stderr.String())
 
 	var result struct {
 		Module string     `json:"module"`

@@ -69,6 +69,8 @@ func runInit(cmd *cobra.Command, args []string) error {
 // withInitHelp appends a help line naming the flag that fixes the refusal.
 func withInitHelp(err error) error {
 	switch {
+	case errors.Is(err, module.ErrModuleFileExists):
+		return fmt.Errorf("%w\nhelp: pass --force to overwrite it, or edit the existing file", err)
 	case errors.Is(err, module.ErrNameFromDir):
 		return fmt.Errorf("%w\nhelp: pass --name to choose a valid module name", err)
 	case errors.Is(err, coord.ErrInvalidModuleName):
