@@ -19,9 +19,6 @@ var (
 
 	// ErrModuleNotFound indicates the requested module file does not exist.
 	ErrModuleNotFound = errors.New("module not found")
-
-	// ErrInvalidType indicates a type conversion error.
-	ErrInvalidType = errors.New("invalid type")
 )
 
 // Error wraps a Starlark error with source context.
@@ -168,4 +165,3 @@ func helpFor(err error, msg string) string {
 	}
 	return ""
 }
-

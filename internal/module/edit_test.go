@@ -117,90 +117,6 @@ func TestRemoveDeps_UnlocatedNameIsError(t *testing.T) {
 	assert.Nil(t, removed)
 }
 
-func TestSetDepVersion(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		in          string
-		want        string
-		wantChanged bool
-		wantErr     error
-	}{
-		{
-			name:        "single line",
-			in:          "bazel_dep(name = \"a\", version = \"1.0.0\")\n",
-			want:        "bazel_dep(name = \"a\", version = \"2.0.0\")\n",
-			wantChanged: true,
-		},
-		{
-			name:        "multi line, version on own line",
-			in:          "bazel_dep(\n    name = \"a\",\n    version = \"1.0.0\",  # keep\n    repo_name = \"aa\",\n)\n",
-			want:        "bazel_dep(\n    name = \"a\",\n    version = \"2.0.0\",  # keep\n    repo_name = \"aa\",\n)\n",
-			wantChanged: true,
-		},
-		{
-			name:        "version before name and dev_dependency",
-			in:          "bazel_dep(version = \"1.0.0\", dev_dependency = True, name = \"a\")\n",
-			want:        "bazel_dep(version = \"2.0.0\", dev_dependency = True, name = \"a\")\n",
-			wantChanged: true,
-		},
-		{
-			name:        "single quotes preserved",
-			in:          "bazel_dep(name = 'a', version = '1.0.0')\n",
-			want:        "bazel_dep(name = 'a', version = '2.0.0')\n",
-			wantChanged: true,
-		},
-		{
-			name:        "crlf",
-			in:          crlf("bazel_dep(\n  name = \"a\",\n  version = \"1.0.0\",\n)\n"),
-			want:        crlf("bazel_dep(\n  name = \"a\",\n  version = \"2.0.0\",\n)\n"),
-			wantChanged: true,
-		},
-		{
-			name:        "no trailing newline",
-			in:          "bazel_dep(name = \"a\", version = \"1.0.0\")",
-			want:        "bazel_dep(name = \"a\", version = \"2.0.0\")",
-			wantChanged: true,
-		},
-		{
-			name:        "other deps and comments untouched",
-			in:          "# c\nbazel_dep(name = \"b\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\") # x\n",
-			want:        "# c\nbazel_dep(name = \"b\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"2.0.0\") # x\n",
-			wantChanged: true,
-		},
-		{
-			name:        "already at version",
-			in:          "bazel_dep(name = \"a\", version = \"2.0.0\")\n",
-			want:        "bazel_dep(name = \"a\", version = \"2.0.0\")\n",
-			wantChanged: false,
-		},
-		{
-			name:    "no version argument",
-			in:      "bazel_dep(name = \"a\", dev_dependency = True)\nlocal_path_override(module_name = \"a\", path = \"../a\")\n",
-			wantErr: ErrNoVersionArgument,
-		},
-		{
-			name:    "missing dep",
-			in:      "bazel_dep(name = \"b\", version = \"1\")\n",
-			wantErr: ErrDepNotFound,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, changed, err := SetDepVersion([]byte(tt.in), "a", "2.0.0")
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantChanged, changed)
-			assert.Equal(t, tt.want, string(got))
-		})
-	}
-}
-
 func TestAppendDeps(t *testing.T) {
 	t.Parallel()
 
@@ -334,24 +250,6 @@ func TestWriteFileAtomic_RefusesReadOnlyFile(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temp file left")
-}
-
-func TestWriteFileIfUnchanged(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	p := filepath.Join(dir, "MODULE.bazel")
-	require.NoError(t, os.WriteFile(p, []byte("v1"), 0o644))
-
-	require.NoError(t, WriteFileIfUnchanged(p, []byte("v1"), []byte("v2")))
-	got, _ := os.ReadFile(p)
-	assert.Equal(t, "v2", string(got))
-
-	// Simulate an editor save between our read and our write.
-	require.NoError(t, os.WriteFile(p, []byte("edited"), 0o644))
-	err := WriteFileIfUnchanged(p, []byte("v2"), []byte("v3"))
-	require.ErrorIs(t, err, ErrFileChanged)
-	got, _ = os.ReadFile(p)
-	assert.Equal(t, "edited", string(got))
 }
 
 func TestOverridesFor(t *testing.T) {

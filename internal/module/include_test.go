@@ -424,3 +424,29 @@ func TestWorkspace_PathWithSpacesAndNonASCII(t *testing.T) {
 	}
 	assertNoTemps(t, dir)
 }
+
+func TestAddDeps_RefusesModuleDeclaredInIncludedFile(t *testing.T) {
+	root := "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\n"
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel":     root,
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\")\n",
+	})
+	w := openTree(t, dir)
+
+	err := w.AddDeps([]DepSpec{{Name: "b", Version: "2"}})
+	var declared *AlreadyDeclaredError
+	if !errors.As(err, &declared) {
+		t.Fatalf("AddDeps() error = %v, want *AlreadyDeclaredError", err)
+	}
+	if got, want := err.Error(), "b is already declared in d/x.MODULE.bazel:1"; got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
+
+	if err := w.AddDeps([]DepSpec{{Name: "c", Version: "3"}}); err != nil {
+		t.Fatalf("adding a new module: %v", err)
+	}
+	want := root + "bazel_dep(name = \"c\", version = \"3\")\n"
+	if got := readAll(t, dir, "MODULE.bazel")[0]; got != want {
+		t.Errorf("MODULE.bazel = %q, want %q", got, want)
+	}
+}

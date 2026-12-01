@@ -248,10 +248,3 @@ func (l *Loader) readFile(absPath string) ([]byte, error) {
 	}
 	return os.ReadFile(absPath)
 }
-
-// ClearCache clears the module cache.
-func (l *Loader) ClearCache() {
-	l.mu.Lock()
-	l.cache = make(map[string]*cacheEntry)
-	l.mu.Unlock()
-}

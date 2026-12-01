@@ -234,14 +234,6 @@ func removalSpan(src []byte, start, end int) (s struct{ start, end int }) {
 	return s
 }
 
-// SetDepVersion replaces the version string literal of every bazel_dep named
-// name. It reports whether the bytes changed. An invalid version is refused
-// with *InvalidDepError; ErrDepNotFound and ErrNoVersionArgument are returned
-// (wrapped) when there is nothing to edit.
-func SetDepVersion(src []byte, name, version string) ([]byte, bool, error) {
-	return setDepVersion(src, VersionEdit{Name: name, Version: version})
-}
-
 func setDepVersion(src []byte, edit VersionEdit) ([]byte, bool, error) {
 	if err := coord.ValidateVersion(edit.Version); err != nil {
 		return nil, false, &InvalidDepError{Module: edit.Name, Err: err}
@@ -429,21 +421,6 @@ func writeAndClose(f *os.File, data []byte, mode os.FileMode) error {
 
 // ErrFileChanged indicates the file was modified after it was read.
 var ErrFileChanged = errors.New("MODULE.bazel changed while bz was running; re-run")
-
-// WriteFileIfUnchanged is WriteFileAtomic guarded against lost updates: it
-// re-reads path and writes only when its content still equals original, the
-// bytes the edit was computed from. Otherwise it returns ErrFileChanged and
-// writes nothing.
-func WriteFileIfUnchanged(path string, original, data []byte) error {
-	current, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(current, original) {
-		return ErrFileChanged
-	}
-	return WriteFileAtomic(path, data)
-}
 
 // VersionOverride returns the override that stops the bazel_dep version and the
 // default registry from deciding the named module's version, if there is one.

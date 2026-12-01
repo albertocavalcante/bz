@@ -1,7 +1,6 @@
 package starlark
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -109,39 +108,11 @@ func WithPredeclared(name string, value starlark.Value) Option {
 	}
 }
 
-// WithSearchPath adds a directory to search for imports in load() statements.
-//
-// Example:
-//
-//	interp := starlark.New(starlark.WithSearchPath("/path/to/libs"))
-//
-// In Starlark:
-//
-//	load("utils.star", "helper")  # searches in /path/to/libs/utils.star
-func WithSearchPath(path string) Option {
-	return func(i *Interpreter) {
-		i.searchPaths = append(i.searchPaths, path)
-	}
-}
-
 // WithMaxSteps sets the execution step budget of the interpreter's threads.
 // The budget is cumulative across files executed on the same thread.
 func WithMaxSteps(n uint64) Option {
 	return func(i *Interpreter) {
 		i.maxSteps = n
-	}
-}
-
-// WithPrint sets a custom print function for the interpreter.
-//
-// Example:
-//
-//	interp := starlark.New(starlark.WithPrint(func(thread *starlark.Thread, msg string) {
-//	    log.Printf("[starlark] %s", msg)
-//	}))
-func WithPrint(fn func(thread *starlark.Thread, msg string)) Option {
-	return func(i *Interpreter) {
-		i.thread.Print = fn
 	}
 }
 
@@ -215,52 +186,6 @@ func (i *Interpreter) ExecFile(filename string) (starlark.StringDict, error) {
 	return globals, nil
 }
 
-// ExecFileWithFS executes a Starlark file using an fs.FS.
-// This is useful for testing with embedded files or in-memory filesystems.
-//
-// The fsys parameter provides the filesystem, and fsysRoot specifies
-// where in the filesystem the files are rooted (for load() resolution).
-//
-// Example:
-//
-//	fsys := fstest.MapFS{
-//	    "config.star": &fstest.MapFile{Data: []byte(`x = 1`)},
-//	}
-//	globals, err := interp.ExecFileWithFS(fsys, "", "config.star")
-func (i *Interpreter) ExecFileWithFS(fsys fs.FS, filename string) (starlark.StringDict, error) {
-	// Read from the provided filesystem
-	src, err := fs.ReadFile(fsys, filename)
-	if err != nil {
-		return nil, err
-	}
-
-	// Create a new loader for this filesystem
-	// Use current working directory as root for resolving relative paths
-	cwd, _ := os.Getwd()
-	loader := NewLoader(
-		WithFS(fsys, cwd),
-		WithSearchPaths(i.searchPaths...),
-		WithLoaderPredeclared(i.predeclared),
-		WithLoaderFileOptions(i.fileOptions),
-	)
-
-	// Create a thread for this execution
-	thread := &starlark.Thread{
-		Name:  filename,
-		Load:  loader.Load,
-		Print: i.thread.Print,
-	}
-	thread.SetMaxExecutionSteps(i.maxSteps)
-
-	// Execute
-	globals, err := starlark.ExecFileOptions(i.fileOptions, thread, filename, src, i.predeclared)
-	if err != nil {
-		return nil, WrapError(err)
-	}
-
-	return globals, nil
-}
-
 // ExecSource executes Starlark source code directly and returns the global bindings.
 // The filename parameter is used for error messages.
 //
@@ -279,20 +204,4 @@ func (i *Interpreter) ExecSource(filename string, src []byte) (starlark.StringDi
 // This is useful for advanced use cases like setting thread-local values.
 func (i *Interpreter) Thread() *starlark.Thread {
 	return i.thread
-}
-
-// Call calls a Starlark function with the given arguments.
-// This is useful for calling functions defined in executed files.
-//
-// Example:
-//
-//	globals, _ := interp.ExecFile("funcs.star")
-//	fn := globals["greet"].(*starlark.Function)
-//	result, err := interp.Call(fn, starlark.Tuple{starlark.String("world")}, nil)
-func (i *Interpreter) Call(fn starlark.Callable, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	result, err := starlark.Call(i.thread, fn, args, kwargs)
-	if err != nil {
-		return nil, WrapError(err)
-	}
-	return result, nil
 }

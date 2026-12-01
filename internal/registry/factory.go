@@ -14,9 +14,6 @@ import (
 const (
 	// DefaultBCR is the default Bazel Central Registry URL.
 	DefaultBCR = "https://bcr.bazel.build"
-
-	// CloudflareMirror is the Cloudflare mirror of BCR.
-	CloudflareMirror = "https://bcr.cloudflaremirrors.com"
 )
 
 // URL scheme prefixes.

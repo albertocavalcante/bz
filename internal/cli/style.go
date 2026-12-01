@@ -22,9 +22,6 @@ var (
 
 	// StyleMuted is used for less important text (gray).
 	StyleMuted = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-
-	// StyleBold is used for emphasized text.
-	StyleBold = lipgloss.NewStyle().Bold(true)
 )
 
 // Success returns a green-colored string if colors are enabled.

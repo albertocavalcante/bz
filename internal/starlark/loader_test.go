@@ -222,31 +222,6 @@ func TestLoader_Cache_ErrorIsCached(t *testing.T) {
 	assert.Equal(t, err1.Error(), err2.Error())
 }
 
-func TestLoader_ClearCache_WithLoadedFile(t *testing.T) {
-	t.Parallel()
-
-	fsys := fstest.MapFS{
-		"clear.star": &fstest.MapFile{
-			Data: []byte(`x = 1`),
-		},
-	}
-
-	l := NewLoader(WithFS(fsys, "/"))
-
-	_, err := l.loadFile(&starlark.Thread{}, "/clear.star")
-	require.NoError(t, err)
-
-	l.mu.Lock()
-	assert.Len(t, l.cache, 1)
-	l.mu.Unlock()
-
-	l.ClearCache()
-
-	l.mu.Lock()
-	assert.Len(t, l.cache, 0)
-	l.mu.Unlock()
-}
-
 func TestLoader_CycleDetection_SimulatedCycle(t *testing.T) {
 	t.Parallel()
 
@@ -373,7 +348,7 @@ def helper():
 	}
 
 	interp := New()
-	globals, err := interp.ExecFileWithFS(fsys, "main.star")
+	globals, err := execFS(t, interp, fsys, "main.star")
 	require.NoError(t, err)
 
 	result, ok := globals["result"].(starlark.String)
@@ -476,31 +451,6 @@ func TestLoader_ToFSPath(t *testing.T) {
 	})
 }
 
-func TestLoader_SearchPaths(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	libDir := dir + "/libs"
-	require.NoError(t, mkdirAll(libDir))
-	require.NoError(t, writeTestFile(libDir+"/utils.star", []byte(`
-def add(a, b):
-    return a + b
-`)))
-	require.NoError(t, writeTestFile(dir+"/main.star", []byte(`
-load("utils.star", "add")
-result = add(1, 2)
-`)))
-
-	interp := New(WithSearchPath(libDir))
-	globals, err := interp.ExecFile(dir + "/main.star")
-	require.NoError(t, err)
-
-	result, ok := globals["result"].(starlark.Int)
-	require.True(t, ok)
-	v, _ := result.Int64()
-	assert.Equal(t, int64(3), v)
-}
-
 func TestLoader_Load_ModuleNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -514,7 +464,7 @@ func TestLoader_Load_ModuleNotFound(t *testing.T) {
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "missing_dep.star")
+	_, err := execFS(t, interp, fsys, "missing_dep.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nonexistent.star")
 }
@@ -539,7 +489,7 @@ def greet(name):
 	}
 
 	interp := New()
-	globals, err := interp.ExecFileWithFS(fsys, "main.star")
+	globals, err := execFS(t, interp, fsys, "main.star")
 	require.NoError(t, err)
 
 	msg, ok := globals["msg"].(starlark.String)

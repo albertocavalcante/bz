@@ -2,6 +2,8 @@ package starlark
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -24,7 +26,7 @@ name = "test"
 	}
 
 	interp := New()
-	globals, err := interp.ExecFileWithFS(fsys, "basic.star")
+	globals, err := execFS(t, interp, fsys, "basic.star")
 	require.NoError(t, err)
 
 	// Check result value
@@ -65,7 +67,7 @@ ver = mymod.version
 	}
 
 	interp := New(WithModule("mymod", module))
-	globals, err := interp.ExecFileWithFS(fsys, "module.star")
+	globals, err := execFS(t, interp, fsys, "module.star")
 	require.NoError(t, err)
 
 	greeting, ok := globals["greeting"].(starlark.String)
@@ -100,7 +102,7 @@ y = double(x)
 	}
 
 	interp := New(WithBuiltin("double", doubleFn))
-	globals, err := interp.ExecFileWithFS(fsys, "builtin.star")
+	globals, err := execFS(t, interp, fsys, "builtin.star")
 	require.NoError(t, err)
 
 	x, ok := globals["x"].(starlark.Int)
@@ -129,7 +131,7 @@ is_debug = DEBUG
 		WithPredeclared("NAME", starlark.String("Developer")),
 		WithPredeclared("DEBUG", starlark.Bool(true)),
 	)
-	globals, err := interp.ExecFileWithFS(fsys, "predeclared.star")
+	globals, err := execFS(t, interp, fsys, "predeclared.star")
 	require.NoError(t, err)
 
 	greeting, ok := globals["greeting"].(starlark.String)
@@ -152,7 +154,7 @@ x = 1 +
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "syntax_error.star")
+	_, err := execFS(t, interp, fsys, "syntax_error.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "syntax_error.star")
 }
@@ -168,7 +170,7 @@ x = 1 / 0
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "runtime_error.star")
+	_, err := execFS(t, interp, fsys, "runtime_error.star")
 	require.Error(t, err)
 	// Starlark allows integer division by zero (returns infinity for float, error for int)
 	// The error message should mention division or zero
@@ -185,7 +187,7 @@ x = undefined_var + 1
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "undefined.star")
+	_, err := execFS(t, interp, fsys, "undefined.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "undefined_var")
 }
@@ -203,43 +205,6 @@ y = x * 2
 	require.True(t, ok)
 	yVal, _ := y.Int64()
 	assert.Equal(t, int64(84), yVal)
-}
-
-func TestInterpreter_Call(t *testing.T) {
-	t.Parallel()
-	interp := New()
-	globals, err := interp.ExecSource("<test>", []byte(`
-def add(a, b):
-    return a + b
-`))
-	require.NoError(t, err)
-
-	fn, ok := globals["add"].(*starlark.Function)
-	require.True(t, ok)
-
-	result, err := interp.Call(fn, starlark.Tuple{starlark.MakeInt(3), starlark.MakeInt(4)}, nil)
-	require.NoError(t, err)
-
-	resultInt, ok := result.(starlark.Int)
-	require.True(t, ok)
-	val, _ := resultInt.Int64()
-	assert.Equal(t, int64(7), val)
-}
-
-func TestInterpreter_WithPrint(t *testing.T) {
-	t.Parallel()
-	var printed []string
-	interp := New(WithPrint(func(thread *starlark.Thread, msg string) {
-		printed = append(printed, msg)
-	}))
-
-	_, err := interp.ExecSource("<test>", []byte(`
-print("hello")
-print("world")
-`))
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"hello", "world"}, printed)
 }
 
 func TestInterpreter_Load(t *testing.T) {
@@ -282,12 +247,15 @@ func TestLoader_CycleDetection(t *testing.T) {
 	assert.NotNil(t, loader.loading)
 }
 
-func TestLoader_ClearCache(t *testing.T) {
-	t.Parallel()
-	loader := NewLoader()
-	loader.cache["test"] = &cacheEntry{}
-	assert.Len(t, loader.cache, 1)
-
-	loader.ClearCache()
-	assert.Len(t, loader.cache, 0)
+// execFS writes fsys to a temporary directory and runs name through
+// ExecFile, so tests exercise the production file path.
+func execFS(t *testing.T, interp *Interpreter, fsys fstest.MapFS, name string) (starlark.StringDict, error) {
+	t.Helper()
+	dir := t.TempDir()
+	for path, file := range fsys {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, file.Data, 0o644))
+	}
+	return interp.ExecFile(filepath.Join(dir, filepath.FromSlash(name)))
 }

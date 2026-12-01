@@ -1,4 +1,0 @@
-go test fuzz v1
-[]byte("bazel_dep(name = \"a\", repo_name = \"x\")\n")
-string("a")
-string("1.0.0")

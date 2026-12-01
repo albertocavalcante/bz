@@ -27,7 +27,6 @@ func TestEnv(t *testing.T) {
 	tests := []struct {
 		name     string
 		code     string
-		prefixes []string
 		expected string
 		wantErr  string
 	}{
@@ -56,27 +55,11 @@ func TestEnv(t *testing.T) {
 			code:     `env("BZ_TEST_EMPTY")`,
 			expected: "",
 		},
-		{
-			name:     "prefix restriction allowed",
-			code:     `env("BZ_TEST_VAR")`,
-			prefixes: []string{"BZ_"},
-			expected: "test_value",
-		},
-		{
-			name:     "prefix restriction denied",
-			code:     `env("HOME")`,
-			prefixes: []string{"BZ_"},
-			wantErr:  "not allowed",
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
-
-			if len(tt.prefixes) > 0 {
-				SetEnvAllowedPrefixes(thread, tt.prefixes)
-			}
 
 			globals := starlark.StringDict{"env": Env}
 
@@ -95,26 +78,6 @@ func TestEnv(t *testing.T) {
 			assert.Equal(t, tt.expected, s)
 		})
 	}
-}
-
-func TestEnvAllowedPrefixes(t *testing.T) {
-	t.Parallel()
-	t.Run("set and get prefixes", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		prefixes := []string{"BZ_", "BAZEL_"}
-
-		SetEnvAllowedPrefixes(thread, prefixes)
-		retrieved := GetEnvAllowedPrefixes(thread)
-
-		assert.Equal(t, prefixes, retrieved)
-	})
-
-	t.Run("get prefixes when not set", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		assert.Nil(t, GetEnvAllowedPrefixes(thread))
-	})
 }
 
 func TestPrint(t *testing.T) {
@@ -294,22 +257,6 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	assert.Equal(t, int64(42), v)
 }
 
-func TestEnv_MultiplePrefixesAllowed(t *testing.T) {
-	t.Setenv("BAZEL_TEST_KEY", "bazel_val")
-
-	thread := &starlark.Thread{Name: "test"}
-	SetEnvAllowedPrefixes(thread, []string{"BZ_", "BAZEL_"})
-
-	globals := starlark.StringDict{"env": Env}
-
-	result, err := starlark.Eval(thread, "test.star", `env("BAZEL_TEST_KEY")`, globals)
-	require.NoError(t, err)
-
-	s, ok := starlark.AsString(result)
-	require.True(t, ok)
-	assert.Equal(t, "bazel_val", s)
-}
-
 func TestEnv_NoPrefixes_AllowsAll(t *testing.T) {
 	t.Setenv("ARBITRARY_VAR_FOR_TEST", "allowed")
 
@@ -433,33 +380,6 @@ func TestAll_NoNilValues(t *testing.T) {
 	all := All()
 	for name, val := range all {
 		assert.NotNil(t, val, "builtin %q should not be nil", name)
-	}
-}
-
-func TestIsAllowedEnvVar(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		varName  string
-		prefixes []string
-		expected bool
-	}{
-		{"empty prefixes allows all", "HOME", nil, true},
-		{"matching prefix", "BZ_TOKEN", []string{"BZ_"}, true},
-		{"no matching prefix", "HOME", []string{"BZ_"}, false},
-		{"multiple prefixes match first", "BZ_X", []string{"BZ_", "BAZEL_"}, true},
-		{"multiple prefixes match second", "BAZEL_X", []string{"BZ_", "BAZEL_"}, true},
-		{"empty var name", "", []string{"BZ_"}, false},
-		{"exact prefix match", "BZ_", []string{"BZ_"}, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := isAllowedEnvVar(tt.varName, tt.prefixes)
-			assert.Equal(t, tt.expected, result)
-		})
 	}
 }
 

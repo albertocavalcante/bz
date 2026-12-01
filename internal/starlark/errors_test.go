@@ -10,30 +10,6 @@ import (
 	"go.starlark.net/syntax"
 )
 
-// --- Sentinel errors ---
-
-func TestSentinelErrors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("ErrCyclicLoad is distinct", func(t *testing.T) {
-		t.Parallel()
-		assert.NotEqual(t, ErrCyclicLoad, ErrModuleNotFound)
-		assert.NotEqual(t, ErrCyclicLoad, ErrInvalidType)
-	})
-
-	t.Run("ErrModuleNotFound is distinct", func(t *testing.T) {
-		t.Parallel()
-		assert.NotEqual(t, ErrModuleNotFound, ErrCyclicLoad)
-		assert.NotEqual(t, ErrModuleNotFound, ErrInvalidType)
-	})
-
-	t.Run("ErrInvalidType is distinct", func(t *testing.T) {
-		t.Parallel()
-		assert.NotEqual(t, ErrInvalidType, ErrCyclicLoad)
-		assert.NotEqual(t, ErrInvalidType, ErrModuleNotFound)
-	})
-}
-
 // --- Error type ---
 
 func TestError_ErrorMessage_WithPosition(t *testing.T) {
@@ -168,7 +144,7 @@ func TestWrapError_EvalError(t *testing.T) {
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "eval_err.star")
+	_, err := execFS(t, interp, fsys, "eval_err.star")
 	require.Error(t, err)
 
 	// Should be wrapped as our Error type
@@ -190,7 +166,7 @@ func TestWrapError_SyntaxError(t *testing.T) {
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "syntax_err.star")
+	_, err := execFS(t, interp, fsys, "syntax_err.star")
 	require.Error(t, err)
 
 	// Should be wrapped as our Error type
