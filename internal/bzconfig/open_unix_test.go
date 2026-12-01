@@ -54,7 +54,7 @@ func TestOpenNoFollow(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("opening a FIFO blocked waiting for a writer: is O_NONBLOCK missing from openNoFollow?")
 		}
-		require.EqualError(t, err, "untrusted project config "+where+": not a regular file; fix: replace it with a regular file, "+
+		require.EqualError(t, err, "untrusted project config "+where+": not a regular file\nhelp: replace it with a regular file, "+
 			"or list "+filepath.Dir(resolved)+" in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended")
 	})
 }

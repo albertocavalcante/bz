@@ -141,7 +141,7 @@ func TestRun_FailClosedClasses(t *testing.T) {
 				require.NoError(t, os.WriteFile(p, []byte("[commands]\ndisabled = [\"audit\"]\n"), 0o600))
 				require.NoError(t, os.Chmod(p, 0o666))
 			},
-			wantErr: []string{"untrusted project config", ".bz.toml", "fix: chmod go-w --", "BZ_TRUSTED_CONFIG_DIRS"},
+			wantErr: []string{"untrusted project config", ".bz.toml", "\nhelp: chmod go-w --", "BZ_TRUSTED_CONFIG_DIRS"},
 		},
 		{
 			name: "malformed TOML",
@@ -241,6 +241,49 @@ func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 	assert.Equal(t, DoctorCheck{Name: "config", Status: statusFail, Message: want}, byName["config"])
 	assert.Equal(t, DoctorCheck{Name: "registry_connectivity", Status: statusSkipped,
 		Message: "Registry connectivity (skipped: configuration is invalid)"}, byName["registry_connectivity"])
+}
+
+// TestRun_UntrustedProjectConfig: an untrusted project file stops commands
+// with the file, the reason and a help line, while doctor and help still run.
+func TestRun_UntrustedProjectConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no ownership rules on Windows")
+	}
+	ws, _ := configWorkspace(t, "[network]\nmode = \"offline\"\n", "")
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	file := filepath.Join(ws, ".bz.toml")
+	require.NoError(t, os.Chmod(file, 0o666))
+	msg := "untrusted project config " + file + ": writable by group or others (mode -rw-rw-rw-)\n" +
+		"help: chmod go-w -- '" + file + "', or list " + ws + " in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+
+	stdout, stderr, code := runCLI(t, "mod", "list")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: "+msg+"\n", stderr)
+
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("doctor contacted the registry despite an untrusted configuration: %s %s", r.Method, r.URL)
+	}))
+	defer registry.Close()
+	oldURL := defaultDoctorRegistryURL
+	defaultDoctorRegistryURL = registry.URL
+	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+	stdout, stderr, code = runCLI(t, "doctor")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, failSymbol()+" configuration: "+msg+"\n")
+	assert.Contains(t, stdout, skippedSymbol()+" Registry connectivity (skipped: configuration is invalid)\n")
+	assert.NotContains(t, stderr, "Warning:")
+
+	_, stderr, code = runCLI(t, "help")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "Warning: "+msg+"\n", stderr)
+
+	stdout, stderr, code = runCLI(t, "mod", "list", "--help")
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout, "Usage:\n  bz mod list [flags]\n")
+	assert.Empty(t, stderr)
 }
 
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one

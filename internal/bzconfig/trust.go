@@ -78,7 +78,7 @@ func (e *UntrustedConfigError) Error() string {
 	if e.Target != e.Path {
 		where = fmt.Sprintf("%s (resolved to %s)", where, DisplayPath(e.Target))
 	}
-	return fmt.Sprintf("untrusted project config %s: %s; fix: %s, or list %s in %s if the shared setup is intended",
+	return fmt.Sprintf("untrusted project config %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
 		where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
 }
 

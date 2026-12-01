@@ -39,8 +39,8 @@ func TestReadConfigFile_ReadsTheCheckedHandle(t *testing.T) {
 	f, _ = newEnv(2000)
 	_, _, err = f.env().readConfigFile(LayerProject, handleTestFile, nil)
 	assert.Equal(t, 1, f.closes, "a refused handle is closed too")
-	require.EqualError(t, err, "untrusted project config /work/proj/.bz.toml: owned by uid 2000, not you (uid 1000) or root; "+
-		"fix: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000), "+
+	require.EqualError(t, err, "untrusted project config /work/proj/.bz.toml: owned by uid 2000, not you (uid 1000) or root\n"+
+		"help: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000), "+
 		"or list /work/proj in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended")
 }
 
@@ -97,7 +97,7 @@ func TestReadConfigFile(t *testing.T) {
 				f.files[handleTestFile] = ""
 				f.modes[handleTestFile] = fs.ModeNamedPipe | 0o644
 			},
-			wantErr: "untrusted project config /work/proj/.bz.toml: not a regular file; fix: replace it with a regular file, " +
+			wantErr: "untrusted project config /work/proj/.bz.toml: not a regular file\nhelp: replace it with a regular file, " +
 				"or list /work/proj in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended",
 		},
 		{
