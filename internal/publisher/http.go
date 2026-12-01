@@ -51,18 +51,19 @@ type Auth struct {
 
 // HTTPPublisher writes module files via HTTP PUT requests.
 type HTTPPublisher struct {
-	base       *neturl.URL // parsed once; no query or fragment
-	basePath   string      // base.EscapedPath() without trailing slashes
-	httpClient *http.Client
-	transport  *http.Transport // owned by this publisher; released by Close
-	auth       *Auth
+	base      *neturl.URL      // parsed once; no userinfo, query or fragment
+	basePath  string           // base.EscapedPath() without trailing slashes
+	userinfo  *neturl.Userinfo // from the base URL; sent as basic auth
+	transport *http.Transport  // owned by this publisher; released by Close
+	timeout   time.Duration
+	auth      *Auth
 }
 
 // NewHTTPPublisher creates a new HTTP PUT publisher.
 // The baseURL is the root URL where modules will be written.
 // It must be an absolute http or https URL without a query or fragment;
-// trailing slashes are ignored. Userinfo is allowed (net/http sends it as
-// basic auth) but is redacted from every error message.
+// trailing slashes are ignored. Userinfo is allowed and sent as basic auth,
+// but never appears in an error message.
 func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 	if strings.TrimSpace(baseURL) == "" {
 		return nil, fmt.Errorf("base URL is required")
@@ -77,35 +78,30 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 		return nil, fmt.Errorf("invalid base URL: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("invalid base URL %s: scheme must be http or https", u.Redacted())
+		return nil, fmt.Errorf("invalid base URL %s: scheme must be http or https", displayURL(u))
 	}
 	if u.Host == "" {
-		return nil, fmt.Errorf("invalid base URL %s: missing host", u.Redacted())
+		return nil, fmt.Errorf("invalid base URL %s: missing host", displayURL(u))
 	}
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(baseURL, "#") {
-		return nil, fmt.Errorf("invalid base URL %s: it must not contain a query or fragment", redactedNoQuery(u))
+		return nil, fmt.Errorf("invalid base URL %s: it must not contain a query or fragment", displayURL(u))
 	}
+	userinfo := u.User
+	u.User = nil
 
-	// Each publisher owns its transport. The zero-value http.Client falls
-	// back to the process-wide http.DefaultTransport, which anything in the
-	// process can flush with CloseIdleConnections (httptest.Server.Close
-	// does), failing in-flight requests with "http: CloseIdleConnections
-	// called". Cloning keeps the default dialer, proxy and TLS settings.
+	// Each publisher owns its transport. The process-wide
+	// http.DefaultTransport can be flushed by anything in the process with
+	// CloseIdleConnections (httptest.Server.Close does), failing in-flight
+	// requests with "http: CloseIdleConnections called". Cloning keeps the
+	// default dialer, proxy and TLS settings.
 	transport := newTransport()
 
 	return &HTTPPublisher{
-		base:     u,
-		basePath: strings.TrimRight(u.EscapedPath(), "/"),
-		httpClient: &http.Client{
-			Timeout:   httpTimeout,
-			Transport: transport,
-			// Never follow redirects. net/http forwards custom auth headers to
-			// any host, and Authorization to subdomains and to other ports and
-			// schemes of the same host (http.Client and Client.Do docs); it
-			// also turns a 301-303 PUT into a GET that can report success.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		base:      u,
+		basePath:  strings.TrimRight(u.EscapedPath(), "/"),
+		userinfo:  userinfo,
 		transport: transport,
+		timeout:   httpTimeout,
 		auth:      auth,
 	}, nil
 }
@@ -147,25 +143,12 @@ func (p *HTTPPublisher) Put(ctx context.Context, filePath string, content []byte
 		_ = err
 	}
 
-	req, err := newRequest(ctx, http.MethodPut, u, bytes.NewReader(content))
+	status, location, err := p.send(ctx, http.MethodPut, u, bytes.NewReader(content), p.contentType(filePath))
 	if err != nil {
 		return err
 	}
-
-	// Set content type based on file extension
-	req.Header.Set("Content-Type", p.contentType(filePath))
-
-	// Add authentication
-	p.addAuth(req)
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("PUT %s: %w", u.Redacted(), err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return statusError(http.MethodPut, u, resp)
+	if status < 200 || status >= 300 {
+		return statusError(http.MethodPut, u, status, location)
 	}
 
 	return nil
@@ -178,40 +161,80 @@ func (p *HTTPPublisher) Exists(ctx context.Context, filePath string) (bool, erro
 		return false, err
 	}
 
-	req, err := newRequest(ctx, http.MethodHead, u, nil)
+	status, location, err := p.send(ctx, http.MethodHead, u, nil, "")
 	if err != nil {
 		return false, err
 	}
-
-	p.addAuth(req)
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return false, fmt.Errorf("HEAD %s: %w", u.Redacted(), err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
+	if status == http.StatusNotFound {
 		return false, nil
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if status >= 200 && status < 300 {
 		return true, nil
 	}
 
-	return false, statusError(http.MethodHead, u, resp)
+	return false, statusError(http.MethodHead, u, status, location)
 }
 
-// statusError describes an unexpected response. A redirect names its target
-// without the query, which may hold a signed token.
-func statusError(method string, u *neturl.URL, resp *http.Response) error {
-	loc, err := resp.Location()
-	if resp.StatusCode/100 != 3 || err != nil {
-		return fmt.Errorf("%s %s: HTTP %d", method, u.Redacted(), resp.StatusCode)
+// send makes one request on the publisher's transport and returns the status
+// code and Location header. It bypasses http.Client, which follows
+// redirects with custom auth headers to any host and Authorization to
+// subdomains and other ports or schemes of the same host (http.Client docs),
+// and parses and echoes a Location before CheckRedirect can refuse it.
+func (p *HTTPPublisher) send(ctx context.Context, method string, u *neturl.URL, body io.Reader, contentType string) (status int, location string, err error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, p.timeout, fmt.Errorf("no response within %s", p.timeout))
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		var uerr *neturl.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return 0, "", fmt.Errorf("%s %s: create request: %w", method, displayURL(u), err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	p.addAuth(req)
+
+	resp, err := p.transport.RoundTrip(req)
+	if err != nil {
+		return 0, "", fmt.Errorf("%s %s: %w", method, displayURL(u), err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header.Get("Location"), nil
+}
+
+// statusError describes an unexpected response. The publisher never follows
+// a redirect, so a 3xx names its target when that is a plain http(s) URL.
+func statusError(method string, u *neturl.URL, status int, location string) error {
+	if method == http.MethodPut && status == http.StatusSeeOther {
+		return fmt.Errorf("PUT %s: HTTP 303\n"+
+			"note: the server may have stored the upload, but bz does not follow redirects and cannot confirm it\n"+
+			"help: check whether the file exists on the server; bz counts only a 2xx answer to PUT as written",
+			displayURL(u))
+	}
+	target, ok := redirectTarget(u, status, location)
+	if !ok {
+		return fmt.Errorf("%s %s: HTTP %d", method, displayURL(u), status)
 	}
 	return fmt.Errorf("%s %s: redirected (HTTP %d) to %s\n"+
 		"note: bz does not follow redirects when publishing, so credentials reach only the configured URL\n"+
 		"help: if that server should receive the upload, point registry.http_put(url = ...) at it",
-		method, u.Redacted(), resp.StatusCode, redactedNoQuery(loc))
+		method, displayURL(u), status, target)
+}
+
+// redirectTarget renders the Location of a 3xx response when it resolves to
+// an http or https URL with a host (a URL with a host is never opaque).
+func redirectTarget(u *neturl.URL, status int, location string) (string, bool) {
+	if status/100 != 3 || location == "" {
+		return "", false
+	}
+	loc, err := u.Parse(location)
+	if err != nil || (loc.Scheme != "http" && loc.Scheme != "https") || loc.Host == "" {
+		return "", false
+	}
+	return displayURL(loc), true
 }
 
 // Finalize is a no-op for HTTP publisher.
@@ -265,30 +288,33 @@ func (p *HTTPPublisher) joinURL(rel string) (*neturl.URL, error) {
 	return &u, nil
 }
 
-// newRequest builds a request for u. Errors name the redacted URL and never
-// echo the raw one.
-func newRequest(ctx context.Context, method string, u *neturl.URL, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
-	if err != nil {
-		var uerr *neturl.Error
-		if errors.As(err, &uerr) {
-			err = uerr.Err
-		}
-		return nil, fmt.Errorf("%s %s: create request: %w", method, u.Redacted(), err)
-	}
-	return req, nil
-}
-
-// redactedNoQuery renders a URL for error messages without its password,
-// query or fragment.
-func redactedNoQuery(u *neturl.URL) string {
+// displayURL renders u for messages as printable ASCII, without userinfo,
+// query or fragment, any of which can carry a credential.
+func displayURL(u *neturl.URL) string {
 	c := *u
+	c.User = nil
 	c.RawQuery, c.ForceQuery, c.Fragment, c.RawFragment = "", false, "", ""
-	return c.Redacted()
+	s := c.String()
+	var b strings.Builder
+	for i := range len(s) {
+		if s[i] > ' ' && s[i] < 0x7f {
+			b.WriteByte(s[i])
+		} else {
+			fmt.Fprintf(&b, "%%%02X", s[i])
+		}
+	}
+	return b.String()
 }
 
 // addAuth adds authentication headers to a request.
 func (p *HTTPPublisher) addAuth(req *http.Request) {
+	// Base-URL userinfo is basic auth that an explicit Authorization
+	// replaces, as in net/http's client (net/http/client.go, send).
+	if p.userinfo != nil {
+		password, _ := p.userinfo.Password()
+		req.SetBasicAuth(p.userinfo.Username(), password)
+	}
+
 	if p.auth == nil {
 		return
 	}
@@ -338,18 +364,9 @@ func (p *HTTPPublisher) ensureDirectories(ctx context.Context, filePath string) 
 			return err
 		}
 
-		req, err := newRequest(ctx, "MKCOL", u, nil)
-		if err != nil {
+		if _, _, err := p.send(ctx, "MKCOL", u, nil, ""); err != nil {
 			return err
 		}
-
-		p.addAuth(req)
-
-		resp, err := p.httpClient.Do(req)
-		if err != nil {
-			return fmt.Errorf("MKCOL %s: %w", u.Redacted(), err)
-		}
-		_ = resp.Body.Close()
 
 		// Ignore 405 (Method Not Allowed) and 409 (Conflict - already exists)
 		// Continue on success or if directory already exists
