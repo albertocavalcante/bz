@@ -2,8 +2,11 @@ package registry
 
 import (
 	"fmt"
+	"net/url"
+	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/albertocavalcante/go-bcr"
 
@@ -51,7 +54,11 @@ func New(url string) (Registry, error) {
 	}
 
 	// Explicit file:// URL
-	if path, ok := strings.CutPrefix(url, schemeFile); ok {
+	if strings.HasPrefix(url, schemeFile) {
+		path, err := fileURLPath(url, runtime.GOOS == "windows")
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidRegistry, err)
+		}
 		return NewFileRegistry(path), nil
 	}
 
@@ -188,4 +195,55 @@ func isWindowsAbsolutePath(path string) bool {
 
 	// Must be followed by path separator (\ or /)
 	return path[2] == '\\' || path[2] == '/'
+}
+
+// fileURLPath converts a file:// URL to a filesystem path for the given
+// platform (windows is a parameter so every platform's rules are testable on
+// any OS). The URL is parsed with net/url, so the path is percent-decoded.
+// On Windows a drive path /C:/dir becomes C:\dir and a host names a UNC
+// share: file://server/share/dir is \\server\share\dir. Elsewhere /C:/dir is
+// an ordinary absolute path and a host is refused.
+func fileURLPath(raw string, windows bool) (string, error) {
+	shown := bzconfig.RedactURL(raw)
+	fail := func(problem, help string) (string, error) {
+		return "", fmt.Errorf("file URL %q: %s\nhelp: %s", shown, problem, help)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fail("not a valid URL", "write file:///absolute/path and percent-encode special characters")
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return fail("a file URL cannot have a query or fragment", "percent-encode '?' as %3F and '#' as %23 in the path")
+	}
+	if u.User != nil {
+		return fail("a file URL cannot have credentials", "write file:///absolute/path")
+	}
+	for _, r := range u.Path {
+		if unicode.IsControl(r) {
+			return fail("the path contains a control character", "remove it from the path")
+		}
+	}
+	host := u.Hostname()
+	if host == "localhost" || (host == "" && u.Port() == "") {
+		host = ""
+	}
+	p := u.Path
+	switch {
+	case host != "" && !windows:
+		return fail(fmt.Sprintf("host %q is not supported on this platform", host),
+			"write file:///absolute/path, with three slashes and no host")
+	case host != "":
+		if p == "" || p == "/" {
+			return fail("a UNC file URL needs a share", "write file://server/share/dir")
+		}
+		return `\\` + host + strings.ReplaceAll(p, "/", `\`), nil
+	case p == "":
+		return fail("missing path", "write file:///absolute/path")
+	case !strings.HasPrefix(p, "/"):
+		return fail("the path is not absolute", "write file:///absolute/path")
+	}
+	if windows && len(p) >= 3 && isWindowsAbsolutePath(p[1:]) {
+		return strings.ReplaceAll(p[1:], "/", `\`), nil
+	}
+	return p, nil
 }

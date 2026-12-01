@@ -200,11 +200,17 @@ func (r *HTTPRegistry) ListModules(ctx context.Context) ([]string, error) {
 	if err == nil {
 		return modules, nil
 	}
+	if isBodyError(err) {
+		return nil, err
+	}
 
 	// Strategy 2: Try directory listing (HTML or nginx JSON)
 	modules, err = r.listFromDirectoryListing(ctx)
 	if err == nil {
 		return modules, nil
+	}
+	if isBodyError(err) {
+		return nil, err
 	}
 
 	return nil, ErrListingNotSupported
@@ -238,6 +244,9 @@ func (r *HTTPRegistry) listFromDirectoryListing(ctx context.Context) ([]string, 
 
 	for _, url := range urls {
 		body, contentType, err := r.fetchDirectoryListing(ctx, url)
+		if isBodyError(err) {
+			return nil, err
+		}
 		if err != nil {
 			continue // Try next URL
 		}
@@ -273,7 +282,7 @@ func (r *HTTPRegistry) fetchDirectoryListing(ctx context.Context, url string) ([
 		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDirectoryResponseBytes))
+	body, err := readBody(resp.Body, maxDirectoryResponseBytes, "directory listing")
 	if err != nil {
 		return nil, "", err
 	}
@@ -333,6 +342,11 @@ func (r *HTTPRegistry) parseHTMLDirectoryListing(body []byte) ([]string, error) 
 	return modules, nil
 }
 
+func isBodyError(err error) bool {
+	var be bodyError
+	return errors.As(err, &be)
+}
+
 // fetch performs an HTTP GET and returns the response body.
 func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -354,14 +368,28 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, bzconfig.RedactURL(url))
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchResponseBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
-	}
-	if len(body) > maxFetchResponseBytes {
-		return nil, fmt.Errorf("response exceeds %d-byte limit", maxFetchResponseBytes)
-	}
+	return readBody(resp.Body, maxFetchResponseBytes, "response")
+}
 
+// bodyError marks a response body that was cut off or over the size limit.
+// Callers that try several strategies must stop on it instead of trying the
+// next one, or an incomplete registry file would look like an absent one.
+type bodyError struct{ err error }
+
+func (e bodyError) Error() string { return e.err.Error() }
+func (e bodyError) Unwrap() error { return e.err }
+
+// readBody reads a whole body of at most limit bytes. A body that ends early
+// (connection dropped, fewer bytes than Content-Length) or is longer than
+// limit is an error, never a shorter body.
+func readBody(r io.Reader, limit int, what string) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if err != nil {
+		return nil, bodyError{fmt.Errorf("read %s: %w", what, err)}
+	}
+	if len(body) > limit {
+		return nil, bodyError{fmt.Errorf("%s exceeds %d-byte limit", what, limit)}
+	}
 	return body, nil
 }
 
