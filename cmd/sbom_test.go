@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/sbom"
 )
 
 func setupSBOMTest(t *testing.T, moduleContent string) string {
@@ -138,7 +139,7 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	assert.Equal(t, "SPDX-2.3", spdx.SPDXVersion)
@@ -198,7 +199,7 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var cdx CycloneDXBOM
+	var cdx sbom.CycloneDXBOM
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &cdx))
 
 	assert.Equal(t, "CycloneDX", cdx.BOMFormat)
@@ -262,7 +263,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Should include both direct and transitive deps
@@ -311,7 +312,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Should only include direct deps, not transitive
@@ -361,7 +362,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	content, err := os.ReadFile(outputFile)
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(content, &spdx))
 	assert.Equal(t, "SPDX-2.3", spdx.SPDXVersion)
 }
@@ -406,7 +407,7 @@ func TestSBOMCmd_NoDeps(t *testing.T) {
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Should still have valid SPDX document with just the root module
@@ -442,7 +443,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Find rules_go package and check download location
@@ -481,7 +482,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var cdx CycloneDXBOM
+	var cdx sbom.CycloneDXBOM
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &cdx))
 
 	// Find rules_go component and check PURL
@@ -533,7 +534,7 @@ bazel_dep(name = "mod_a", version = "1.0.0")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Should include all levels of transitive deps
@@ -580,7 +581,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var cdx CycloneDXBOM
+	var cdx sbom.CycloneDXBOM
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &cdx))
 
 	// Should have metadata with tool info
@@ -621,7 +622,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	err := sbomCmd.RunE(sbomCmd, []string{})
 	require.NoError(t, err)
 
-	var spdx SPDXDocument
+	var spdx sbom.SPDXDocument
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
 
 	// Should have creation info

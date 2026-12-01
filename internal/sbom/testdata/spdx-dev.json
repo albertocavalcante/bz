@@ -1,0 +1,59 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "my_app",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-00000000-0000-4000-8000-000000000001",
+  "creationInfo": {
+    "created": "2026-01-02T03:04:05Z",
+    "creators": [
+      "Tool: bz"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-rules-x-1.0.0",
+      "name": "rules_x",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "https://bcr.bazel.build/modules/rules_x/1.0.0/source.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/rules_x@1.0.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-base-1.1-build.2",
+      "name": "base",
+      "versionInfo": "1.1+build.2",
+      "downloadLocation": "https://bcr.bazel.build/modules/base/1.1+build.2/source.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/base@1.1+build.2"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-rules-x-1.0.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2"
+    }
+  ]
+}
