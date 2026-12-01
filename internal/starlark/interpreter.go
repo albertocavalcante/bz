@@ -194,11 +194,7 @@ func (i *Interpreter) ExecFile(filename string) (starlark.StringDict, error) {
 
 	// Execute
 	globals, err := starlark.ExecFileOptions(i.fileOptions, i.thread, absPath, src, i.predeclared)
-	// A cancel that fires just as the script finishes must not leave the
-	// thread canceled for the next file.
-	if stopWatch() && err == nil {
-		i.thread.Uncancel()
-	}
+	i.endMemoryWatch(stopWatch, err)
 	if err != nil {
 		return nil, WrapError(err)
 	}

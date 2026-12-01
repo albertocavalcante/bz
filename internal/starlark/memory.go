@@ -80,3 +80,11 @@ func (i *Interpreter) watchMemory() func() bool {
 		return fired
 	}
 }
+
+// endMemoryWatch stops the watchdog. A cancel that fired just as the script
+// finished successfully must not leave the thread canceled for the next file.
+func (i *Interpreter) endMemoryWatch(stop func() bool, execErr error) {
+	if stop() && execErr == nil {
+		i.thread.Uncancel()
+	}
+}

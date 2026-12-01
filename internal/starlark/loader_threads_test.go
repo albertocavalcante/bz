@@ -303,10 +303,11 @@ func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {
 	require.EqualError(t, err, "config file "+entry+" is a symlink that leaves its directory\n  help: keep the config file itself in its directory; symlinks must be relative and stay inside it")
 }
 
-// grow is Starlark that holds 64 MiB in 1 MiB steps, spinning between steps so
-// the watchdog gets several polls. Under an 8 MiB budget it must be canceled;
-// without a watchdog the script finishes and the test fails after ~64 MiB.
-const growPrelude = "def spin():\n    for _ in range(20000):\n        pass\n\n"
+// growPrelude defines spin(), which burns enough steps (~10 ms) between 1 MiB
+// allocations that the watchdog polls several times, even with GOMAXPROCS=1.
+// The tests below hold 64 MiB under an 8 MiB budget; without a watchdog the
+// script finishes and they fail after ~64 MiB.
+const growPrelude = "def spin():\n    for _ in range(200000):\n        pass\n\n"
 
 func TestExec_MemoryBudgetStopsGradualGrowth(t *testing.T) {
 	const help = "\n  help: the script allocated more memory than the budget allows; look for a loop that grows a string, list or dict"
@@ -348,14 +349,20 @@ func TestExec_MemoryBudgetIgnoresHeapShrinkingBelowTheBaseline(t *testing.T) {
 	path := writeStar(t, t.TempDir(), "bz.star", "n = 0\nfor i in range(300000):\n    n += i\n")
 	reads := 0
 	interp := New(WithMemoryBudget(1 << 20))
-	// The first read is the baseline; every later one is below it, as after a
-	// collection that swept what was there before.
+	// The first read is the baseline. After that the reader alternates between
+	// just above the baseline and below it, as when a collection sweeps what was
+	// there before: code that reads twice per poll sees "above" then "below" and
+	// wraps the unsigned difference.
 	interp.heapReader = func() uint64 {
 		reads++
-		if reads == 1 {
+		switch {
+		case reads == 1:
 			return 100 << 20
+		case reads%2 == 0:
+			return 100<<20 + 1
+		default:
+			return 1 << 20
 		}
-		return 1 << 20
 	}
 
 	globals, err := interp.ExecFile(path)
@@ -391,4 +398,15 @@ func TestExec_MemoryBudgetLeavesNormalConfigsAlone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "100000", globals["n"].String())
+}
+
+func TestEndMemoryWatch_UncancelsAfterALateCancel(t *testing.T) {
+	path := writeStar(t, t.TempDir(), "bz.star", "x = 1\n")
+	interp := New()
+	interp.thread.Cancel("late")
+
+	interp.endMemoryWatch(func() bool { return true }, nil)
+
+	_, err := interp.ExecFile(path)
+	require.NoError(t, err)
 }
