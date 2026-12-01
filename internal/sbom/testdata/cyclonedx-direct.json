@@ -48,6 +48,12 @@
     },
     {
       "type": "library",
+      "name": "local",
+      "version": "3.0",
+      "bom-ref": "local@3.0"
+    },
+    {
+      "type": "library",
       "name": "over",
       "bom-ref": "over@_"
     },

@@ -44,9 +44,9 @@ type CycloneDXDependency struct {
 }
 
 // CycloneDX builds a CycloneDX 1.4 BOM whose metadata component is the root
-// module. Every component is listed in dependencies only when g is
-// transitive: the specification reads a component without dependsOn as
-// having no dependencies. The optional serialNumber is omitted because the
+// module. A component is listed in dependencies only when its edges are
+// known (g is transitive and the module is not DepsUnknown): the
+// specification reads an entry without dependsOn as "no dependencies". The optional serialNumber is omitted because the
 // specification asks for a new one on every generation, which would make
 // identical inputs produce different bytes.
 func CycloneDX(g Graph, meta Meta) (CycloneDXBOM, error) {
@@ -74,7 +74,7 @@ func CycloneDX(g Graph, meta Meta) (CycloneDXBOM, error) {
 	for _, m := range g.Deps {
 		comp := cycloneDXComponent(m, "library")
 		bom.Components = append(bom.Components, comp)
-		if g.Transitive {
+		if g.Transitive && !m.DepsUnknown {
 			bom.Dependencies = append(bom.Dependencies, CycloneDXDependency{Ref: comp.BOMRef, DependsOn: m.DirectDeps})
 		}
 	}

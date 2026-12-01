@@ -19,17 +19,20 @@ const bcr = "https://bcr.bazel.build"
 
 // goldenGraph covers the identifier edge cases: names that differ only in
 // '_' and '-', two versions of one module, a version with build metadata, a
-// module with a non-registry override and one from a private registry.
+// module with a non-registry override, one from a private registry, one from
+// a file registry, and a dependency on the root module's name.
 var goldenGraph = Graph{
 	Root: Module{Name: "my_app", Version: "1.2.3", DirectDeps: []string{"rules_x@1.0.0", "a_b@1.0", "a-b@1.0", "over@_"}},
 	Deps: []Module{
-		{Name: "rules_x", Version: "1.0.0", Registry: bcr, DirectDeps: []string{"base@1.1+build.2", "priv@2.0"}},
+		{Name: "rules_x", Version: "1.0.0", Registry: bcr, DirectDeps: []string{"base@1.1+build.2", "priv@2.0", "local@3.0"}},
 		{Name: "base", Version: "1.1+build.2", Registry: bcr},
-		{Name: "a_b", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}},
+		{Name: "a_b", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0", "my_app@0.9"}},
 		{Name: "a-b", Version: "1.0", Registry: bcr},
 		{Name: "base", Version: "1.0", Registry: bcr},
-		{Name: "over"},
-		{Name: "priv", Version: "2.0", Registry: "https://ci:secret@registry.example.com/bazel/"},
+		{Name: "over", DepsUnknown: true},
+		{Name: "priv", Version: "2.0", Registry: "https://ci:secret@registry.example.com/bazel/?private_token=secret"},
+		{Name: "local", Version: "3.0", Registry: "/srv/registry"},
+		{Name: "my_app", Version: "0.9", Registry: bcr},
 	},
 	Transitive: true,
 }
@@ -87,7 +90,7 @@ func TestOutputIgnoresInputOrder(t *testing.T) {
 	reordered := goldenGraph
 	reordered.Deps = slices.Clone(goldenGraph.Deps)
 	slices.Reverse(reordered.Deps)
-	reordered.Deps[len(reordered.Deps)-1].DirectDeps = []string{"priv@2.0", "base@1.1+build.2", "priv@2.0"}
+	reordered.Deps[len(reordered.Deps)-1].DirectDeps = []string{"local@3.0", "priv@2.0", "base@1.1+build.2", "priv@2.0"}
 	reordered.Root.DirectDeps = []string{"over@_", "a-b@1.0", "a_b@1.0", "rules_x@1.0.0"}
 
 	for _, format := range []struct {
@@ -105,7 +108,7 @@ func TestOutputIgnoresInputOrder(t *testing.T) {
 			}
 		})
 	}
-	if got := goldenGraph.Deps[0].DirectDeps; !slices.Equal(got, []string{"base@1.1+build.2", "priv@2.0"}) {
+	if got := goldenGraph.Deps[0].DirectDeps; !slices.Equal(got, []string{"base@1.1+build.2", "priv@2.0", "local@3.0"}) {
 		t.Errorf("input DirectDeps were modified: %q", got)
 	}
 }
@@ -138,7 +141,7 @@ func TestSPDXNamespaceTracksContent(t *testing.T) {
 	bumped := goldenGraph
 	bumped.Deps = slices.Clone(goldenGraph.Deps)
 	bumped.Deps[6].Version = "2.1"
-	bumped.Deps[0].DirectDeps = []string{"base@1.1+build.2", "priv@2.1"}
+	bumped.Deps[0].DirectDeps = []string{"base@1.1+build.2", "priv@2.1", "local@3.0"}
 	later := goldenMeta
 	later.Created = later.Created.Add(time.Second)
 	rootBumped := goldenGraph
@@ -198,6 +201,35 @@ func TestParseSourceDateEpoch(t *testing.T) {
 			}
 			if err != nil || ok != tt.wantOK || !got.Equal(tt.want) || got.Location() != time.UTC {
 				t.Errorf("ParseSourceDateEpoch(%q) = %v, %v, %v; want %v, %v, nil", tt.value, got, ok, err, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestToolVersion(t *testing.T) {
+	tests := []struct {
+		version, creator, tool string
+	}{
+		{"1.4.0", "Tool: bz-1.4.0", "1.4.0"},
+		{"dev", "Tool: bz", ""},
+		{"", "Tool: bz", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			meta := Meta{Created: goldenMeta.Created, ToolVersion: tt.version}
+			spdx, err := SPDX(Graph{}, meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cdx, err := CycloneDX(Graph{}, meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := spdx.CreationInfo.Creators; !slices.Equal(got, []string{tt.creator}) {
+				t.Errorf("SPDX creators = %q, want [%q]", got, tt.creator)
+			}
+			if got := cdx.Metadata.Tools[0].Version; got != tt.tool {
+				t.Errorf("CycloneDX tool version = %q, want %q", got, tt.tool)
 			}
 		})
 	}

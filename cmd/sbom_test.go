@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,12 +219,10 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 			foundRulesGo = true
 			assert.Equal(t, "0.50.1", comp.Version)
 			assert.Equal(t, "library", comp.Type)
-			assert.Equal(t, "pkg:bazel/rules_go@0.50.1", comp.PURL)
 		}
 		if comp.Name == "rules_python" {
 			foundRulesPython = true
 			assert.Equal(t, "0.35.0", comp.Version)
-			assert.Equal(t, "pkg:bazel/rules_python@0.35.0", comp.PURL)
 		}
 	}
 	assert.True(t, foundRulesGo, "should include rules_go component")
@@ -430,29 +430,22 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		},
 	})
 
+	server := httptest.NewServer(http.FileServer(http.Dir(registryDir)))
+	t.Cleanup(server.Close)
+
 	resetSBOMFlags()
 	sbomFormat = "cyclonedx"
-
-	oldRegistry := cli.Global.Registry
-	cli.Global.Registry = registryDir
-	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
-
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = ""; sbomCmd.SetOut(os.Stdout) })
 	var buf bytes.Buffer
 	sbomCmd.SetOut(&buf)
-	t.Cleanup(func() { sbomCmd.SetOut(os.Stdout) })
 
-	err := sbomCmd.RunE(sbomCmd, []string{})
-	require.NoError(t, err)
+	require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
 
 	var cdx sbom.CycloneDXBOM
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &cdx))
-
-	// Find rules_go component and check PURL
-	for _, comp := range cdx.Components {
-		if comp.Name == "rules_go" {
-			assert.Equal(t, "pkg:bazel/rules_go@0.50.1", comp.PURL)
-		}
-	}
+	require.Len(t, cdx.Components, 1)
+	assert.Equal(t, "pkg:bazel/rules_go@0.50.1?repository_url=http:%2F%2F"+strings.TrimPrefix(server.URL, "http://"), cdx.Components[0].PURL)
 }
 
 func TestSBOMCmd_DeepTransitiveDeps(t *testing.T) {
@@ -717,10 +710,11 @@ local_path_override(module_name = "over", path = "third_party/over")
 		}
 		locations = append(locations, pkg.DownloadLocation)
 	}
-	assert.Equal(t, []string{"pkg:bazel/a-b@1.0", "pkg:bazel/a_b@1.0", "pkg:bazel/c@1.0%2Bb.1"}, purls)
+	assert.Empty(t, purls, "a file registry gives no purl")
 	assert.Equal(t, []string{"NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION"}, locations)
 
 	ids["SPDXRef-DOCUMENT"] = "DOCUMENT"
+	ids["NOASSERTION"] = "NOASSERTION"
 	rels := make([]string, 0, len(doc.Relationships))
 	for _, r := range doc.Relationships {
 		rels = append(rels, ids[r.SPDXElementID]+" "+r.RelationshipType+" "+ids[r.RelatedSPDXElement])
@@ -731,5 +725,62 @@ local_path_override(module_name = "over", path = "third_party/over")
 		"my_module@1.0.0 DEPENDS_ON a_b@1.0",
 		"my_module@1.0.0 DEPENDS_ON c@1.0+b.1",
 		"my_module@1.0.0 DEPENDS_ON over@",
+		"over@ DEPENDS_ON NOASSERTION",
 	}, rels)
+}
+
+func TestSBOMCmd_OverridesAndUnknownEdges(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "lib", version = "1.0")
+bazel_dep(name = "gitmod", version = "2.0")
+git_override(module_name = "gitmod", remote = "https://example.com/gitmod.git", commit = "0123abcd")
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
+		"lib": {versions: []string{"1.0"}, deps: map[string][]sbomDepInfo{
+			"1.0": {{name: "nothere", version: "9.9"}, {name: "my_module", version: "0.9"}},
+		}},
+	})
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+
+	run := func(format string) []byte {
+		resetSBOMFlags()
+		sbomFormat = format
+		cli.Global.Registry = registryDir
+		var buf bytes.Buffer
+		sbomCmd.SetOut(&buf)
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+		return buf.Bytes()
+	}
+
+	var doc sbom.SPDXDocument
+	require.NoError(t, json.Unmarshal(run("spdx"), &doc))
+	names := map[string]string{"SPDXRef-DOCUMENT": "DOCUMENT", "NOASSERTION": "NOASSERTION"}
+	var packages, rels []string
+	for _, pkg := range doc.Packages {
+		names[pkg.SPDXID] = pkg.Name + "@" + pkg.VersionInfo
+		packages = append(packages, names[pkg.SPDXID])
+	}
+	for _, r := range doc.Relationships {
+		rels = append(rels, names[r.SPDXElementID]+" "+r.RelationshipType+" "+names[r.RelatedSPDXElement])
+	}
+	assert.Equal(t, []string{"my_module@1.0.0", "gitmod@", "lib@1.0", "nothere@9.9"}, packages)
+	assert.Equal(t, []string{
+		"DOCUMENT DESCRIBES my_module@1.0.0",
+		"my_module@1.0.0 DEPENDS_ON gitmod@",
+		"my_module@1.0.0 DEPENDS_ON lib@1.0",
+		"gitmod@ DEPENDS_ON NOASSERTION",
+		"lib@1.0 DEPENDS_ON my_module@1.0.0",
+		"lib@1.0 DEPENDS_ON nothere@9.9",
+		"nothere@9.9 DEPENDS_ON NOASSERTION",
+	}, rels)
+
+	var cdx sbom.CycloneDXBOM
+	require.NoError(t, json.Unmarshal(run("cyclonedx"), &cdx))
+	var refs []string
+	for _, d := range cdx.Dependencies {
+		refs = append(refs, d.Ref)
+	}
+	assert.Equal(t, []string{"my_module@1.0.0", "lib@1.0"}, refs, "no entry for modules whose edges are unknown")
 }

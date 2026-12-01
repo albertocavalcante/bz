@@ -55,8 +55,7 @@ type SPDXRelationship struct {
 	RelatedSPDXElement string `json:"relatedSpdxElement"`
 }
 
-// noAssertion is the SPDX value for "no information": bz does not read
-// source.json or license data yet.
+// noAssertion is the SPDX value for "no information".
 const noAssertion = "NOASSERTION"
 
 // SPDX builds an SPDX 2.3 document that DESCRIBES the root module, with a
@@ -86,7 +85,7 @@ func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
 		doc.CreationInfo.Creators = []string{"Tool: bz-" + v}
 	}
 
-	ids := make(map[string]string, len(g.Deps))
+	ids := map[string]string{g.Root.Key(): spdxID(g.Root)}
 	for _, m := range g.Deps {
 		ids[m.Key()] = spdxID(m)
 	}
@@ -94,6 +93,11 @@ func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
 		doc.Packages = append(doc.Packages, spdxPackage(m))
 		for _, dep := range m.DirectDeps {
 			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", ids[dep]})
+		}
+		if m.DepsUnknown && g.Transitive {
+			// SPDX 2.3 clause 11.1: NOASSERTION as the related element means
+			// the targets are unknown.
+			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", noAssertion})
 		}
 	}
 

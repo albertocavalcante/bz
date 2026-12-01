@@ -20,6 +20,9 @@ type Module struct {
 	Version    string   // empty for a module with a non-registry override
 	Registry   string   // URL of the registry the module came from; empty for the root
 	DirectDeps []string // Key of each direct dependency
+	// DepsUnknown marks a module whose MODULE.bazel was not read, such as a
+	// non-registry override; it has no DirectDeps.
+	DepsUnknown bool
 }
 
 // Key returns name@version, with "_" for an empty version as Bazel prints it
@@ -85,11 +88,28 @@ func checked(g Graph) (Graph, error) {
 	if err := validate(root, true); err != nil {
 		return Graph{}, fmt.Errorf("root module %s: %w", displayName(root), err)
 	}
-	root.DirectDeps = sortedKeys(root.DirectDeps)
+	// Bazel resolves any dependency on the root module's name to the root
+	// itself (Discovery.applyOverrides, Bazel 9.3.3), so such a module is
+	// not listed and edges to it point at the root.
+	isRoot := func(name string) bool { return root.Name != "" && name == root.Name }
+	edges := func(keys []string) []string {
+		out := make([]string, len(keys))
+		for i, key := range keys {
+			if name, _, _ := strings.Cut(key, "@"); isRoot(name) {
+				key = root.Key()
+			}
+			out[i] = key
+		}
+		return sortedKeys(out)
+	}
+	root.DirectDeps = edges(root.DirectDeps)
 
-	known := make(map[string]bool, len(g.Deps))
-	deps := make([]Module, len(g.Deps))
-	for i, m := range g.Deps {
+	known := map[string]bool{root.Key(): true}
+	deps := make([]Module, 0, len(g.Deps))
+	for _, m := range g.Deps {
+		if isRoot(m.Name) {
+			continue
+		}
 		if err := validate(m, false); err != nil {
 			return Graph{}, fmt.Errorf("dependency %s: %w", m.Key(), err)
 		}
@@ -97,11 +117,11 @@ func checked(g Graph) (Graph, error) {
 			return Graph{}, fmt.Errorf("dependency %s is listed twice", m.Key())
 		}
 		known[m.Key()] = true
-		m.DirectDeps = sortedKeys(m.DirectDeps)
-		if !g.Transitive {
+		m.DirectDeps = edges(m.DirectDeps)
+		if !g.Transitive || m.DepsUnknown {
 			m.DirectDeps = nil
 		}
-		deps[i] = m
+		deps = append(deps, m)
 	}
 	slices.SortFunc(deps, func(a, b Module) int {
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version))
@@ -110,7 +130,7 @@ func checked(g Graph) (Graph, error) {
 	for _, m := range append([]Module{root}, deps...) {
 		for _, key := range m.DirectDeps {
 			if !known[key] {
-				return Graph{}, fmt.Errorf("%s depends on %s, which is not in the dependency list", displayName(m), key)
+				return Graph{}, fmt.Errorf("%s depends on %s, which is not in the dependency list", m.Key(), key)
 			}
 		}
 	}

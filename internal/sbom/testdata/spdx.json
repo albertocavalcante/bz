@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_app",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-bf9863a24c4d632e8027c812e5794f8106e8f52fbe43a2ed197def116a8d671d",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-a1634a79a59c294a95c60f3e8927755c00fdcd00d0043446f9283884eefc1540",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -90,6 +90,16 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-local-3.0-e72f73889da743ca",
+      "name": "local",
+      "versionInfo": "3.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-over-0bf809160e510181",
       "name": "over",
       "downloadLocation": "NOASSERTION",
@@ -165,9 +175,24 @@
       "relatedSpdxElement": "SPDXRef-Package-base-1.0-4f298871972d7977"
     },
     {
+      "spdxElementId": "SPDXRef-Package-a-b-1.0-c39e07d44c2b7e7c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-my-app-1.2.3-e47db255445a5ed9"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-over-0bf809160e510181",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "NOASSERTION"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2-f456dc2b7e20bc0d"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-local-3.0-e72f73889da743ca"
     },
     {
       "spdxElementId": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",

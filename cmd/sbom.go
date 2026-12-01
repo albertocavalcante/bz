@@ -120,11 +120,11 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
 			ver := dep.Version.String()
-			collectTransitiveDeps(ctx, reg, registryURL, name, ver, deps, visited)
+			collectTransitiveDeps(ctx, reg, f, registryURL, name, ver, deps, visited)
 		}
 	} else {
 		for _, dep := range f.Deps {
-			m := sbomModule(registryURL, dep.Name.String(), dep.Version.String())
+			m := sbomModule(f, registryURL, dep.Name.String(), dep.Version.String())
 			deps[m.Key()] = m
 		}
 	}
@@ -134,7 +134,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		Transitive: sbomIncludeTransitive,
 	}
 	for _, dep := range f.Deps {
-		graph.Root.DirectDeps = append(graph.Root.DirectDeps, sbomModule(registryURL, dep.Name.String(), dep.Version.String()).Key())
+		graph.Root.DirectDeps = append(graph.Root.DirectDeps, sbomModule(f, registryURL, dep.Name.String(), dep.Version.String()).Key())
 	}
 	for _, dep := range deps {
 		graph.Deps = append(graph.Deps, *dep)
@@ -212,19 +212,24 @@ func withoutPath(err error) error {
 func collectTransitiveDeps(
 	ctx context.Context,
 	reg registry.Registry,
+	f *module.File,
 	registryURL, name, ver string,
 	deps map[string]*sbom.Module,
 	visited map[string]bool,
 ) {
-	dep := sbomModule(registryURL, name, ver)
-	if visited[dep.Key()] {
+	dep := sbomModule(f, registryURL, name, ver)
+	if visited[dep.Key()] || name == f.Name() {
 		return
 	}
 	visited[dep.Key()] = true
 	deps[dep.Key()] = dep
+	if dep.DepsUnknown {
+		return
+	}
 
 	depRefs, err := depgraph.FetchDeps(ctx, reg, depgraph.ModuleRef{Name: name, Version: ver})
 	if err != nil {
+		dep.DepsUnknown = true
 		return
 	}
 
@@ -232,17 +237,20 @@ func collectTransitiveDeps(
 	for _, depRef := range depRefs {
 		depName := depRef.Name
 		depVer := depRef.Version
-		dep.DirectDeps = append(dep.DirectDeps, sbomModule(registryURL, depName, depVer).Key())
-		collectTransitiveDeps(ctx, reg, registryURL, depName, depVer, deps, visited)
+		dep.DirectDeps = append(dep.DirectDeps, sbomModule(f, registryURL, depName, depVer).Key())
+		collectTransitiveDeps(ctx, reg, f, registryURL, depName, depVer, deps, visited)
 	}
 }
 
-// sbomModule describes a dependency. An empty version means a non-registry
-// override, so the module has no registry.
-func sbomModule(registryURL, name, ver string) *sbom.Module {
-	m := &sbom.Module{Name: name, Version: ver}
-	if ver != "" {
-		m.Registry = registryURL
+// sbomModule describes a dependency. A module with a git, archive or
+// local_path override does not come from the registry: Bazel gives it an
+// empty version, and bz does not read its MODULE.bazel.
+func sbomModule(f *module.File, registryURL, name, ver string) *sbom.Module {
+	for _, o := range f.OverridesFor(name) {
+		switch o.Type {
+		case "git", "archive", "local_path":
+			return &sbom.Module{Name: name, DepsUnknown: true}
+		}
 	}
-	return m
+	return &sbom.Module{Name: name, Version: ver, Registry: registryURL}
 }

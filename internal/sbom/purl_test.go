@@ -7,35 +7,51 @@ import (
 )
 
 func TestPURL(t *testing.T) {
+	const curl = "pkg:bazel/curl@8.8.0"
 	tests := []struct {
-		name   string
-		module Module
-		want   string
+		name     string
+		registry string
+		want     string
 	}{
-		{"BCR", Module{Name: "rules_go", Version: "0.50.1", Registry: "https://bcr.bazel.build"}, "pkg:bazel/rules_go@0.50.1"},
-		{"BCR with trailing slash", Module{Name: "rules_go", Version: "0.50.1", Registry: "https://bcr.bazel.build/"}, "pkg:bazel/rules_go@0.50.1"},
-		{"build metadata", Module{Name: "curl", Version: "8.8.0.bcr.1+b2", Registry: bcr}, "pkg:bazel/curl@8.8.0.bcr.1%2Bb2"},
-		{"no version", Module{Name: "rules_go", Registry: bcr}, "pkg:bazel/rules_go"},
+		{"BCR", "https://bcr.bazel.build", curl},
+		{"BCR with trailing slashes", "https://bcr.bazel.build//", curl},
+		{"BCR in upper case with default port", "https://BCR.Bazel.Build:443/", curl},
+		{"BCR over plain HTTP", "http://bcr.bazel.build", curl + "?repository_url=http:%2F%2Fbcr.bazel.build"},
+		{"BCR on another port", "https://bcr.bazel.build:8443", curl + "?repository_url=https:%2F%2Fbcr.bazel.build:8443"},
+		{"private registry", "https://example.org/bazel-registry", curl + "?repository_url=https:%2F%2Fexample.org%2Fbazel-registry"},
 		{
-			"private registry", Module{Name: "curl", Version: "8.8.0", Registry: "https://example.org/bazel-registry"},
-			"pkg:bazel/curl@8.8.0?repository_url=https:%2F%2Fexample.org%2Fbazel-registry",
+			"private registry with secrets", "https://ci:token@Example.org/bazel-registry;key=1/?private_token=SECRET#frag",
+			curl + "?repository_url=https:%2F%2Fexample.org%2Fbazel-registry",
 		},
-		{
-			"private registry with trailing slash and credentials", Module{Name: "curl", Version: "8.8.0", Registry: "https://ci:token@example.org/bazel-registry/"},
-			"pkg:bazel/curl@8.8.0?repository_url=https:%2F%2Fexample.org%2Fbazel-registry",
-		},
-		{"plain HTTP registry", Module{Name: "curl", Version: "8.8.0", Registry: "http://10.0.0.5:8080"}, "pkg:bazel/curl@8.8.0?repository_url=http:%2F%2F10.0.0.5:8080"},
-		{"file URL registry", Module{Name: "curl", Version: "8.8.0", Registry: "file:///srv/registry"}, "pkg:bazel/curl@8.8.0"},
-		{"absolute path registry", Module{Name: "curl", Version: "8.8.0", Registry: "/home/me/registry/"}, "pkg:bazel/curl@8.8.0"},
-		{"Windows path registry", Module{Name: "curl", Version: "8.8.0", Registry: `C:\registry`}, "pkg:bazel/curl@8.8.0"},
-		{"not from a registry", Module{Name: "my_app", Version: "1.0"}, ""},
+		{"plain HTTP registry", "http://10.0.0.5:8080", curl + "?repository_url=http:%2F%2F10.0.0.5:8080"},
+		{"file URL registry", "file:///srv/registry", ""},
+		{"absolute path registry", "/home/me/registry/", ""},
+		{"Windows path registry", `C:\registry`, ""},
+		{"unparseable registry", "https://exa mple.org/%zz", ""},
+		{"not from a registry", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := purl(tt.module); got != tt.want {
-				t.Errorf("purl(%+v) = %q, want %q", tt.module, got, tt.want)
+			m := Module{Name: "curl", Version: "8.8.0", Registry: tt.registry}
+			if got := purl(m); got != tt.want {
+				t.Errorf("purl(registry %q) = %q, want %q", tt.registry, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPURLEncoding(t *testing.T) {
+	tests := []struct {
+		module Module
+		want   string
+	}{
+		{Module{Name: "curl", Version: "8.8.0.bcr.1+b2", Registry: bcr}, "pkg:bazel/curl@8.8.0.bcr.1%2Bb2"},
+		{Module{Name: "rules_go", Registry: bcr}, "pkg:bazel/rules_go"},
+	}
+	for _, tt := range tests {
+		if got := purl(tt.module); got != tt.want {
+			t.Errorf("purl(%s) = %q, want %q", tt.module.Key(), got, tt.want)
+		}
 	}
 }
 

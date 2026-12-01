@@ -11,12 +11,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Official JSON schemas, vendored unmodified in testdata/schema:
-//
-//	spdx-2.3.schema.json (SPDX 2.3.1, sha256 4126dc29...e3212):
-//	  https://github.com/spdx/spdx-spec/blob/03e110136bf4fc22a8503617c615a1bf73a1a88d/schemas/spdx-schema.json
-//	bom-1.4.schema.json, spdx.schema.json, jsf-0.82.schema.json (CycloneDX 1.4 tag):
-//	  https://github.com/CycloneDX/specification/tree/ccbf7b5781ef534cd62616e3c4221004c7c82a66/schema
+// Official JSON schemas, vendored unmodified in testdata/schema; see the
+// NOTICE file there for sources, licenses and hashes.
 var schemas = map[string]struct {
 	id    string
 	files map[string]string // $id -> file
@@ -114,7 +110,7 @@ func TestSchemaRejectsInvalid(t *testing.T) {
 func TestReferences(t *testing.T) {
 	for name, doc := range goldenDocs(t) {
 		t.Run(name, func(t *testing.T) {
-			defined := map[string]bool{}
+			defined := map[string]bool{"NOASSERTION": true} // SPDX 2.3 clause 11.1
 			define := func(id string) {
 				if defined[id] {
 					t.Errorf("%q is defined twice", id)

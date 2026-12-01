@@ -1,6 +1,10 @@
 package sbom
 
-import "testing"
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
 
 func TestInvalidGraph(t *testing.T) {
 	dep := func(name, version string, deps ...string) Module {
@@ -40,12 +44,12 @@ func TestInvalidGraph(t *testing.T) {
 		{
 			name:    "root edge to a missing module",
 			graph:   Graph{Root: Module{Name: "app", DirectDeps: []string{"rules_go@1.0"}}},
-			wantErr: "app depends on rules_go@1.0, which is not in the dependency list",
+			wantErr: "app@_ depends on rules_go@1.0, which is not in the dependency list",
 		},
 		{
 			name:    "transitive edge to a missing module",
 			graph:   Graph{Deps: []Module{dep("rules_go", "1.0", "platforms@0.1")}, Transitive: true},
-			wantErr: "rules_go depends on platforms@0.1, which is not in the dependency list",
+			wantErr: "rules_go@1.0 depends on platforms@0.1, which is not in the dependency list",
 		},
 	}
 	for _, tt := range tests {
@@ -69,5 +73,61 @@ func TestDirectOnlyIgnoresDependencyEdges(t *testing.T) {
 	}
 	if _, err := CycloneDX(g, goldenMeta); err != nil {
 		t.Errorf("CycloneDX: %v", err)
+	}
+}
+
+func TestDependencyOnRootName(t *testing.T) {
+	g := Graph{
+		Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
+		Deps: []Module{
+			{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"app@0.9"}},
+			{Name: "app", Version: "0.9", Registry: bcr},
+		},
+		Transitive: true,
+	}
+	got, err := checked(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Graph{
+		Root:       Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
+		Deps:       []Module{{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"app@1.0"}}},
+		Transitive: true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("checked() = %+v\nwant %+v", got, want)
+	}
+}
+
+func TestUnknownDependencies(t *testing.T) {
+	g := Graph{
+		Root:       Module{Name: "app", Version: "1.0", DirectDeps: []string{"fork@_", "lib@1.0"}},
+		Deps:       []Module{{Name: "fork", DepsUnknown: true}, {Name: "lib", Version: "1.0", Registry: bcr}},
+		Transitive: true,
+	}
+	spdx, err := SPDX(g, goldenMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rels []string
+	for _, r := range spdx.Relationships[1:] {
+		rels = append(rels, r.SPDXElementID+" "+r.RelationshipType+" "+r.RelatedSPDXElement)
+	}
+	app, fork, lib := spdxID(g.Root), spdxID(g.Deps[0]), spdxID(g.Deps[1])
+	wantRels := []string{app + " DEPENDS_ON " + fork, app + " DEPENDS_ON " + lib, fork + " DEPENDS_ON NOASSERTION"}
+	if !slices.Equal(rels, wantRels) {
+		t.Errorf("SPDX relationships = %q\nwant %q", rels, wantRels)
+	}
+
+	cdx, err := CycloneDX(g, goldenMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, d := range cdx.Dependencies {
+		refs = append(refs, d.Ref)
+	}
+	if want := []string{"app@1.0", "lib@1.0"}; !slices.Equal(refs, want) {
+		t.Errorf("CycloneDX dependency entries = %q, want %q (none for fork@_)", refs, want)
 	}
 }

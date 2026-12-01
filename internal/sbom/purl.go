@@ -3,18 +3,18 @@ package sbom
 import (
 	"net/url"
 	"strings"
-
-	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // purl returns m's package URL as the registered bazel type defines it
 // (https://github.com/package-url/purl-spec/blob/main/types/bazel-definition.json):
 // no namespace, an optional version, and a repository_url qualifier for any
-// registry other than the BCR. A module that did not come from a registry
-// (the root, or one with a non-registry override) has no purl, because a
-// purl without repository_url names a BCR module.
+// HTTP(S) registry other than the BCR. A module that did not come from an
+// HTTP(S) registry (the root, a non-registry override, or a file registry)
+// has no purl: without repository_url a purl names a BCR module, and a local
+// path identifies nothing off this machine.
 func purl(m Module) string {
-	if m.Registry == "" {
+	repo, ok := repositoryURL(m.Registry)
+	if !ok {
 		return ""
 	}
 	var b strings.Builder
@@ -24,27 +24,30 @@ func purl(m Module) string {
 		b.WriteString("@")
 		b.WriteString(purlEncode(m.Version))
 	}
-	if repo := repositoryURL(m.Registry); repo != "" {
+	if repo != "" {
 		b.WriteString("?repository_url=")
 		b.WriteString(purlEncode(repo))
 	}
 	return b.String()
 }
 
-// repositoryURL returns the repository_url qualifier value for a registry,
-// or "" for the BCR (the type's default) and for local registries, whose
-// path would not identify anything off this machine. Credentials are dropped.
-func repositoryURL(registryURL string) string {
+// repositoryURL returns the repository_url qualifier for an HTTP(S)
+// registry: "" for the BCR (the type's default), otherwise the URL without
+// credentials, path parameters, query or fragment, which can carry secrets.
+// ok is false for anything that is not an HTTP(S) URL.
+func repositoryURL(registryURL string) (repo string, ok bool) {
 	u, err := url.Parse(registryURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return ""
+		return "", false
 	}
 	u.User = nil
-	repo := strings.TrimSuffix(u.String(), "/")
-	if repo == registry.DefaultBCR {
-		return ""
+	u.Host = strings.ToLower(u.Host)
+	u.Path, _, _ = strings.Cut(u.Path, ";")
+	u.RawPath, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", "", false, "", ""
+	if u.Scheme == "https" && u.Hostname() == "bcr.bazel.build" && (u.Port() == "" || u.Port() == "443") && strings.Trim(u.Path, "/") == "" {
+		return "", true
 	}
-	return repo
+	return strings.TrimRight(u.String(), "/"), true
 }
 
 // purlEncode percent-encodes every byte except ASCII letters, digits, the

@@ -1,0 +1,20 @@
+These JSON schemas are vendored unmodified for tests. They are not part of
+the bz binary.
+
+spdx-2.3.schema.json
+  Source:  https://github.com/spdx/spdx-spec/blob/03e110136bf4fc22a8503617c615a1bf73a1a88d/schemas/spdx-schema.json
+  Title:   SPDX 2.3.1 JSON schema
+  Author:  The SPDX project (Linux Foundation) and contributors
+  License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0)
+           https://creativecommons.org/licenses/by/3.0/legalcode
+  SHA-256: 4126dc29f15e92feec92e9622f4939131ad58b125d6f578aa93e980a6e6f3212
+
+bom-1.4.schema.json, spdx.schema.json, jsf-0.82.schema.json
+  Source:  https://github.com/CycloneDX/specification/tree/ccbf7b5781ef534cd62616e3c4221004c7c82a66/schema
+           (tag 1.4)
+  Author:  OWASP Foundation and the CycloneDX contributors
+  License: Apache License 2.0 (Apache-2.0)
+           https://www.apache.org/licenses/LICENSE-2.0
+  SHA-256: 51b79463558376e6397802cce4fd792037a941cda89f9a7cc0abd1b5cbeb67b7  bom-1.4.schema.json
+           07e151d41d749e81b868634c8b2b39d65798f1db0356fd98c9591e953c9f24ea  spdx.schema.json
+           a517f9e483e2252debd23d5c62edb72805b6d3932935a6ebb8196745052d2dc3  jsf-0.82.schema.json
