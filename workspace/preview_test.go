@@ -116,8 +116,6 @@ func TestPreviewVersionErrors(t *testing.T) {
 		{name: "missing include", root: `include("//:dep.MODULE.bazel")`, module: "a", version: "2", want: fs.ErrNotExist},
 		{name: "duplicate calls", root: dep + dep, module: "a", version: "2", want: workspace.ErrAmbiguousDependency},
 		{name: "duplicate across files", root: dep + `include("//:dep.MODULE.bazel")`, include: dep, module: "a", version: "2", want: workspace.ErrAmbiguousDependency},
-		{name: "duplicate name keywords", root: `bazel_dep(name = "a", name = "b", version = "1")`, module: "a", version: "2", want: workspace.ErrAmbiguousDependency},
-		{name: "duplicate version keywords", root: `bazel_dep(name = "a", version = "1", version = ver)`, module: "a", version: "2", want: workspace.ErrAmbiguousDependency},
 		{name: "absent version", root: `bazel_dep(name = "a")`, module: "a", version: "2", want: workspace.ErrVersionlessDependency},
 		{name: "empty version", root: `bazel_dep(name = "a", version = "")`, module: "a", version: "2", want: workspace.ErrVersionlessDependency},
 		{name: "nonliteral version", root: `bazel_dep(name = "a", version = ver)`, module: "a", version: "2", want: workspace.ErrVersionlessDependency},
@@ -135,6 +133,22 @@ func TestPreviewVersionErrors(t *testing.T) {
 			}
 			edit, err := workspace.PreviewVersion(t.Context(), tree, tc.module, tc.version)
 			require.ErrorIs(t, err, tc.want)
+			require.Equal(t, workspace.Edit{}, edit)
+		})
+	}
+}
+
+func TestPreviewVersionRefusesDuplicateKeywords(t *testing.T) {
+	t.Parallel()
+
+	for name, root := range map[string]string{
+		"name":    `bazel_dep(name = "a", name = "b", version = "1")`,
+		"version": `bazel_dep(name = "a", version = "1", version = ver)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := fstest.MapFS{"MODULE.bazel": {Data: []byte(root)}}
+			edit, err := workspace.PreviewVersion(t.Context(), tree, "a", "2")
+			require.ErrorContains(t, err, "bazel_dep: duplicate keyword argument: "+name)
 			require.Equal(t, workspace.Edit{}, edit)
 		})
 	}

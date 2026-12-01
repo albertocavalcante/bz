@@ -5,7 +5,8 @@
 //
 // The rules follow Bazel 9.3.3, under src/main/java/com/google/devtools/build/lib:
 // module names are RepositoryName.VALID_MODULE_NAME (cmdline/RepositoryName.java)
-// and versions are Version.parse (bazel/bzlmod/Version.java). Bazel also accepts
+// and versions are Version.parse (bazel/bzlmod/Version.java), implemented by
+// package bazelversion. Bazel also accepts
 // the empty version for non-registry overrides; [ValidateVersion] rejects it
 // because it cannot name a registry directory. Names and versions are capped at
 // [MaxCoordinateLen] bytes. Windows device names ("con") and versions that differ
@@ -17,8 +18,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
 )
 
 // Sentinel errors; returned errors wrap one of these.
@@ -55,9 +58,6 @@ var fileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$`)
 // moduleNamePattern is RepositoryName.VALID_MODULE_NAME (lib/cmdline/RepositoryName.java, 9.3.3).
 var moduleNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9._-]*[a-z0-9])?$`)
 
-// versionPattern is Version.PATTERN (lib/bazel/bzlmod/Version.java, 9.3.3).
-var versionPattern = regexp.MustCompile(`^([a-zA-Z0-9.]+)(?:-([a-zA-Z0-9.-]+))?(?:\+[a-zA-Z0-9.-]+)?$`)
-
 // ValidateModuleName reports whether name is a valid Bazel module name.
 func ValidateModuleName(name string) error {
 	if len(name) > MaxCoordinateLen {
@@ -70,6 +70,33 @@ func ValidateModuleName(name string) error {
 	return nil
 }
 
+// versionProblem words a bazelversion parse failure, naming the release or
+// prerelease part it is in.
+func versionProblem(version, message string) string {
+	const tooLarge = "numeric version segment is too large: "
+	release, _, _ := strings.Cut(version, "+")
+	release, prerelease, hasPre := strings.Cut(release, "-")
+	part := func(contains func(string) bool) string {
+		if hasPre && !contains(release) && contains(prerelease) {
+			return "prerelease"
+		}
+		return "release"
+	}
+	switch {
+	case message == "does not match version pattern":
+		return "must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'"
+	case message == "identifier is empty":
+		return part(func(s string) bool {
+			return s == "" || strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") || strings.Contains(s, "..")
+		}) + " has an empty identifier"
+	case strings.HasPrefix(message, tooLarge):
+		ident := strings.TrimPrefix(message, tooLarge)
+		return part(func(s string) bool { return slices.Contains(strings.Split(s, "."), ident) }) +
+			fmt.Sprintf(" numeric identifier %q is too large", ident)
+	}
+	return message
+}
+
 // ValidateVersion reports whether version is a non-empty valid Bazel module
 // version. The empty version (used by Bazel for overridden modules) is
 // rejected because it cannot name a registry directory.
@@ -80,47 +107,14 @@ func ValidateVersion(version string) error {
 	if len(version) > MaxCoordinateLen {
 		return fmt.Errorf("%w: version is %d bytes, longer than the %d-byte limit", ErrInvalidVersion, len(version), MaxCoordinateLen)
 	}
-	m := versionPattern.FindStringSubmatch(version)
-	if m == nil {
-		return fmt.Errorf("%w %q: must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'",
-			ErrInvalidVersion, version)
-	}
-	if err := validateIdentifiers(m[1]); err != nil {
-		return fmt.Errorf("%w %q: release %w", ErrInvalidVersion, version, err)
-	}
-	if m[2] != "" {
-		if err := validateIdentifiers(m[2]); err != nil {
-			return fmt.Errorf("%w %q: prerelease %w", ErrInvalidVersion, version, err)
+	if _, err := bazelversion.Parse(version); err != nil {
+		var pe *bazelversion.ParseError
+		if errors.As(err, &pe) {
+			return fmt.Errorf("%w %q: %s", ErrInvalidVersion, version, versionProblem(version, pe.Message))
 		}
+		return fmt.Errorf("%w %q: %w", ErrInvalidVersion, version, err)
 	}
 	return nil
-}
-
-// validateIdentifiers mirrors Version.Identifier.from (lib/bazel/bzlmod/Version.java,
-// 9.3.3): every dot-separated identifier is non-empty and numeric identifiers
-// fit in an unsigned 64-bit integer (Long.parseUnsignedLong; Bazel 7.x and 8.0
-// used Integer.parseInt, so values above 2147483647 need newer Bazel).
-func validateIdentifiers(s string) error {
-	for ident := range strings.SplitSeq(s, ".") {
-		if ident == "" {
-			return errors.New("has an empty identifier")
-		}
-		if isDigits(ident) {
-			if _, err := strconv.ParseUint(ident, 10, 64); err != nil {
-				return fmt.Errorf("numeric identifier %q is too large", ident)
-			}
-		}
-	}
-	return nil
-}
-
-func isDigits(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // Validate validates a module name and version together.

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
 	"github.com/albertocavalcante/go-bzlmod-ast/label"
-	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/coord"
 )
@@ -85,7 +85,7 @@ func RegistryUpgrade(current string, versions []string, yanked map[string]string
 
 	if installed, err := bazelversion.Parse(current); err == nil {
 		// Both versions parsed successfully, so Compare uses Bazel order.
-		if bazelversion.Compare(latest, current) <= 0 {
+		if bazelversion.CompareStrings(latest, current) <= 0 {
 			return latest, None, nil
 		}
 		if _, err := label.NewVersion(latest); err != nil {
@@ -123,7 +123,7 @@ func LatestVersions(versions []string, n int, skip func(string) bool) (latest, r
 			continue
 		}
 		parsed, _ := bazelversion.Parse(raw)
-		if len(parsed.Prerelease) == 0 {
+		if !parsed.IsPrerelease() {
 			stable = append(stable, raw)
 		} else {
 			prerelease = append(prerelease, raw)
@@ -163,8 +163,8 @@ func YankLookup(yanked map[string]string) func(string) (string, bool) {
 			continue
 		}
 		if parsed, err := bazelversion.Parse(raw); err == nil {
-			if _, seen := normalized[parsed.Normalized]; !seen {
-				normalized[parsed.Normalized] = yanked[raw]
+			if _, seen := normalized[parsed.String()]; !seen {
+				normalized[parsed.String()] = yanked[raw]
 			}
 		}
 	}
@@ -176,7 +176,7 @@ func YankLookup(yanked map[string]string) func(string) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		reason, ok := normalized[parsed.Normalized]
+		reason, ok := normalized[parsed.String()]
 		return reason, ok
 	}
 }
@@ -199,13 +199,13 @@ func Newest(versions []string, n int) []string {
 }
 
 func compareDescending(a, b string) int {
-	if order := bazelversion.Compare(b, a); order != 0 {
+	if order := bazelversion.CompareStrings(b, a); order != 0 {
 		return order
 	}
 	return strings.Compare(a, b)
 }
 
-func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
+func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.Version, error) {
 	yankedVersion := isYanked(yanked)
 	var eligible []string
 	for _, candidate := range versions {
@@ -213,19 +213,19 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 			continue
 		}
 		if err := Check(candidate); err != nil {
-			return "", bazelversion.ParsedVersion{}, err
+			return "", bazelversion.Version{}, err
 		}
 		eligible = append(eligible, candidate)
 	}
 	best, _ := LatestVersions(eligible, 1, nil)
 	if len(best) == 0 {
-		return "", bazelversion.ParsedVersion{}, nil
+		return "", bazelversion.Version{}, nil
 	}
 	parsed, err := bazelversion.Parse(best[0])
 	return best[0], parsed, err
 }
 
-func classifyBump(current, latest string, installed, candidate bazelversion.ParsedVersion) UpdateType {
+func classifyBump(current, latest string, installed, candidate bazelversion.Version) UpdateType {
 	from, fromOK := conventionalRelease(current, installed)
 	to, toOK := conventionalRelease(latest, candidate)
 	if !fromOK || !toOK {
@@ -236,7 +236,7 @@ func classifyBump(current, latest string, installed, candidate bazelversion.Pars
 		return Major
 	case to[1] != from[1]:
 		return Minor
-	case to[2] != from[2] || len(candidate.Release) == len(installed.Release):
+	case to[2] != from[2] || len(candidate.Release()) == len(installed.Release()):
 		// A newer prerelease spelling of the same release is a patch update.
 		return Patch
 	default:
@@ -248,20 +248,21 @@ func classifyBump(current, latest string, installed, candidate bazelversion.Pars
 
 // conventionalRelease accepts numeric release shorthand for bump labeling.
 // Missing segments are zero here and have already been compared by Bazel.
-func conventionalRelease(raw string, parsed bazelversion.ParsedVersion) ([3]uint64, bool) {
+func conventionalRelease(raw string, parsed bazelversion.Version) ([3]uint64, bool) {
 	var release [3]uint64
-	if len(parsed.Release) > len(release) {
+	identifiers := parsed.Release()
+	if len(identifiers) > len(release) {
 		return release, false
 	}
 	values := release[:0]
-	for _, id := range parsed.Release {
-		if !id.IsDigitsOnly || (len(id.AsString) > 1 && id.AsString[0] == '0') {
+	for _, id := range identifiers {
+		if !id.IsNumeric() || (len(id.String()) > 1 && id.String()[0] == '0') {
 			return release, false
 		}
-		values = append(values, id.AsNumber)
+		values = append(values, id.Number())
 	}
-	for _, id := range parsed.Prerelease {
-		if id.IsDigitsOnly && len(id.AsString) > 1 && id.AsString[0] == '0' {
+	for _, id := range parsed.Prerelease() {
+		if id.IsNumeric() && len(id.String()) > 1 && id.String()[0] == '0' {
 			return release, false
 		}
 	}

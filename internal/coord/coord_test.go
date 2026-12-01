@@ -45,6 +45,8 @@ func TestValidateVersion(t *testing.T) {
 		// Other shapes Bazel's Version.parse accepts.
 		"1", "1.0", "v1.0", "1.0.0+build.5", "1.0.0-alpha.1+meta-data", "1.0+..",
 		"1.0.0-rc.1", "18446744073709551615", "9223372036854775808",
+		// Text-first releases are valid in Bazel.
+		"snapshot", "A", "1.0.patch.3",
 		strings.Repeat("1", 19) + "." + strings.Repeat("a", MaxCoordinateLen-20),
 	}
 	rejected := []string{
@@ -183,5 +185,21 @@ func TestJoinAndWithin(t *testing.T) {
 	// A name that merely starts with ".." stays inside.
 	if err := Within(base, filepath.Join(base, "..foo")); err != nil {
 		t.Errorf("Within(..foo) = %v, want nil", err)
+	}
+}
+
+func TestValidateVersionMessages(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		"1_2":                      `invalid module version "1_2": must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'`,
+		"1..0":                     `invalid module version "1..0": release has an empty identifier`,
+		"1.0-pre..erp":             `invalid module version "1.0-pre..erp": prerelease has an empty identifier`,
+		"18446744073709551616":     `invalid module version "18446744073709551616": release numeric identifier "18446744073709551616" is too large`,
+		"1.0-18446744073709551616": `invalid module version "1.0-18446744073709551616": prerelease numeric identifier "18446744073709551616" is too large`,
+	}
+	for in, want := range tests {
+		if got := ValidateVersion(in); got == nil || got.Error() != want {
+			t.Errorf("ValidateVersion(%q) = %v, want %q", in, got, want)
+		}
 	}
 }

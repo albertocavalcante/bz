@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
+	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
 
 	"github.com/albertocavalcante/bz/internal/config"
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -495,10 +495,10 @@ func filterRange(versions []string, minVer, maxVer string) []string {
 			filtered = append(filtered, v)
 			continue
 		}
-		if minVer != "" && bazelversion.Compare(v, minVer) < 0 {
+		if minVer != "" && bazelversion.CompareStrings(v, minVer) < 0 {
 			continue
 		}
-		if maxVer != "" && bazelversion.Compare(v, maxVer) > 0 {
+		if maxVer != "" && bazelversion.CompareStrings(v, maxVer) > 0 {
 			continue
 		}
 		filtered = append(filtered, v)
