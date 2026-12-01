@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
@@ -69,6 +70,9 @@ func (d *diagnostic) Unwrap() error { return d.err }
 // parser knows the root file by and shown is the name to print for it.
 type diagnostics struct {
 	root, shown string
+	// noHelp leaves out help lines about the user's syntax, for checks of
+	// text bz generated itself.
+	noHelp bool
 }
 
 func (d diagnostics) file(name string) string {
@@ -80,7 +84,7 @@ func (d diagnostics) file(name string) string {
 
 // parseError positions a syntax or statement error at its own file.
 func (d diagnostics) parseError(e *ast.ParseError, steps []includeStep) error {
-	pos, msg := e.Pos, e.Message
+	pos, msg, help := e.Pos, e.Message, ""
 	var syntax build.ParseError
 	if pos.Line == 0 && errors.As(e.Wrapped, &syntax) {
 		// A file that does not parse reports no position of its own; the
@@ -88,7 +92,38 @@ func (d diagnostics) parseError(e *ast.ParseError, steps []includeStep) error {
 		pos = ast.Position{Filename: syntax.Filename, Line: syntax.Pos.Line, Column: syntax.Pos.LineRune}
 		msg = syntax.Message
 	}
-	return &diagnostic{msg: fmt.Sprintf("%s: %s", position(d.file(pos.Filename), pos.Line, pos.Column, steps), msg), err: e}
+	if h := syntaxHelp(msg); h != "" && !d.noHelp {
+		help = "\n  help: " + h
+	}
+	return &diagnostic{msg: fmt.Sprintf("%s: %s%s", position(d.file(pos.Filename), pos.Line, pos.Column, steps), msg, help), err: e}
+}
+
+var syntaxNearWord = regexp.MustCompile(`^syntax error near ([A-Za-z_][A-Za-z0-9_]*)$`)
+
+// starlarkKeywords are words a "near <word>" error cannot blame on a missing
+// comma.
+var starlarkKeywords = map[string]bool{
+	"and": true, "else": true, "elif": true, "for": true, "if": true, "in": true,
+	"not": true, "or": true, "pass": true, "def": true, "return": true, "lambda": true,
+	"load": true, "break": true, "continue": true, "indent": true,
+}
+
+// syntaxHelp names the likely fix for the parser messages it can read
+// reliably and returns "" for the rest (a stray ')' or '=', an unexpected
+// character), where the parser's own wording is the better guide.
+func syntaxHelp(msg string) string {
+	switch {
+	case msg == "syntax error":
+		return "a bracket or string is still open at the end of the file, or a ',' is missing: check the last statement"
+	case strings.HasSuffix(msg, "in string"):
+		return "close the string with the same quote on the same line"
+	case msg == "syntax error near indent":
+		return "start each statement in the first column; indentation is only allowed inside brackets"
+	}
+	if m := syntaxNearWord.FindStringSubmatch(msg); len(m) == 2 && !starlarkKeywords[m[1]] {
+		return fmt.Sprintf("a ',' (inside a call) or a line break may be missing before %s", m[1])
+	}
+	return ""
 }
 
 // stepsTo returns the include chain that reaches file, found among the
