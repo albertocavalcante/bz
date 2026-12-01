@@ -984,6 +984,27 @@ bazel_dep(name = "lib", version = LIB_VERSION)
 		"and override calls as literals, in calls at the top level of the file")
 }
 
+func TestSBOMCmd_RegistryModuleInclude(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "incmod", version = "1.0.0")
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"incmod": {versions: []string{"1.0.0"}}})
+	moduleFile := filepath.Join(registryDir, "modules", "incmod", "1.0.0", "MODULE.bazel")
+	require.NoError(t, os.WriteFile(moduleFile,
+		[]byte(`module(name = "incmod", version = "1.0.0")`+"\n"+`include("//:x.MODULE.bazel")`+"\n"), 0o644))
+	resetSBOMFlags()
+	cli.Global.Registry = registryDir
+	t.Cleanup(resetSBOMFlags)
+
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.EqualError(t, err, "cannot resolve the dependencies in "+filepath.Join(tmpDir, "MODULE.bazel")+
+		": build dependency graph: fetch incmod@1.0.0: parse local module file "+moduleFile+
+		": unsupported MODULE.bazel directive: include\n"+
+		"help: a module from a registry cannot use include(); report it to the module's maintainers or to the registry")
+}
+
 func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	syncEnv(t)
 	sbomCmd.SetOut(nil) // inherit runCLI's writers
