@@ -264,26 +264,46 @@ func (l *Loader) readFile(module, absPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := symlinkTargetIsStarlark(absPath); err != nil {
-		return nil, WithHelp(
-			fmt.Errorf("load path %q %w", module, err),
-			"load() only reads Starlark files; point the symlink at a .star or .bzl file",
-		)
+	if err := l.checkSymlink(rel, absPath); err != nil {
+		return nil, WithHelp(fmt.Errorf("load path %q %w", module, err.error), err.help)
 	}
 	return src, nil
 }
 
-// symlinkTargetIsStarlark returns an error when path is a symlink whose target
-// is not a .star or .bzl file.
-func symlinkTargetIsStarlark(path string) error {
-	target, err := filepath.EvalSymlinks(path)
+// symlinkProblem is a refusal with its fix.
+type symlinkProblem struct {
+	error error
+	help  string
+}
+
+// checkSymlink refuses a symlink, found through the root, whose target is not
+// a .star or .bzl file. Only symlinks are resolved: a regular file's name is
+// its type, and resolving every path would misreport long or case-folded ones.
+func (l *Loader) checkSymlink(rel, absPath string) *symlinkProblem {
+	info, err := l.root.Lstat(rel)
 	if err != nil {
-		return fmt.Errorf("cannot be resolved: %w", err)
+		return &symlinkProblem{
+			fmt.Errorf("cannot be inspected: %w", err),
+			"shorten the path or check the file's permissions",
+		}
 	}
-	if target == path || isStarlarkName(target) {
+	if info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
-	return fmt.Errorf("is a symlink to %s, which is not a .star or .bzl file", filepath.Base(target))
+	target, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return &symlinkProblem{
+			fmt.Errorf("is a symlink that cannot be resolved: %w", err),
+			"point the symlink at a .star or .bzl file inside the config directory",
+		}
+	}
+	if !isStarlarkName(target) {
+		return &symlinkProblem{
+			fmt.Errorf("is a symlink to %s, which is not a .star or .bzl file", filepath.Base(target)),
+			"load() only reads Starlark files; point the symlink at a .star or .bzl file",
+		}
+	}
+	return nil
 }
 
 // isRootEscape reports whether err is os.Root refusing a path that leaves the
@@ -311,12 +331,10 @@ func (l *Loader) readEntry(absPath string) ([]byte, error) {
 		return nil, err
 	}
 	// Only a symlinked entry is checked, so -c myconfig.txt keeps working.
-	if info, lerr := os.Lstat(absPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
-		if err := symlinkTargetIsStarlark(absPath); err != nil {
-			return nil, &Error{
-				Message: fmt.Sprintf("config file %s %s", absPath, err),
-				Help:    "point the symlink at a .star file",
-			}
+	if p := l.checkSymlink(filepath.Base(absPath), absPath); p != nil {
+		return nil, &Error{
+			Message: fmt.Sprintf("config file %s %s", absPath, p.error),
+			Help:    p.help,
 		}
 	}
 	return src, nil

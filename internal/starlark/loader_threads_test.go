@@ -257,11 +257,36 @@ func TestExec_EntryFileSymlinkToNonStarlarkFileIsRefused(t *testing.T) {
 
 	_, err := New().ExecFile(entry)
 
-	require.EqualError(t, err, "config file "+entry+" is a symlink to secret.env, which is not a .star or .bzl file\n  help: point the symlink at a .star file")
+	require.EqualError(t, err, "config file "+entry+" is a symlink to secret.env, which is not a .star or .bzl file\n  help: load() only reads Starlark files; point the symlink at a .star or .bzl file")
 
-	plain := writeStar(t, dir, "myconfig.txt", "x = 1\n")
-	_, err = New().ExecFile(plain)
+	real := filepath.Join(dir, "real")
+	require.NoError(t, os.MkdirAll(real, 0o755))
+	writeStar(t, real, "myconfig.txt", "x = 1\n")
+	require.NoError(t, os.Symlink("real", filepath.Join(dir, "linked")))
+	_, err = New().ExecFile(filepath.Join(dir, "linked", "myconfig.txt"))
 	require.NoError(t, err)
+}
+
+func TestLoader_CheckSymlinkReportsWhatItCannotResolve(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink("missing.star", filepath.Join(dir, "dangling.star")))
+	writeStar(t, dir, "plain.star", "x = 1\n")
+	l := NewLoader()
+	leave, err := l.enter(dir)
+	require.NoError(t, err)
+	defer leave()
+
+	p := l.checkSymlink("dangling.star", filepath.Join(dir, "dangling.star"))
+	require.NotNil(t, p)
+	assert.Contains(t, p.error.Error(), "is a symlink that cannot be resolved: ")
+	assert.Equal(t, "point the symlink at a .star or .bzl file inside the config directory", p.help)
+
+	assert.Nil(t, l.checkSymlink("plain.star", filepath.Join(dir, "plain.star")))
+
+	p = l.checkSymlink("absent.star", filepath.Join(dir, "absent.star"))
+	require.NotNil(t, p)
+	assert.Contains(t, p.error.Error(), "cannot be inspected: ")
 }
 
 func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {
