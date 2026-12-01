@@ -127,6 +127,8 @@ func CheckCommandAllowed(cmdName string) error {
 type OfflineModeError struct {
 	Command     string
 	Description string
+	// Source is the layer that selected offline mode.
+	Source bzconfig.Source
 }
 
 func (e *OfflineModeError) Error() string {
@@ -134,9 +136,25 @@ func (e *OfflineModeError) Error() string {
 	if e.Description != "" {
 		msg += " " + e.Description
 	}
-	msg += " and cannot run in offline mode.\n"
-	msg += "To allow network access, remove --offline, unset BZ_OFFLINE, or check [network].mode in .bzconfig.toml."
-	return msg
+	msg += " and cannot run in offline mode"
+	if e.Source.Layer != bzconfig.LayerDefault {
+		msg += "\nnote: offline mode is set by " + e.Source.String()
+	}
+	return msg + "\nhelp: " + e.help()
+}
+
+func (e *OfflineModeError) help() string {
+	const prefer = "pass --prefer-offline to allow network access for this run"
+	switch e.Source.Layer {
+	case bzconfig.LayerFlag:
+		return "run it without --offline"
+	case bzconfig.LayerEnv:
+		return "unset " + e.Source.Origin + ", or " + prefer
+	case bzconfig.LayerDefault:
+		return "remove --offline, unset BZ_OFFLINE, or " + prefer
+	default:
+		return `set [network] mode = "online" in that file, or ` + prefer
+	}
 }
 
 // Is implements errors.Is for OfflineModeError.
@@ -148,14 +166,12 @@ func (e *OfflineModeError) Is(target error) bool {
 // CheckOfflineAllowed returns OfflineModeError when offline mode is on, and
 // the load error when the configuration is invalid (fail closed).
 func CheckOfflineAllowed(cmdName string) error {
-	offline, err := EffectivelyOffline()
+	cfg, err := Effective()
 	if err != nil {
 		return err
 	}
-	if offline {
-		return &OfflineModeError{
-			Command: cmdName,
-		}
+	if cfg.Network.Mode == bzconfig.NetworkModeOffline {
+		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode)}
 	}
 	return nil
 }
@@ -167,14 +183,12 @@ func EffectivelyOffline() (bool, error) {
 	return mode == bzconfig.NetworkModeOffline, err
 }
 
-// EffectiveNetworkMode reports the mode to use for registry operations.
+// EffectiveNetworkMode reports the mode to use for registry operations. A
+// mode flag beats the environment, which beats the config files.
 func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
 	cfg, err := Effective()
 	if err != nil {
 		return "", err
-	}
-	if IsOffline() {
-		return bzconfig.NetworkModeOffline, nil
 	}
 	return cfg.Network.Mode, nil
 }

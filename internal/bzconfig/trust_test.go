@@ -122,7 +122,11 @@ func TestCheckProjectConfigTrust(t *testing.T) {
 			assert.Equal(t, tt.wantReason, ue.Reason, ue.Reason.String())
 			assert.ErrorIs(t, err, ErrUntrustedConfig)
 			assert.Contains(t, err.Error(), tt.wantErr)
-			assert.Contains(t, err.Error(), EnvTrustedConfigDirs, "the error names the escape hatch")
+			if tt.wantReason == ReasonNotRegular {
+				assert.NotContains(t, err.Error(), EnvTrustedConfigDirs, "the escape hatch does not lift this rule")
+			} else {
+				assert.Contains(t, err.Error(), EnvTrustedConfigDirs, "the error names the escape hatch")
+			}
 		})
 	}
 }
@@ -182,11 +186,13 @@ func TestCheckProjectConfigTrust_TrustedDirsEntries(t *testing.T) {
 func TestFindProjectConfig_IncompleteEnvironmentFailsClosed(t *testing.T) {
 	_, _, err := FindProjectConfig(Environment{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Getwd, Stat, EvalSymlinks, SameFile, Getuid, FileOwner")
+	assert.Contains(t, err.Error(), "Getwd, Stat, Lstat, EvalSymlinks, SameFile, Getuid, FileOwner")
 
-	for _, drop := range []string{"SameFile", "EvalSymlinks", "Getuid", "FileOwner"} {
+	for _, drop := range []string{"SameFile", "EvalSymlinks", "Lstat", "Getuid", "FileOwner"} {
 		env := newFakeEnv().env()
 		switch drop {
+		case "Lstat":
+			env.Lstat = nil
 		case "SameFile":
 			env.SameFile = nil
 		case "EvalSymlinks":
@@ -447,7 +453,7 @@ func TestCheckProjectConfigTrust_FixDependsOnOwnership(t *testing.T) {
 		},
 		{
 			name: "not-regular", modes: map[string]fs.FileMode{cfg: fs.ModeNamedPipe | 0o644},
-			want: "untrusted project config /ws/.bz.toml: not a regular file\nhelp: replace it with a regular file" + tail,
+			want: "project config /ws/.bz.toml is a named pipe, not a regular file\nhelp: replace it with a regular file",
 		},
 	}
 	for _, tt := range tests {
@@ -649,4 +655,95 @@ func TestDisplayPath(t *testing.T) {
 	} {
 		assert.Equal(t, want, DisplayPath(in), "%q", in)
 	}
+}
+
+// TestCheckProjectConfigTrust_SymlinkDirectory: a symbolic link to a
+// trusted file is only as safe as the directory holding the link, since
+// whoever can replace the link chooses the file.
+func TestCheckProjectConfigTrust_SymlinkDirectory(t *testing.T) {
+	const (
+		link   = "/ws/sub/.bz.toml"
+		target = "/etc/rmtab"
+		tail   = ", or list /ws/sub in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+		where  = "untrusted project config /ws/sub/.bz.toml (resolved to /etc/rmtab): "
+	)
+	tests := []struct {
+		name    string
+		mode    fs.FileMode
+		owners  map[string]int
+		vars    map[string]string
+		wantErr string // empty: trusted
+	}{
+		{name: "private directory", mode: 0o755},
+		{
+			name: "world-writable directory", mode: 0o777,
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxrwx), " +
+				"so another user can replace the link\nhelp: chmod go-w -- '/ws/sub'" + tail,
+		},
+		{
+			name: "group-writable directory owned by root", mode: 0o775, owners: map[string]int{"/ws/sub": 0},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxr-x), " +
+				"so another user can replace the link\nhelp: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
+		{
+			name: "directory owned by another user", mode: 0o755, owners: map[string]int{"/ws/sub": 2000},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is owned by uid 2000, not you (uid 1000) or root, " +
+				"so that user can replace the link\nhelp: keep the project in a directory you own" + tail,
+		},
+		{name: "sticky directory, your link", mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0}},
+		{
+			name: "sticky directory, another user's link", mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0, link: 2000},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxrwx), " +
+				"so another user can replace the link\nhelp: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
+		{name: "trusted directory", mode: 0o777, vars: map[string]string{EnvTrustedConfigDirs: "/ws/sub"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeEnv()
+			f.files = map[string]string{target: "", "/ws/MODULE.bazel": ""}
+			f.owners = map[string]int{target: 0, "/etc": 0}
+			f.links[link] = target
+			f.dirs["/ws/sub"] = true
+			f.modes["/ws/sub"] = fs.ModeDir | tt.mode
+			for k, v := range tt.owners {
+				f.owners[k] = v
+			}
+			for k, v := range tt.vars {
+				f.vars[k] = v
+			}
+			_, err := CheckProjectConfigTrust(f.env(), link)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+			assert.ErrorIs(t, err, ErrUntrustedConfig)
+		})
+	}
+}
+
+// TestBrokenSymlinkIsAnError: a config path that is a symbolic link to a
+// missing file fails closed, so a managed file that lost its target never
+// silently drops its settings.
+func TestBrokenSymlinkIsAnError(t *testing.T) {
+	const help = " is a symbolic link to a file that does not exist\nhelp: restore the file it points to, or remove the link"
+	t.Run("system file", func(t *testing.T) {
+		f := newFakeEnv()
+		f.links[systemFile] = "/srv/managed/bz.toml"
+		_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+		require.EqualError(t, err, "system config "+systemFile+help)
+	})
+	t.Run("project file", func(t *testing.T) {
+		f := newFakeEnv()
+		f.links[projectFile] = "/srv/managed/bz.toml"
+		_, _, err := FindProjectConfig(f.env())
+		require.EqualError(t, err, "project config "+projectFile+help)
+	})
+	t.Run("nothing at the path is no file", func(t *testing.T) {
+		f := newFakeEnv()
+		eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+		require.NoError(t, err)
+		assert.Equal(t, LayerDefault, eff.Source(KeyMode).Layer)
+	})
 }

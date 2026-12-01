@@ -76,6 +76,7 @@ func (f *fakeEnv) env() Environment {
 		UserHomeDir:  func() (string, error) { return f.home, nil },
 		Open:         f.open,
 		Stat:         f.stat,
+		Lstat:        f.lstat,
 		EvalSymlinks: f.evalSymlinks,
 		SameFile: func(a, b fs.FileInfo) bool {
 			fa, okA := a.(fakeInfo)
@@ -118,6 +119,19 @@ func (f *fakeEnv) stat(path string) (fs.FileInfo, error) {
 		}
 	}
 	return nil, fs.ErrNotExist
+}
+
+// lstat reports a path in links as a symbolic link owned by owners[path]
+// (default uid); any other path is as stat.
+func (f *fakeEnv) lstat(path string) (fs.FileInfo, error) {
+	if _, ok := f.links[path]; !ok {
+		return f.stat(path)
+	}
+	uid, ok := f.owners[path]
+	if !ok {
+		uid = f.uid
+	}
+	return fakeInfo{name: filepath.Base(path), path: path, mode: fs.ModeSymlink | 0o777, uid: uid}, nil
 }
 
 // evalSymlinks rewrites the longest symlinked prefix of path, repeatedly.

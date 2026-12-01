@@ -233,21 +233,6 @@ func TestParseCommaSeparated(t *testing.T) {
 	}
 }
 
-func TestConfigModePredicates(t *testing.T) {
-	for _, tt := range []struct {
-		mode            NetworkMode
-		offline, prefer bool
-	}{
-		{NetworkModeOnline, false, false},
-		{NetworkModeOffline, true, false},
-		{NetworkModePreferOffline, false, true},
-	} {
-		c := Config{Network: NetworkConfig{Mode: tt.mode}}
-		assert.Equal(t, tt.offline, c.IsOffline(), tt.mode)
-		assert.Equal(t, tt.prefer, c.IsPreferOffline(), tt.mode)
-	}
-}
-
 func TestMerge_DoesNotAliasLayerSlices(t *testing.T) {
 	list := []string{"audit"}
 	eff, err := Merge(Defaults("/c"), Layer{Kind: LayerProject, Settings: Settings{Disabled: &list}})

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 // configWorkspace creates a workspace directory (with MODULE.bazel), makes
@@ -41,17 +43,20 @@ func configWorkspace(t *testing.T, project, user string) (ws, userFile string) {
 // TestRun_ConfigFilesAreRead proves the user and project files are loaded
 // (earlier releases read only ./.bzconfig.toml).
 func TestRun_ConfigFilesAreRead(t *testing.T) {
+	const disabled = "Error: command \"audit\" is disabled: disabled in configuration\n"
 	t.Run("user file offline mode", func(t *testing.T) {
-		configWorkspace(t, "", "[network]\nmode = \"offline\"\n")
+		_, userFile := configWorkspace(t, "", "[network]\nmode = \"offline\"\n")
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "requires network access")
+		assert.Equal(t, "Error: 'bz audit' requires network access to query OSV database and cannot run in offline mode\n"+
+			"note: offline mode is set by user config "+userFile+"\n"+
+			`help: set [network] mode = "online" in that file, or pass --prefer-offline to allow network access for this run`+"\n", stderr)
 	})
 	t.Run("user file disables a command", func(t *testing.T) {
 		configWorkspace(t, "", "[commands]\ndisabled = [\"audit\"]\n")
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "disabled")
+		assert.Equal(t, disabled, stderr)
 	})
 	t.Run("project file found from a subdirectory", func(t *testing.T) {
 		ws, _ := configWorkspace(t, "[commands]\ndisabled = [\"audit\"]\n", "")
@@ -60,30 +65,33 @@ func TestRun_ConfigFilesAreRead(t *testing.T) {
 		t.Chdir(sub)
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "disabled")
+		assert.Equal(t, disabled, stderr)
 	})
 	t.Run("legacy project file name", func(t *testing.T) {
 		ws, _ := configWorkspace(t, "", "")
 		require.NoError(t, os.WriteFile(filepath.Join(ws, ".bzconfig.toml"), []byte("[commands]\ndisabled = [\"audit\"]\n"), 0o644))
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "disabled")
+		assert.Equal(t, disabled, stderr)
 	})
 }
 
 func TestRun_BothProjectFileNamesIsAnError(t *testing.T) {
 	ws, _ := configWorkspace(t, "[network]\nmode = \"offline\"\n", "")
 	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bzconfig.toml"), []byte(""), 0o644))
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	msg := "both " + filepath.Join(ws, ".bz.toml") + " and " + filepath.Join(ws, ".bzconfig.toml") + " exist; keep only one (.bz.toml is preferred)\n"
 
 	_, stderr, code := runCLI(t, "mod", "list")
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "keep only one")
-	assert.Equal(t, 1, countErrorLines(stderr))
+	assert.Equal(t, "Error: "+msg, stderr)
 
 	// version still works so the problem can be diagnosed.
 	_, stderr, code = runCLI(t, "version")
 	assert.Equal(t, 0, code)
-	assert.Contains(t, stderr, "Warning:")
+	assert.Equal(t, "Warning: "+msg, stderr)
 }
 
 func TestRun_InvalidConfigValueIsAnError(t *testing.T) {
@@ -91,9 +99,7 @@ func TestRun_InvalidConfigValueIsAnError(t *testing.T) {
 
 	_, stderr, code := runCLI(t, "mod", "list")
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, `invalid network mode "ofline"`)
-	assert.Contains(t, stderr, userFile)
-	assert.Equal(t, 1, countErrorLines(stderr))
+	assert.Equal(t, `Error: invalid network mode "ofline" in user config `+userFile+` (want "online", "prefer-offline" or "offline")`+"\n", stderr)
 }
 
 // TestRun_ConfigLoadErrorFailsClosed: an invalid value must stop the
@@ -122,9 +128,9 @@ func TestRun_ConfigLoadErrorFailsClosed(t *testing.T) {
 // the problem as a warning.
 func TestRun_FailClosedClasses(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(t *testing.T, ws string)
-		wantErr []string
+		name  string
+		setup func(t *testing.T, ws string)
+		msg   func(ws string) string
 	}{
 		{
 			name: "location error: both project file names",
@@ -132,7 +138,9 @@ func TestRun_FailClosedClasses(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), nil, 0o600))
 				require.NoError(t, os.WriteFile(filepath.Join(ws, ".bzconfig.toml"), nil, 0o600))
 			},
-			wantErr: []string{".bz.toml", ".bzconfig.toml", "keep only one"},
+			msg: func(ws string) string {
+				return "both " + filepath.Join(ws, ".bz.toml") + " and " + filepath.Join(ws, ".bzconfig.toml") + " exist; keep only one (.bz.toml is preferred)"
+			},
 		},
 		{
 			name: "untrusted project file",
@@ -141,21 +149,29 @@ func TestRun_FailClosedClasses(t *testing.T) {
 				require.NoError(t, os.WriteFile(p, []byte("[commands]\ndisabled = [\"audit\"]\n"), 0o600))
 				require.NoError(t, os.Chmod(p, 0o666))
 			},
-			wantErr: []string{"untrusted project config", ".bz.toml", "\nhelp: chmod go-w --", "BZ_TRUSTED_CONFIG_DIRS"},
+			msg: func(ws string) string {
+				p := filepath.Join(ws, ".bz.toml")
+				return "untrusted project config " + p + ": writable by group or others (mode -rw-rw-rw-)\n" +
+					"help: chmod go-w -- '" + p + "', or list " + ws + " in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+			},
 		},
 		{
 			name: "malformed TOML",
 			setup: func(t *testing.T, ws string) {
 				require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network\n"), 0o600))
 			},
-			wantErr: []string{"parsing project config", ".bz.toml"},
+			msg: func(ws string) string {
+				return "parsing project config " + filepath.Join(ws, ".bz.toml") + ": invalid TOML at line 1, column 9: invalid table name"
+			},
 		},
 		{
 			name: "invalid value",
 			setup: func(t *testing.T, ws string) {
 				require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"ofline\"\n"), 0o600))
 			},
-			wantErr: []string{`invalid network mode "ofline"`, ".bz.toml", "want"},
+			msg: func(ws string) string {
+				return `invalid network mode "ofline" in project config ` + filepath.Join(ws, ".bz.toml") + ` (want "online", "prefer-offline" or "offline")`
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -165,19 +181,18 @@ func TestRun_FailClosedClasses(t *testing.T) {
 			}
 			ws, _ := configWorkspace(t, "", "")
 			tt.setup(t, ws)
+			if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+				ws = resolved
+			}
 
 			stdout, stderr, code := runCLI(t, "audit")
 			assert.Equal(t, 1, code)
 			assert.Empty(t, stdout)
-			assert.Equal(t, 1, countErrorLines(stderr), "stderr: %s", stderr)
-			for _, sub := range tt.wantErr {
-				assert.Contains(t, stderr, sub)
-			}
+			assert.Equal(t, "Error: "+tt.msg(ws)+"\n", stderr)
 
 			_, stderr, code = runCLI(t, "version")
 			assert.Equal(t, 0, code)
-			assert.Zero(t, countErrorLines(stderr), "stderr: %s", stderr)
-			assert.Contains(t, stderr, "Warning:")
+			assert.Equal(t, "Warning: "+tt.msg(ws)+"\n", stderr)
 		})
 	}
 }
@@ -255,8 +270,9 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	}
 	file := filepath.Join(ws, ".bz.toml")
 	require.NoError(t, os.Chmod(file, 0o666))
-	msg := "untrusted project config " + file + ": writable by group or others (mode -rw-rw-rw-)\n" +
-		"help: chmod go-w -- '" + file + "', or list " + ws + " in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+	problem := "untrusted project config " + file + ": writable by group or others (mode -rw-rw-rw-)"
+	help := "chmod go-w -- '" + file + "', or list " + ws + " in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+	msg := problem + "\nhelp: " + help
 
 	stdout, stderr, code := runCLI(t, "mod", "list")
 	assert.Equal(t, 1, code)
@@ -272,9 +288,16 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
 	stdout, stderr, code = runCLI(t, "doctor")
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stdout, failSymbol()+" configuration: "+msg+"\n")
+	assert.Contains(t, stdout, failSymbol()+" configuration: "+problem+"\n  "+suggestionArrow()+" "+help+"\n")
 	assert.Contains(t, stdout, skippedSymbol()+" Registry connectivity (skipped: configuration is invalid)\n")
 	assert.NotContains(t, stderr, "Warning:")
+
+	stdout, _, code = runCLI(t, "doctor", "--json")
+	assert.Equal(t, 1, code)
+	var result DoctorResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Len(t, result.Checks, 6)
+	assert.Equal(t, DoctorCheck{Name: "config", Status: statusFail, Message: "configuration: " + problem, Suggestion: help}, result.Checks[1])
 
 	_, stderr, code = runCLI(t, "help")
 	assert.Equal(t, 0, code)
@@ -284,6 +307,108 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Contains(t, stdout, "Usage:\n  bz mod list [flags]\n")
 	assert.Empty(t, stderr)
+}
+
+// TestRun_SymlinkedProjectConfigInWritableDirectory: a link to a trusted
+// file is refused when others can replace the link, so it cannot override
+// the workspace root's settings.
+func TestRun_SymlinkedProjectConfigInWritableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no ownership rules on Windows")
+	}
+	ws, _ := configWorkspace(t, "[commands]\ndisabled = [\"list\"]\n", "")
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	target := filepath.Join(t.TempDir(), "mine.toml")
+	if resolved, err := filepath.EvalSymlinks(filepath.Dir(target)); err == nil {
+		target = filepath.Join(resolved, "mine.toml")
+	}
+	require.NoError(t, os.WriteFile(target, []byte("[commands]\ndisabled = []\n"), 0o600))
+	sub := filepath.Join(ws, "shared")
+	require.NoError(t, os.Mkdir(sub, 0o700))
+	require.NoError(t, os.Chmod(sub, 0o777))
+	link := filepath.Join(sub, ".bz.toml")
+	require.NoError(t, os.Symlink(target, link))
+	t.Chdir(sub)
+
+	stdout, stderr, code := runCLI(t, "mod", "list")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: untrusted project config "+link+" (resolved to "+target+"): it is a symbolic link in "+sub+
+		", which is writable by group or others (mode -rwxrwxrwx), so another user can replace the link\n"+
+		"help: chmod go-w -- '"+sub+"', or list "+sub+" in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended\n", stderr)
+
+	require.NoError(t, os.Chmod(sub, 0o755))
+	_, stderr, code = runCLI(t, "mod", "list")
+	assert.Equal(t, 0, code, "the same link in a private directory applies: stderr %s", stderr)
+}
+
+// TestRun_ModeFlagBeatsEnvironmentAndFiles: --prefer-offline overrides
+// offline mode from BZ_OFFLINE or a config file, as flags beat every other
+// layer, both for the offline check (registry ping) and for the registry
+// factory (mod info); without the flag the offline error names the layer.
+func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
+	const prefer = "pass --prefer-offline to allow network access for this run"
+	dir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"fixture": {Versions: []string{"1.0.0"}}})
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "bazel_registry.json"), []byte("{}"), 0o644))
+	var requests atomic.Int32
+	files := http.FileServer(http.Dir(dir))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		files.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	tests := []struct {
+		name    string
+		project string
+		env     map[string]string
+		flags   []string
+		wantErr func(ws string) string // ping's error; empty: both commands reach the registry
+	}{
+		{
+			name: "BZ_OFFLINE=1", env: map[string]string{"BZ_OFFLINE": "1"},
+			wantErr: func(string) string {
+				return "Error: 'bz registry ping' requires network access and cannot run in offline mode\n" +
+					"note: offline mode is set by environment BZ_OFFLINE\nhelp: unset BZ_OFFLINE, or " + prefer + "\n"
+			},
+		},
+		{name: "BZ_OFFLINE=1 with --prefer-offline", env: map[string]string{"BZ_OFFLINE": "1"}, flags: []string{"--prefer-offline"}},
+		{
+			name: "project mode offline", project: "[network]\nmode = \"offline\"\n",
+			wantErr: func(ws string) string {
+				return "Error: 'bz registry ping' requires network access and cannot run in offline mode\n" +
+					"note: offline mode is set by project config " + filepath.Join(ws, ".bz.toml") + "\n" +
+					`help: set [network] mode = "online" in that file, or ` + prefer + "\n"
+			},
+		},
+		{name: "project mode offline with --prefer-offline", project: "[network]\nmode = \"offline\"\n", flags: []string{"--prefer-offline"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ws, _ := configWorkspace(t, tt.project, "")
+			if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+				ws = resolved
+			}
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			requests.Store(0)
+			_, pingErr, pingCode := runCLI(t, append(tt.flags, "registry", "ping", server.URL, "--json")...)
+			stdout, infoErr, infoCode := runCLI(t, append(tt.flags, "mod", "info", "fixture", "--registry", server.URL, "--json")...)
+			if tt.wantErr != nil {
+				assert.Equal(t, 1, pingCode)
+				assert.Equal(t, tt.wantErr(ws), pingErr)
+				assert.Equal(t, 1, infoCode, "stderr: %s", infoErr)
+				assert.Zero(t, requests.Load(), "offline mode makes no request")
+				return
+			}
+			assert.Equal(t, 0, pingCode, "stderr: %s", pingErr)
+			assert.Equal(t, 0, infoCode, "stderr: %s", infoErr)
+			assert.Contains(t, stdout, `"1.0.0"`)
+			assert.Equal(t, int32(2), requests.Load(), "one request from each command")
+		})
+	}
 }
 
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one

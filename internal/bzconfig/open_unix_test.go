@@ -54,7 +54,23 @@ func TestOpenNoFollow(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("opening a FIFO blocked waiting for a writer: is O_NONBLOCK missing from openNoFollow?")
 		}
-		require.EqualError(t, err, "untrusted project config "+where+": not a regular file\nhelp: replace it with a regular file, "+
-			"or list "+filepath.Dir(resolved)+" in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended")
+		require.EqualError(t, err, "project config "+where+" is a named pipe, not a regular file\nhelp: replace it with a regular file")
 	})
+}
+
+// TestReadConfigFile_BrokenSymlink uses the real filesystem: EvalSymlinks
+// fails with "not exist" for a dangling link, which must not read as "no
+// file".
+func TestReadConfigFile_BrokenSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.toml")
+	require.NoError(t, os.Symlink(filepath.Join(dir, "gone.toml"), link))
+	_, ok, err := OSEnvironment().readConfigFile(LayerUser, link, nil)
+	assert.False(t, ok)
+	require.EqualError(t, err, "user config "+link+" is a symbolic link to a file that does not exist\n"+
+		"help: restore the file it points to, or remove the link")
+
+	_, ok, err = OSEnvironment().readConfigFile(LayerUser, filepath.Join(dir, "absent.toml"), nil)
+	assert.False(t, ok)
+	assert.NoError(t, err)
 }

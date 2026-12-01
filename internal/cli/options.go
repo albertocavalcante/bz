@@ -7,8 +7,6 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
-
-	"github.com/albertocavalcante/bz/internal/envutil"
 )
 
 // Options holds global CLI options that affect output behavior.
@@ -60,24 +58,6 @@ func ConfigureLipgloss() {
 	if !IsColorEnabled() {
 		lipgloss.SetColorProfile(termenv.Ascii)
 	}
-}
-
-// IsOffline returns true if strict offline mode is enabled.
-// This also respects the BZ_OFFLINE environment variable.
-func IsOffline() bool {
-	if Global.Offline {
-		return true
-	}
-	return envutil.IsTruthyEnv("BZ_OFFLINE")
-}
-
-// IsPreferOffline returns true if cache-first mode is enabled.
-// This also respects the BZ_PREFER_OFFLINE environment variable.
-func IsPreferOffline() bool {
-	if Global.PreferOffline {
-		return true
-	}
-	return envutil.IsTruthyEnv("BZ_PREFER_OFFLINE")
 }
 
 // GetRegistry returns the registry URL if overridden, empty string otherwise.

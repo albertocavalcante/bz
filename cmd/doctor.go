@@ -74,10 +74,12 @@ suggestions for fixing any issues found.
 
 Checks performed:
   - Bazel installation and version
+  - bz configuration: the config files and BZ_* variables load
   - MODULE.bazel file existence
   - .bazelversion file existence
   - Bzlmod enabled status
-  - Registry connectivity
+  - Registry connectivity (skipped in offline mode or with an invalid
+    configuration)
 
 Examples:
   bz doctor
@@ -145,9 +147,11 @@ func checkConfig(out io.Writer) DoctorCheck {
 	check := DoctorCheck{Name: "config"}
 	if _, err := cli.Effective(); err != nil {
 		check.Status = statusFail
-		check.Message = "configuration: " + formatError(err)
+		msg, help, _ := strings.Cut(formatError(err), "\nhelp: ")
+		check.Message = "configuration: " + msg
+		check.Suggestion = help
 		if !doctorJSON {
-			printCheckFail(out, check.Message, "")
+			printCheckFail(out, check.Message, check.Suggestion)
 		}
 		return check
 	}

@@ -97,15 +97,14 @@ func TestReadConfigFile(t *testing.T) {
 				f.files[handleTestFile] = ""
 				f.modes[handleTestFile] = fs.ModeNamedPipe | 0o644
 			},
-			wantErr: "untrusted project config /work/proj/.bz.toml: not a regular file\nhelp: replace it with a regular file, " +
-				"or list /work/proj in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended",
+			wantErr: "project config /work/proj/.bz.toml is a named pipe, not a regular file\nhelp: replace it with a regular file",
 		},
 		{
 			name: "user config that is a directory is refused", kind: LayerUser, path: "/u/config.toml",
 			setup: func(f *fakeEnv) {
 				f.files["/u/config.toml/x"] = ""
 			},
-			wantErr: "reading user config /u/config.toml: not a regular file",
+			wantErr: "user config /u/config.toml is a directory, not a regular file\nhelp: replace it with a regular file",
 		},
 		{
 			name: "read error after the open", kind: LayerProject, path: handleTestFile,
@@ -124,7 +123,7 @@ func TestReadConfigFile(t *testing.T) {
 		{
 			name: "oversized file", kind: LayerProject, path: handleTestFile,
 			setup:   func(f *fakeEnv) { f.files[handleTestFile] = strings.Repeat("#", maxConfigSize+1) },
-			wantErr: "reading project config /work/proj/.bz.toml: larger than 1048576 bytes",
+			wantErr: "project config /work/proj/.bz.toml is larger than 1048576 bytes\nhelp: check that it is the intended file; bz reads config files up to 1 MiB",
 		},
 		{
 			name: "user file that is not regular", kind: LayerUser, path: "/u/config.toml",
@@ -132,7 +131,7 @@ func TestReadConfigFile(t *testing.T) {
 				f.files["/u/config.toml"] = ""
 				f.modes["/u/config.toml"] = fs.ModeNamedPipe | 0o644
 			},
-			wantErr: "reading user config /u/config.toml: not a regular file",
+			wantErr: "user config /u/config.toml is a named pipe, not a regular file\nhelp: replace it with a regular file",
 		},
 	}
 	for _, tt := range tests {
@@ -160,6 +159,7 @@ func TestReadConfigFile_IncompleteEnvironmentFailsClosed(t *testing.T) {
 	}{
 		{"no Open", func(e *Environment) { e.Open = nil }, "cannot read configuration: the environment does not provide Open"},
 		{"no EvalSymlinks", func(e *Environment) { e.EvalSymlinks = nil }, "cannot read configuration: the environment does not provide EvalSymlinks"},
+		{"no Lstat", func(e *Environment) { e.Lstat = nil }, "cannot read configuration: the environment does not provide Lstat"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

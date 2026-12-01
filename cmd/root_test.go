@@ -207,24 +207,6 @@ func TestRootCmd_OfflineAndPreferOfflineMutuallyExclusive(t *testing.T) {
 	assert.Contains(t, err.Error(), "mutually exclusive")
 }
 
-func TestRootCmd_OfflineWithBZOfflineEnv(t *testing.T) {
-	resetFlags()
-
-	// Set BZ_OFFLINE env var
-	oldVal, hadVal := os.LookupEnv("BZ_OFFLINE")
-	os.Setenv("BZ_OFFLINE", "1")
-	defer func() {
-		if hadVal {
-			os.Setenv("BZ_OFFLINE", oldVal)
-		} else {
-			os.Unsetenv("BZ_OFFLINE")
-		}
-	}()
-
-	// Even without the flag, IsOffline should return true
-	assert.True(t, cli.IsOffline(), "IsOffline should return true when BZ_OFFLINE env var is set")
-}
-
 func TestRootCmd_NewFlagsHaveCorrectDefaults(t *testing.T) {
 	resetFlags()
 

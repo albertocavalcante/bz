@@ -158,16 +158,40 @@ func TestCheckOfflineAllowed_OfflineViaEnv(t *testing.T) {
 }
 
 func TestOfflineModeError_Error(t *testing.T) {
-	err := &OfflineModeError{
-		Command:     "audit",
-		Description: "requires network access to query OSV database",
+	const head = "'bz audit' requires network access and cannot run in offline mode\n"
+	const prefer = "pass --prefer-offline to allow network access for this run"
+	tests := []struct {
+		name   string
+		source bzconfig.Source
+		want   string
+	}{
+		{
+			name:   "flag",
+			source: bzconfig.Source{Layer: bzconfig.LayerFlag, Origin: "--offline"},
+			want:   head + "note: offline mode is set by flag --offline\nhelp: run it without --offline",
+		},
+		{
+			name:   "environment",
+			source: bzconfig.Source{Layer: bzconfig.LayerEnv, Origin: "BZ_OFFLINE"},
+			want:   head + "note: offline mode is set by environment BZ_OFFLINE\nhelp: unset BZ_OFFLINE, or " + prefer,
+		},
+		{
+			name:   "user file",
+			source: bzconfig.Source{Layer: bzconfig.LayerUser, Origin: "/home/u/.config/bz/config.toml"},
+			want: head + "note: offline mode is set by user config /home/u/.config/bz/config.toml\n" +
+				`help: set [network] mode = "online" in that file, or ` + prefer,
+		},
+		{
+			name: "unknown source",
+			want: head + "help: remove --offline, unset BZ_OFFLINE, or " + prefer,
+		},
 	}
-
-	errMsg := err.Error()
-	assert.Contains(t, errMsg, "audit")
-	assert.Contains(t, errMsg, "requires network access")
-	assert.Contains(t, errMsg, "offline mode")
-	assert.Contains(t, errMsg, "[network].mode")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := &OfflineModeError{Command: "audit", Source: tt.source}
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
 }
 
 func TestOfflineModeError_Is(t *testing.T) {

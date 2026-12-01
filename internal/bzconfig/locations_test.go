@@ -177,12 +177,12 @@ func TestFindProjectConfig(t *testing.T) {
 		},
 		{
 			name: "config path that is a directory is an error", wd: "/ws",
-			files: []string{"/ws/MODULE.bazel", "/ws/.bz.toml/x"}, wantErr: "/ws/.bz.toml is not a regular file",
+			files: []string{"/ws/MODULE.bazel", "/ws/.bz.toml/x"}, wantErr: "project config /ws/.bz.toml is a directory, not a regular file\nhelp: replace it with a regular file",
 		},
 		{
 			name: "config path that is a FIFO is an error", wd: "/ws",
 			files: []string{"/ws/MODULE.bazel", "/ws/.bzconfig.toml"}, modes: map[string]fs.FileMode{"/ws/.bzconfig.toml": fs.ModeNamedPipe | 0o644},
-			wantErr: "/ws/.bzconfig.toml is not a regular file",
+			wantErr: "project config /ws/.bzconfig.toml is a named pipe, not a regular file\nhelp: replace it with a regular file",
 		},
 		{
 			name: "config that cannot be checked is an error", wd: "/ws",
@@ -237,10 +237,10 @@ func TestFindProjectConfig(t *testing.T) {
 			got, _, err := FindProjectConfig(f.env())
 			if tt.wantErr != "" {
 				require.Error(t, err)
-				if strings.HasPrefix(tt.wantErr, "both ") {
-					assert.EqualError(t, err, tt.wantErr)
-				} else {
+				if strings.HasPrefix(tt.wantErr, "checking ") {
 					assert.Contains(t, err.Error(), tt.wantErr)
+				} else {
+					assert.EqualError(t, err, tt.wantErr)
 				}
 				return
 			}

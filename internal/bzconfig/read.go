@@ -17,7 +17,8 @@ const maxConfigSize = 1 << 20
 // symbolic link is resolved first and the target is opened without
 // following links, so the checks apply to what was opened. Project files
 // must pass [CheckProjectConfigTrust]; system and user files must be
-// regular files. It reports ok=false when the file does not exist.
+// regular files. It reports ok=false when nothing exists at path; a
+// symbolic link to a missing file is an error.
 func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.FileInfo) (data []byte, ok bool, err error) {
 	var missing []string
 	if e.Open == nil {
@@ -26,19 +27,22 @@ func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.Fi
 	if e.EvalSymlinks == nil {
 		missing = append(missing, "EvalSymlinks")
 	}
+	if e.Lstat == nil {
+		missing = append(missing, "Lstat")
+	}
 	if len(missing) > 0 {
 		return nil, false, fmt.Errorf("cannot read configuration: the environment does not provide %s", strings.Join(missing, ", "))
 	}
 	target, err := e.resolve(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		return nil, false, e.missing(kind, path)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("reading %s %s: %w", kind, DisplayPath(path), cleanErr(err))
 	}
 	f, err := e.Open(target)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		return nil, false, e.missing(kind, path)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("reading %s %s: %w", kind, DisplayPath(path), cleanErr(err))
@@ -54,7 +58,7 @@ func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.Fi
 			return nil, false, err
 		}
 	} else if !fi.Mode().IsRegular() {
-		return nil, false, fmt.Errorf("reading %s %s: not a regular file", kind, DisplayPath(path))
+		return nil, false, notRegularError(kind, path, fi.Mode())
 	}
 
 	data, err = io.ReadAll(io.LimitReader(f, maxConfigSize+1))
@@ -62,7 +66,8 @@ func (e Environment) readConfigFile(kind LayerKind, path string, trusted []fs.Fi
 		return nil, false, fmt.Errorf("reading %s %s: %w", kind, DisplayPath(path), cleanErr(err))
 	}
 	if len(data) > maxConfigSize {
-		return nil, false, fmt.Errorf("reading %s %s: larger than %d bytes", kind, DisplayPath(path), maxConfigSize)
+		return nil, false, fmt.Errorf("%s %s is larger than %d bytes\nhelp: check that it is the intended file; bz reads config files up to 1 MiB",
+			kind, DisplayPath(path), maxConfigSize)
 	}
 	return data, true, nil
 }

@@ -72,16 +72,6 @@ type CommandsConfig struct {
 	Disabled []string
 }
 
-// IsOffline returns true if network mode is offline.
-func (c *Config) IsOffline() bool {
-	return c.Network.Mode == NetworkModeOffline
-}
-
-// IsPreferOffline returns true if network mode is prefer-offline.
-func (c *Config) IsPreferOffline() bool {
-	return c.Network.Mode == NetworkModePreferOffline
-}
-
 // Key names one setting, spelled as its dotted TOML key.
 type Key string
 

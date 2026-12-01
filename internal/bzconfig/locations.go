@@ -38,6 +38,8 @@ type Environment struct {
 	// Config files are read only through the handle it returns.
 	Open func(string) (fs.File, error)
 	Stat func(string) (fs.FileInfo, error)
+	// Lstat is Stat without following a final symbolic link (os.Lstat).
+	Lstat func(string) (fs.FileInfo, error)
 	// EvalSymlinks resolves symbolic links (filepath.EvalSymlinks); nil
 	// means paths are used as given.
 	EvalSymlinks func(string) (string, error)
@@ -62,6 +64,7 @@ func OSEnvironment() Environment {
 		UserHomeDir: os.UserHomeDir,
 		Open:        openNoFollow,
 		Stat:        os.Stat,
+		Lstat:       os.Lstat,
 
 		EvalSymlinks: filepath.EvalSymlinks,
 		SameFile:     os.SameFile,
@@ -134,18 +137,71 @@ func (e Environment) stat(path string) (fs.FileInfo, bool, error) {
 	}
 }
 
-// regularFile reports whether path exists as a regular file. A path that
-// exists but is not a regular file (a directory, FIFO or device) is an
-// error naming it.
-func (e Environment) regularFile(path string) (bool, error) {
-	fi, ok, err := e.stat(path)
+// lstat is stat without following a final symbolic link.
+func (e Environment) lstat(path string) (fs.FileInfo, bool, error) {
+	fi, err := e.Lstat(path)
+	switch {
+	case err == nil:
+		return fi, true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("checking %s: %w", DisplayPath(path), cleanErr(err))
+	}
+}
+
+// missing reports a config path that does not resolve to a file: absent
+// when nothing is there, and an error for a symbolic link whose target is
+// gone, so a managed file that lost its target never silently drops its
+// settings.
+func (e Environment) missing(kind LayerKind, path string) error {
+	_, ok, err := e.lstat(path)
 	if err != nil || !ok {
+		return err
+	}
+	return fmt.Errorf("%s %s is a symbolic link to a file that does not exist\nhelp: restore the file it points to, or remove the link",
+		kind, DisplayPath(path))
+}
+
+// projectFile reports whether the project config candidate path exists as
+// a regular file. Anything else that exists there (a directory, FIFO,
+// device or broken symbolic link) is an error naming it.
+func (e Environment) projectFile(path string) (bool, error) {
+	fi, ok, err := e.stat(path)
+	if err != nil {
 		return false, err
 	}
+	if !ok {
+		return false, e.missing(LayerProject, path)
+	}
 	if !fi.Mode().IsRegular() {
-		return false, fmt.Errorf("%s is not a regular file (%s)", DisplayPath(path), fi.Mode().Type())
+		return false, notRegularError(LayerProject, path, fi.Mode())
 	}
 	return true, nil
+}
+
+// notRegularError reports a config path that exists but is not a regular
+// file.
+func notRegularError(kind LayerKind, path string, mode fs.FileMode) error {
+	return fmt.Errorf("%s %s is %s, not a regular file\nhelp: replace it with a regular file",
+		kind, DisplayPath(path), describeType(mode))
+}
+
+func describeType(mode fs.FileMode) string {
+	switch {
+	case mode.IsDir():
+		return "a directory"
+	case mode&fs.ModeNamedPipe != 0:
+		return "a named pipe"
+	case mode&fs.ModeSocket != 0:
+		return "a socket"
+	case mode&fs.ModeDevice != 0:
+		return "a device"
+	case mode&fs.ModeSymlink != 0:
+		return "a symbolic link"
+	default:
+		return "a special file"
+	}
 }
 
 // SystemConfigPath returns the system-wide config file:
@@ -287,11 +343,11 @@ func FindProjectConfig(e Environment) (string, []string, error) {
 	for _, dir := range dirs {
 		primary := filepath.Join(dir, ProjectConfigName)
 		legacy := filepath.Join(dir, LegacyProjectConfigName)
-		hasPrimary, err := e.regularFile(primary)
+		hasPrimary, err := e.projectFile(primary)
 		if err != nil {
 			return "", warnings, err
 		}
-		hasLegacy, err := e.regularFile(legacy)
+		hasLegacy, err := e.projectFile(legacy)
 		if err != nil {
 			return "", warnings, err
 		}

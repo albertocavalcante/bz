@@ -64,7 +64,7 @@ func TestLoad_OversizedFileIsAnError(t *testing.T) {
 	f := newFakeEnv()
 	f.files[projectFile] = strings.Repeat("#", maxConfigSize+1)
 	_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
-	require.EqualError(t, err, "reading project config /work/proj/.bz.toml: larger than 1048576 bytes")
+	require.EqualError(t, err, "project config /work/proj/.bz.toml is larger than 1048576 bytes\nhelp: check that it is the intended file; bz reads config files up to 1 MiB")
 }
 
 func TestLoad_NonRegularUserFileIsAnError(t *testing.T) {
@@ -72,7 +72,7 @@ func TestLoad_NonRegularUserFileIsAnError(t *testing.T) {
 	f.files[userFile] = ""
 	f.modes[userFile] = fs.ModeNamedPipe | 0o644
 	_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
-	require.EqualError(t, err, "reading user config /home/u/.config/bz/config.toml: not a regular file")
+	require.EqualError(t, err, "user config /home/u/.config/bz/config.toml is a named pipe, not a regular file\nhelp: replace it with a regular file")
 }
 
 func TestLoad_WarningsAreReturned(t *testing.T) {
