@@ -186,8 +186,10 @@ still apply verified upgrades for other modules.
 the highest one. The version must be listed in the registry's metadata, must not
 be yanked (equivalent build spellings count, as Bazel compares them), and must be
 newer than the version in `MODULE.bazel` by Bazel version order; otherwise the
-command stops before any edit and says why. Asking for the version already in
-`MODULE.bazel` changes nothing.
+command stops before any edit and says why, naming the registry and the nearest
+versions it has, or the file and line that declares the dependency. Asking for
+the version already in `MODULE.bazel` changes nothing. Naming a module twice, or
+asking for a version of a `bazel_dep` that has none, is an error.
 
 `bz mod update` leaves alone a module that has one of these overrides, and
 `bz mod outdated` shows it as `overridden (<kind>)` without asking the registry:

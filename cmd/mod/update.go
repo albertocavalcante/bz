@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	ast "github.com/albertocavalcante/go-bzlmod-ast"
 	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
@@ -99,6 +101,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if _, dup := targets[name]; dup {
+			return fmt.Errorf("%s is named more than once in the arguments\nhelp: name each module once, with at most one @version", name)
+		}
 		targets[name] = want
 	}
 
@@ -140,11 +145,15 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	for _, dep := range deps {
 		name := dep.Name.String()
-		if _, named := targets[name]; !named || dep.Version.String() == "" {
+		want, named := targets[name]
+		if !named || (dep.Version.String() == "" && want == "") {
 			continue
 		}
 		if ov, ok := f.VersionOverride(name); ok {
 			return overrideRefusal(name, ov, filepath.Base(modulePath))
+		}
+		if dep.Version.String() == "" {
+			return fmt.Errorf("cannot update %s to %s: its bazel_dep at %s has no version argument to change\nhelp: add version = %q to that bazel_dep by hand", name, want, depLocation(ws, f, dep), want)
 		}
 	}
 
@@ -200,7 +209,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		}
 
 		if want := targets[name]; want != "" {
-			if info.latest, info.updateType, err = chosenUpgrade(name, current, want, meta); err != nil {
+			if info.latest, info.updateType, err = chosenUpgrade(name, current, want, depLocation(ws, f, dep), meta); err != nil {
 				return err
 			}
 			updates = append(updates, info)
@@ -284,16 +293,24 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 }
 
 // chosenUpgrade checks a version asked for as <module>@<version>: it must be a
-// non-yanked registry version that is newer than current in Bazel order.
-func chosenUpgrade(name, current, want string, meta *registry.Metadata) (string, version.UpdateType, error) {
+// non-yanked registry version that is newer than current, declared at where,
+// in Bazel order.
+func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (string, version.UpdateType, error) {
+	refuse := func(why, help string) error {
+		registryURL, err := resolvedRegistryURL()
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("cannot update %s to %s: %s\n  registry: %q\n  help: %s", name, want, why, bzconfig.RedactURL(registryURL), help)
+	}
 	if !slices.Contains(meta.Versions, want) {
-		return "", version.None, fmt.Errorf("cannot update %s to %s: the registry has no such version\nhelp: bz mod info %s lists the versions it has", name, want, name)
+		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, want))
 	}
 	if reason, yanked := version.YankLookup(meta.YankedVersions)(want); yanked {
-		return "", version.None, fmt.Errorf("cannot update %s to %s: the registry yanked it: %s\nhelp: bz mod info %s lists the versions it has", name, want, display.Escape(reason), name)
+		return "", version.None, refuse("the registry yanked it: "+display.Escape(reason), nearestVersions(meta, want))
 	}
 	if _, err := bazelversion.Parse(current); err == nil && bazelversion.Compare(want, current) < 0 {
-		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s in MODULE.bazel, and bz mod update does not downgrade\nhelp: set the version in MODULE.bazel by hand", name, want, current)
+		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s, declared at %s, and bz mod update does not downgrade\nhelp: set the version at %s by hand", name, want, current, where, where)
 	}
 	// With want as the only candidate, RegistryUpgrade classifies the bump and
 	// checks that bz's MODULE.bazel parser accepts the version.
@@ -302,6 +319,31 @@ func chosenUpgrade(name, current, want string, meta *registry.Metadata) (string,
 		return "", version.None, fmt.Errorf("cannot update %s to %s: %w", name, want, err)
 	}
 	return latest, kind, nil
+}
+
+// nearestVersions suggests up to two usable registry versions on each side of
+// want in Bazel order.
+func nearestVersions(meta *registry.Metadata, want string) string {
+	yanked := version.YankLookup(meta.YankedVersions)
+	var usable []string
+	for _, v := range meta.Versions {
+		if _, y := yanked(v); !y && version.Check(v) == nil {
+			usable = append(usable, v)
+		}
+	}
+	if len(usable) == 0 {
+		return "the registry lists no version bz can use"
+	}
+	slices.SortFunc(usable, bazelversion.Compare)
+	i, _ := slices.BinarySearchFunc(usable, want, bazelversion.Compare)
+	near := usable[max(0, i-2):min(len(usable), i+2)]
+	return "the nearest versions it has are " + strings.Join(near, ", ")
+}
+
+// depLocation renders where dep is declared as file:line:column.
+func depLocation(ws *module.Workspace, f *module.File, dep *ast.BazelDep) string {
+	o := f.OriginOf(dep)
+	return fmt.Sprintf("%s:%d:%d", ws.RelPath(o), o.Pos.Start.Line, o.Pos.Start.Column)
 }
 
 // registryUpgradeError explains why the chosen version cannot be applied.
