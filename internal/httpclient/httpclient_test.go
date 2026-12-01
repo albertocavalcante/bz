@@ -97,9 +97,28 @@ func TestDisplayURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := DisplayURL(tt.in); got != tt.want {
-				t.Errorf("DisplayURL(%q) = %q, want %q", tt.in, got, tt.want)
+			if got := displayURL(tt.in); got != tt.want {
+				t.Errorf("displayURL(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckRedirect_MessageShape(t *testing.T) {
+	t.Parallel()
+	first, _ := http.NewRequest(http.MethodGet, "http://a.test/x", nil)
+	next, _ := http.NewRequest(http.MethodGet, "http://b.test/y?token=secret", nil)
+	via := []*http.Request{first}
+
+	single := RedirectPolicy{Subject: "thing"}.CheckRedirect(next, via)
+	if want := `redirect leaves the thing origin: "http://a.test/x" -> "http://b.test/y"`; single == nil || single.Error() != want {
+		t.Errorf("without Help: error = %v, want %q", single, want)
+	}
+
+	full := RedirectPolicy{Subject: "thing", Help: "do this"}.CheckRedirect(next, via)
+	want := "redirect leaves the thing origin: \"http://a.test/x\" -> \"http://b.test/y\"\n" +
+		"note: only redirects within the same scheme, host and port are followed\nhelp: do this"
+	if full == nil || full.Error() != want {
+		t.Errorf("with Help: error = %v, want %q", full, want)
 	}
 }

@@ -27,7 +27,9 @@ var (
 	auditAllowUnchecked bool
 )
 
-// osvClient is the OSV API client, can be overridden for testing.
+// osvClient is the OSV API client, can be overridden for testing. It is built
+// at package init, so its transport is cloned before a test replaces
+// http.DefaultTransport; tests that count OSV requests must set osvClient.
 var osvClient osv.Client = osv.NewClient()
 
 var auditCmd = &cobra.Command{

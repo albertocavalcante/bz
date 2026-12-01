@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -194,13 +195,11 @@ func NewClient(opts ...ClientOption) *HTTPClient {
 	return c
 }
 
-// redirectPolicy is the OSV client's redirect rule. api.osv.dev does not
-// redirect, so a redirect is a proxy or an attacker choosing where the package
-// name and version go.
-var redirectPolicy = httpclient.RedirectPolicy{
-	Subject: "OSV API",
-	Help:    "check for a proxy or captive portal on this network; api.osv.dev does not redirect",
-}
+// redirectPolicy is the OSV client's redirect rule. The default endpoint is
+// https and does not redirect, so a redirect is a proxy or an attacker choosing
+// where the package name and version go. The error stays one line (no Help)
+// because bz audit prints it once per module.
+var redirectPolicy = httpclient.RedirectPolicy{Subject: "OSV API"}
 
 // Query checks a package for known vulnerabilities. The ecosystem is required.
 func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string) ([]Vulnerability, error) {
@@ -242,7 +241,7 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 	if len(data) > maxResponseBytes {
-		return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit", maxResponseBytes)
+		return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit (a proxy or captive portal may be answering)", maxResponseBytes)
 	}
 	var queryResp QueryResponse
 	if err := json.Unmarshal(data, &queryResp); err != nil {
@@ -253,14 +252,19 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 }
 
 // statusError describes a non-200 response. The body is untrusted text of
-// unbounded size, so at most maxErrorBodyShown bytes of it are shown, escaped by DisplayPath.
+// unbounded size, so at most maxErrorBodyShown bytes of it are shown, escaped by DisplayPath, cut at a character boundary.
 func statusError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyShown+1))
 	note := ""
 	if len(body) > maxErrorBodyShown {
-		body = body[:maxErrorBodyShown]
-		note = fmt.Sprintf(" (body truncated to %d bytes)", maxErrorBodyShown)
+		cut := maxErrorBodyShown
+		for cut > 0 && !utf8.RuneStart(body[cut]) {
+			cut--
+		}
+		body = body[:cut]
+		note = fmt.Sprintf(" (body truncated to %d bytes)", cut)
 	}
+	body = bytes.TrimRight(body, " \t\r\n")
 	return fmt.Errorf("OSV API returned status %d: %s%s", resp.StatusCode, bzconfig.DisplayPath(string(body)), note)
 }
 

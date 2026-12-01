@@ -49,7 +49,9 @@ type RedirectPolicy struct {
 	// AllowHTTPSUpgrade also follows http to https on the same host and the
 	// default https port (bcr.bazel.build redirects http requests this way).
 	AllowHTTPSUpgrade bool
-	// Help is the help line for a refused redirect, without "help: ".
+	// Help is the help line for a refused redirect, without "help: ". When it
+	// is empty the error is a single line, for callers that print one error
+	// per item and must not repeat a note and help for each.
 	Help string
 }
 
@@ -62,12 +64,15 @@ func (p RedirectPolicy) CheckRedirect(req *http.Request, via []*http.Request) er
 	if p.allowed(first, prev, req.URL) {
 		return nil
 	}
+	msg := fmt.Sprintf("redirect leaves the %s origin: %s -> %s", p.Subject, quoteURL(first.String()), quoteURL(req.URL.String()))
+	if p.Help == "" {
+		return errors.New(msg)
+	}
 	scope := "the same scheme, host and port"
 	if p.AllowHTTPSUpgrade {
 		scope += ", or from http to https on the same host,"
 	}
-	return fmt.Errorf("redirect leaves the %s origin: %s -> %s\nnote: only redirects within %s are followed\nhelp: %s",
-		p.Subject, QuoteURL(first.String()), QuoteURL(req.URL.String()), scope, p.Help)
+	return fmt.Errorf("%s\nnote: only redirects within %s are followed\nhelp: %s", msg, scope, p.Help)
 }
 
 func (p RedirectPolicy) allowed(first, prev, next *url.URL) bool {
@@ -93,10 +98,10 @@ func origin(u *url.URL) string {
 	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
-// DisplayURL redacts credentials and drops the query and fragment, which may
+// displayURL redacts credentials and drops the query and fragment, which may
 // hold signed-URL secrets. A string that does not parse is cut at the first
 // '?' or '#' instead of being shown whole.
-func DisplayURL(raw string) string {
+func displayURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		if i := strings.IndexAny(raw, "?#"); i >= 0 {
@@ -108,10 +113,10 @@ func DisplayURL(raw string) string {
 	return bzconfig.RedactURL(u.String())
 }
 
-// QuoteURL is DisplayURL, quoted: %q escapes the control and bidirectional
+// quoteURL is displayURL, quoted: %q escapes the control and bidirectional
 // characters a Location header from the network may carry.
-func QuoteURL(raw string) string {
-	return fmt.Sprintf("%q", DisplayURL(raw))
+func quoteURL(raw string) string {
+	return fmt.Sprintf("%q", displayURL(raw))
 }
 
 // RedactError copies URL errors with display-safe URLs while preserving the
@@ -121,5 +126,5 @@ func RedactError(err error) error {
 	if !errors.As(err, &urlErr) {
 		return err
 	}
-	return &url.Error{Op: urlErr.Op, URL: DisplayURL(urlErr.URL), Err: RedactError(urlErr.Err)}
+	return &url.Error{Op: urlErr.Op, URL: displayURL(urlErr.URL), Err: RedactError(urlErr.Err)}
 }
