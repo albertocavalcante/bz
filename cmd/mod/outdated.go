@@ -58,6 +58,9 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(f.Deps) == 0 {
+		if outdatedJSON {
+			return printOutdatedJSON(cmd.OutOrStdout(), []OutdatedDep{})
+		}
 		fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found in MODULE.bazel")
 		return nil
 	}

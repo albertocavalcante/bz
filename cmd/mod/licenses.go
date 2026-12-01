@@ -82,8 +82,10 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Check if there are no dependencies
 	if len(f.Deps) == 0 {
+		if licensesJSON {
+			return printLicensesJSON(cmd.OutOrStdout(), []ModuleLicense{})
+		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found.")
 		return err
 	}

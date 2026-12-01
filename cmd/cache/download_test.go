@@ -397,3 +397,46 @@ func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
 	assert.Contains(t, result.Errors[0], registryURL.Scheme+"://xxxxx@")
 	assert.NotContains(t, result.Errors[0], secret)
 }
+
+func TestDownloadCmd_EmptyWorkspace(t *testing.T) {
+	for _, asJSON := range []bool{true, false} {
+		name := "text"
+		if asJSON {
+			name = "json"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"),
+				[]byte("module(name = \"demo\", version = \"1.0.0\")\n"), 0o644))
+			t.Chdir(dir)
+
+			registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{})
+			cacheDir := t.TempDir()
+
+			downloadAll = false
+			downloadJSON = false
+			cmd := resetDownloadCmd()
+			args := []string{"--registry=" + registryDir, "--cache-dir=" + cacheDir}
+			if asJSON {
+				args = append(args, "--json")
+			}
+			var stdout bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetArgs(args)
+
+			require.NoError(t, cmd.Execute())
+			if asJSON {
+				assert.JSONEq(t, `{"downloaded":0,"failed":0,"modules":[],"cache_dir":`+quoteJSON(t, cacheDir)+`}`, stdout.String())
+			} else {
+				assert.Equal(t, "No dependencies found in MODULE.bazel\n", stdout.String())
+			}
+		})
+	}
+}
+
+func quoteJSON(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	require.NoError(t, err)
+	return string(b)
+}
