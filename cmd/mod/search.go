@@ -3,11 +3,14 @@ package mod
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/registry"
 	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
@@ -65,12 +68,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	results, err := registry.Search(ctx, reg, query)
 	if err != nil {
 		if errors.Is(err, registry.ErrListingNotSupported) {
-			fmt.Fprintf(cmd.OutOrStdout(), "Registry %s does not support module listing.\n", reg)
-			fmt.Fprintf(cmd.OutOrStdout(), "\nFor HTTP registries, ensure one of:\n")
-			fmt.Fprintf(cmd.OutOrStdout(), "  - Directory listing is enabled (Apache/nginx autoindex)\n")
-			fmt.Fprintf(cmd.OutOrStdout(), "  - An index.json file exists at %s\n", registry.ModulesIndexPath())
-			fmt.Fprintf(cmd.OutOrStdout(), "\nYou can still use 'bz mod info <module>' if you know the module name.\n")
-			return nil
+			return listingNotSupported(reg)
 		}
 		return fmt.Errorf("search failed: %w", err)
 	}
@@ -126,4 +124,17 @@ func truncateRunes(s string, limit int) string {
 		return s
 	}
 	return string(r[:limit-3]) + "..."
+}
+
+// listingNotSupported explains why a registry cannot be searched. The Bazel
+// Central Registry serves neither of the listings bz can read.
+func listingNotSupported(reg registry.Registry) error {
+	shown := bzconfig.RedactURL(reg.String())
+	help := "use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json"
+	if strings.TrimSuffix(shown, "/") == registry.DefaultBCR {
+		help = "browse https://registry.bazel.build to find a module, then use `bz mod info <module>`; or search a mirror that provides modules/index.json"
+	}
+	return fmt.Errorf("cannot search %s: it does not support module listing\n"+
+		"note: bz searches by listing a registry's modules, which needs %s or a web server directory listing (Apache or nginx autoindex)\n"+
+		"help: %s", display.Escape(shown), registry.ModulesIndexPath(), help)
 }

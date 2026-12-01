@@ -2,6 +2,8 @@ package mod
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -68,4 +71,30 @@ func TestSearchCmd_VerboseShowsLatestStable(t *testing.T) {
 
 	require.NoError(t, runSearch(searchCmd, []string{"rules_go"}))
 	assert.Regexp(t, `rules_go\s+1\.10\.0\n`, out.String())
+}
+
+func TestSearchCmd_RegistryWithoutListingFails(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
+	registryFlag, searchLimit, searchVerbose = srv.URL, 20, false
+	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+	var out bytes.Buffer
+	searchCmd.SetOut(&out)
+	defer searchCmd.SetOut(os.Stdout)
+
+	err := runSearch(searchCmd, []string{"rules"})
+
+	require.EqualError(t, err, "cannot search "+srv.URL+": it does not support module listing\n"+
+		"note: bz searches by listing a registry's modules, which needs modules/index.json or a web server directory listing (Apache or nginx autoindex)\n"+
+		"help: use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json")
+	assert.Empty(t, out.String(), "the reason is the error, not extra output")
+}
+
+func TestListingNotSupported_PointsAtTheBCRBrowser(t *testing.T) {
+	err := listingNotSupported(registry.NewHTTPRegistry(registry.DefaultBCR))
+
+	assert.EqualError(t, err, "cannot search https://bcr.bazel.build: it does not support module listing\n"+
+		"note: bz searches by listing a registry's modules, which needs modules/index.json or a web server directory listing (Apache or nginx autoindex)\n"+
+		"help: browse https://registry.bazel.build to find a module, then use `bz mod info <module>`; or search a mirror that provides modules/index.json")
 }
