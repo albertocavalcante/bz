@@ -98,7 +98,7 @@ Checks performed:
   - MODULE.bazel, searched upward from the current directory; its directory
     is the workspace root for the next checks
   - .bazelversion in the workspace root (a warning when missing)
-  - Bzlmod enabled status
+  - Bzlmod status from the workspace .bazelrc and the files it imports
   - Registry connectivity (skipped in offline mode or with an invalid
     configuration)
 
@@ -129,7 +129,10 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	bazelCheck, bazelVersion := checkBazelInstalled(ctx, out)
 	configCheck := checkConfig(out)
 	moduleCheck, root := checkModuleBazel(out)
-	versionFileCheck, _ := checkBazelVersion(out, root)
+	versionFileCheck, pinned := checkBazelVersion(out, root)
+	if bazelVersion == "" {
+		bazelVersion = pinned
+	}
 	checks := []DoctorCheck{
 		bazelCheck,
 		configCheck,
@@ -295,62 +298,40 @@ func checkBazelVersion(out io.Writer, root string) (DoctorCheck, string) {
 	return check, version
 }
 
+// checkBzlmodEnabled reports what the workspace .bazelrc says about Bzlmod
+// for builds, and falls back to the Bazel version's default. User and system
+// rc files are not read.
 func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
-	check := DoctorCheck{
-		Name: "bzlmod_enabled",
-	}
+	check := DoctorCheck{Name: "bzlmod_enabled"}
+	defer func() { printCheck(out, check) }()
 
-	// Check if .bazelrc exists and contains --enable_bzlmod
-	bazelrcContent, err := os.ReadFile(filepath.Join(root, ".bazelrc"))
-	if err == nil {
-		// Check for --enable_bzlmod in .bazelrc
-		if strings.Contains(string(bazelrcContent), "--enable_bzlmod") {
-			check.Status = statusPass
-			check.Message = "Bzlmod enabled in .bazelrc"
-			if !doctorJSON {
-				printCheckPass(out, check.Message)
-			}
-			return check
-		}
-
-		// Check for --noenable_bzlmod (explicitly disabled)
-		if strings.Contains(string(bazelrcContent), "--noenable_bzlmod") {
-			check.Status = statusFail
-			check.Message = "Bzlmod explicitly disabled in .bazelrc"
-			check.Suggestion = "Remove --noenable_bzlmod from .bazelrc or change to --enable_bzlmod"
-			if !doctorJSON {
-				printCheckFail(out, check.Message, check.Suggestion)
-			}
-			return check
-		}
-	}
-
-	// Bazel 7+ has bzlmod enabled by default
-	if isBazel7OrNewer(bazelVersion) {
-		check.Status = statusPass
-		check.Message = "Bzlmod enabled (default in Bazel 7+)"
-		if !doctorJSON {
-			printCheckPass(out, check.Message)
-		}
-		return check
-	}
-
-	// Bazel 6.x needs explicit --enable_bzlmod
-	if bazelVersion != "" {
+	setting, err := readBzlmodSetting(root)
+	switch {
+	case err != nil:
 		check.Status = statusFail
-		check.Message = "Bzlmod not explicitly enabled (Bazel < 7)"
+		check.Message = "Cannot evaluate the workspace .bazelrc: " + err.Error()
+		check.Suggestion = "Bazel reports the same problem; fix the file it names"
+	case setting.uncertain != "":
+		check.Status = statusWarn
+		check.Message = "Bzlmod status unknown: " + setting.uncertain + " uses --config or a version-conditional import, which bz does not evaluate"
+		check.Suggestion = "Run 'bazel info --announce_rc' to see the options Bazel applies"
+	case setting.set && setting.enabled:
+		check.Status = statusPass
+		check.Message = "Bzlmod enabled by " + setting.where
+	case setting.set:
+		check.Status = statusFail
+		check.Message = "Bzlmod disabled by " + setting.where
+		check.Suggestion = "Remove --noenable_bzlmod or --enable_bzlmod=false from that line"
+	case isBazel7OrNewer(bazelVersion):
+		check.Status = statusPass
+		check.Message = "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"
+	case bazelVersion != "" && majorVersion(bazelVersion) >= 0:
+		check.Status = statusFail
+		check.Message = fmt.Sprintf("Bzlmod not enabled: Bazel %s needs --enable_bzlmod", display.Escape(bazelVersion))
 		check.Suggestion = "Add 'common --enable_bzlmod' to .bazelrc"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
-		return check
-	}
-
-	// Unknown version, can't determine
-	check.Status = statusPass
-	check.Message = "Bzlmod enabled (assumed)"
-	if !doctorJSON {
-		printCheckPass(out, check.Message)
+	default:
+		check.Status = statusWarn
+		check.Message = "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"
 	}
 	return check
 }
@@ -550,21 +531,16 @@ func parseBazelVersion(output string) (string, error) {
 
 // isBazel7OrNewer returns true if the version is 7.0.0 or newer.
 func isBazel7OrNewer(version string) bool {
-	if version == "" {
-		return false
-	}
+	return majorVersion(version) >= 7
+}
 
-	// Extract major version
-	parts := strings.Split(version, ".")
-	if len(parts) < 1 {
-		return false
+// majorVersion returns the major number of a version such as "7.4.1", or -1
+// for a version without one, such as "latest" in .bazelversion.
+func majorVersion(version string) int {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	if err != nil || n < 0 {
+		return -1
 	}
-
-	majorStr := parts[0]
-	major, err := strconv.Atoi(majorStr)
-	if err != nil {
-		return false
-	}
-
-	return major >= 7
+	return n
 }

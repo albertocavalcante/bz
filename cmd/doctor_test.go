@@ -463,7 +463,7 @@ func TestDoctorCmd_BzlmodEnabledCheck_Bazel6WithoutExplicitEnable(t *testing.T) 
 	require.Error(t, err) // Should return error when issues found
 
 	output := buf.String()
-	assert.Contains(t, output, "Bzlmod not explicitly enabled")
+	assert.Contains(t, output, "Bzlmod not enabled: Bazel 6.4.0 needs --enable_bzlmod")
 }
 
 func TestDoctorCmd_RegistryConnectivityCheck_Reachable(t *testing.T) {
@@ -1070,8 +1070,8 @@ func TestDoctorCmd_FindsWorkspaceRootUpward(t *testing.T) {
 	assert.Equal(t, DoctorCheck{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"}, moduleCheck)
 	assert.Equal(t, workspace, gotRoot)
 	assert.Equal(t, DoctorCheck{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"}, versionCheck)
-	assert.Equal(t, DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod explicitly disabled in .bazelrc",
-		Suggestion: "Remove --noenable_bzlmod from .bazelrc or change to --enable_bzlmod"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned))
+	assert.Equal(t, DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod disabled by .bazelrc:2",
+		Suggestion: "Remove --noenable_bzlmod or --enable_bzlmod=false from that line"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned))
 }
 
 func TestCheckBazelVersion(t *testing.T) {
@@ -1107,8 +1107,28 @@ func TestCheckBazelVersion(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
-// Offline, doctor locates bazel but does not run it.
-func TestDoctorCmd_OfflineJSON_DoesNotRunBazel(t *testing.T) {
+// Without a .bazelrc setting, the Bazel version decides; an unknown version
+// is reported as unknown, not as enabled.
+func TestCheckBzlmodEnabled_Default(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    DoctorCheck
+	}{
+		{"7.0.0", DoctorCheck{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"}},
+		{"6.4.0", DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod not enabled: Bazel 6.4.0 needs --enable_bzlmod", Suggestion: "Add 'common --enable_bzlmod' to .bazelrc"}},
+		{"latest", DoctorCheck{Name: "bzlmod_enabled", Status: statusWarn, Message: "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"}},
+		{"", DoctorCheck{Name: "bzlmod_enabled", Status: statusWarn, Message: "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"}},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			quietDoctor(t)
+			assert.Equal(t, tc.want, checkBzlmodEnabled(io.Discard, t.TempDir(), tc.version))
+		})
+	}
+}
+
+// Offline, doctor does not run bazel; the pinned .bazelversion then decides
+// the Bzlmod default.
+func TestDoctorCmd_OfflineJSON_UsesPinnedVersion(t *testing.T) {
 	quietDoctor(t)
 	t.Setenv("BZ_OFFLINE", "1")
 	tmpDir := setupDoctorTest(t)
@@ -1133,7 +1153,7 @@ func TestDoctorCmd_OfflineJSON_DoesNotRunBazel(t *testing.T) {
 		{Name: "config", Status: statusPass, Message: "Configuration loaded"},
 		{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"},
 		{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"},
-		{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (assumed)"},
+		{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"},
 		{Name: "registry_connectivity", Status: statusSkipped, Message: "Registry connectivity (skipped - offline mode)"},
 	}}, result)
 	assert.False(t, runner.Ran, "bazel was run in offline mode")
