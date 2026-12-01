@@ -43,6 +43,7 @@ func TestAffects(t *testing.T) {
 		{"listed version", osv.Vulnerability{Affected: []string{"3.0.0"}, Ranges: fixedIn("1.0")}, "3.0.0", true, ""},
 		{"unlisted version", osv.Vulnerability{Affected: []string{"3.0.0"}, Ranges: fixedIn("1.0")}, "3.0.1", false, ""},
 		{"GIT range with a fix skipped", osv.Vulnerability{Ranges: append(fixedIn("1.0.2"), gitFixed)}, "1.0.3", false, ""},
+		{"range without a type", osv.Vulnerability{ID: "GHSA-x", Ranges: []osv.Range{{Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.0"}}}}}, "0.5", false, "OSV record GHSA-x has a range with no type"},
 		{"ECOSYSTEM range", osv.Vulnerability{ID: "PYSEC-x", Ranges: []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "3.0rc1"}, {Fixed: "3.0.2"}}}}}, "3.0.1", false, "OSV record PYSEC-x uses ECOSYSTEM ranges, whose version order bz cannot reproduce"},
 		{"last_affected", osv.Vulnerability{ID: "GHSA-x", Ranges: events(osv.Event{Introduced: "0"}, osv.Event{LastAffected: "1.2.3"})}, "1.2.3.bcr.1", false, "OSV record GHSA-x ends a range with last_affected or limit, which can leave affected versions out"},
 		{"limit", osv.Vulnerability{ID: "GHSA-x", Ranges: events(osv.Event{Introduced: "0"}, osv.Event{Limit: "1.5.0"})}, "1.5.0", false, "OSV record GHSA-x ends a range with last_affected or limit, which can leave affected versions out"},
@@ -77,6 +78,7 @@ func TestFixedVersion(t *testing.T) {
 		{"fix on the second branch", osv.Vulnerability{Ranges: twoBranches}, "1.3.1", "1.3.2", ""},
 		{"fix that a later range affects", osv.Vulnerability{Ranges: append(fixedIn("1.1"), events(osv.Event{Introduced: "1.1"}, osv.Event{Fixed: "1.2"})...)}, "1.0", "1.2", ""},
 		{"unfixed", osv.Vulnerability{Ranges: events(osv.Event{Introduced: "1.0"})}, "1.5", "", ""},
+		{"listed version past every SEMVER fix, never a GIT commit", osv.Vulnerability{Affected: []string{"1.5"}, Ranges: append(fixedIn("1.0"), osv.Range{Type: "GIT", Events: []osv.Event{{Introduced: "c1"}, {Fixed: "abcdef1"}}})}, "1.5", "", ""},
 		{"current outside the ranges", osv.Vulnerability{ID: "GHSA-x", Ranges: events(osv.Event{Introduced: "2.0"}, osv.Event{Fixed: "2.1"})}, "1.0", "", "OSV record GHSA-x does not cover 1.0 in Bazel version order"},
 		{"no data for the package", osv.Vulnerability{ID: "GHSA-x"}, "1.0", "", "OSV record GHSA-x lists no affected versions for this package"},
 		{"ECOSYSTEM range", osv.Vulnerability{ID: "GHSA-x", Ranges: []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.0"}}}}}, "1.0", "", "OSV record GHSA-x uses ECOSYSTEM ranges, whose version order bz cannot reproduce"},
@@ -109,6 +111,7 @@ func TestSuggestFix(t *testing.T) {
 		"down":      {Versions: []string{"0.9", "1.1", "1.2"}},
 		"build":     {Versions: []string{"1.0", "1.1+bcr.1", "1.2"}, YankedVersions: map[string]string{"1.1": "broken"}},
 		"bad.name.": {Versions: []string{"1.0", "1.1"}},
+		"badevent":  {Versions: []string{"1.0", "1.1"}},
 	})
 	tests := []struct {
 		name, module, current, setting string
@@ -179,6 +182,11 @@ func TestSuggestFix(t *testing.T) {
 			"ecosystem-specific versions", "rules_go", "0.46.0", "",
 			[]osv.Vulnerability{{ID: "GHSA-x", Ranges: []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "0.50.0"}}}}}},
 			AuditFix{Problem: "cannot compare versions: OSV record GHSA-x uses ECOSYSTEM ranges, whose version order bz cannot reproduce"},
+		},
+		{
+			"candidate that cannot be compared", "badevent", "1.0", "",
+			[]osv.Vulnerability{{Affected: []string{"1.0"}, Ranges: events(osv.Event{Introduced: "1.0_beta"})}},
+			AuditFix{Problem: `cannot compare versions: "1.0_beta" is not a Bazel version`},
 		},
 		{
 			"bazel_dep without a version", "rules_go", "", "",

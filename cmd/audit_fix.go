@@ -71,6 +71,8 @@ func orderable(v *osv.Vulnerability) error {
 			if !slices.ContainsFunc(r.Events, func(e osv.Event) bool { return e.Fixed != "" }) {
 				return fmt.Errorf("OSV record %s has a GIT range with no fixed commit", v.ID)
 			}
+		case "":
+			return fmt.Errorf("OSV record %s has a range with no type", v.ID)
 		default:
 			return fmt.Errorf("OSV record %s uses %s ranges, whose version order bz cannot reproduce", v.ID, r.Type)
 		}
@@ -251,9 +253,8 @@ func suggestFix(ctx context.Context, reg registry.Registry, name, current string
 		return fix
 	}
 	fix.Latest = latest
-	switch ok, err := unaffected(latest); {
-	case err != nil:
-		fix.Problem = "cannot compare versions: " + err.Error()
+	// lowestUnaffected found a target, so every range parsed: this cannot fail.
+	switch ok, _ := unaffected(latest); {
 	case !ok:
 		fix.Problem = fmt.Sprintf("bz mod update would move to %s, which is still affected; set the version in MODULE.bazel", latest)
 	case coord.ValidateModuleName(name) != nil:
