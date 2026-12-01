@@ -984,25 +984,43 @@ bazel_dep(name = "lib", version = LIB_VERSION)
 		"and override calls as literals, in calls at the top level of the file")
 }
 
+// Bazel ignores include(..., dev_dependency = True) in a registry module and
+// rejects any other include() there.
 func TestSBOMCmd_RegistryModuleInclude(t *testing.T) {
 	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
 
 bazel_dep(name = "incmod", version = "1.0.0")
 `)
-	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"incmod": {versions: []string{"1.0.0"}}})
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"incmod": {versions: []string{"1.0.0"}}, "base": {versions: []string{"1.0"}}})
 	moduleFile := filepath.Join(registryDir, "modules", "incmod", "1.0.0", "MODULE.bazel")
-	require.NoError(t, os.WriteFile(moduleFile,
-		[]byte(`module(name = "incmod", version = "1.0.0")`+"\n"+`include("//:x.MODULE.bazel")`+"\n"), 0o644))
-	resetSBOMFlags()
-	cli.Global.Registry = registryDir
-	t.Cleanup(resetSBOMFlags)
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+	run := func(include string) ([]string, error) {
+		require.NoError(t, os.WriteFile(moduleFile, []byte(`module(name = "incmod", version = "1.0.0")`+"\n"+
+			include+"\n"+`bazel_dep(name = "base", version = "1.0")`+"\n"), 0o644))
+		resetSBOMFlags()
+		cli.Global.Registry = registryDir
+		var buf bytes.Buffer
+		sbomCmd.SetOut(&buf)
+		if err := sbomCmd.RunE(sbomCmd, []string{}); err != nil {
+			return nil, err
+		}
+		packages, _ := spdxSummary(t, buf.Bytes())
+		for i, p := range packages {
+			packages[i], _, _ = strings.Cut(p, " ")
+		}
+		return packages, nil
+	}
 
-	err := sbomCmd.RunE(sbomCmd, []string{})
+	packages, err := run(`include("//:dev.MODULE.bazel", dev_dependency = True)`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"my_module@1.0.0", "base@1.0", "incmod@1.0.0"}, packages)
 
+	_, err = run(`include("//:x.MODULE.bazel")`)
 	require.EqualError(t, err, "cannot resolve the dependencies in "+filepath.Join(tmpDir, "MODULE.bazel")+
 		": build dependency graph: fetch incmod@1.0.0: parse local module file "+moduleFile+
-		": unsupported MODULE.bazel directive: include\n"+
-		"help: a module from a registry cannot use include(); report it to the module's maintainers or to the registry")
+		": include() directive found at MODULE.bazel:2:1, but it can only be used in the root module or in modules with non-registry overrides\n"+
+		"help: Bazel rejects this module file too; report it to the module's maintainers or to the registry")
 }
 
 // Offline, a registry the user names is refused rather than read from the
