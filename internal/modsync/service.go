@@ -31,8 +31,20 @@ type Result struct {
 	ModulesSkipped   int // Already existed
 	ModulesWritten   int // Versions actually written or repaired
 	VersionsPlanned  int // Versions identified for writing or repair in a dry run
-	Errors           []error
+	// Errors holds *Failure values, except for a canceled context.
+	Errors []error
 }
+
+// Failure is one failed item of a sync run: a module version, a module, or
+// the final publish step. Its text is "<Subject>: <Err>".
+type Failure struct {
+	Subject string // for example "rules_go@0.50.1", "module rules_go" or "finalize"
+	Err     error
+}
+
+func (f *Failure) Error() string { return f.Subject + ": " + f.Err.Error() }
+
+func (f *Failure) Unwrap() error { return f.Err }
 
 // recordVersion records an inspected version or a completed change.
 func (r *Result) recordVersion(changed, dryRun bool) {

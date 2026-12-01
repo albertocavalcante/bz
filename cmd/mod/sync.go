@@ -3,6 +3,8 @@ package mod
 import (
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -150,13 +152,65 @@ func runSync(cmd *cobra.Command, args []string) error {
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(cmd.ErrOrStderr(), "  Failed:            %d\n", len(result.Errors))
 		fmt.Fprintln(cmd.ErrOrStderr(), "Failures:")
-		for _, e := range result.Errors {
-			fmt.Fprintf(cmd.ErrOrStderr(), "  - %v\n", e)
-		}
+		writeFailures(cmd.ErrOrStderr(), result.Errors)
 		return cmdutil.AlreadyReported(fmt.Errorf("sync workflow %q: %d failure(s)", workflowName, len(result.Errors)))
 	}
 
 	return nil
+}
+
+// writeFailures lists each cause once. Failures with the same error share a
+// line, and note and help lines shared by several causes follow them once,
+// indented under the list, instead of repeating for every version.
+func writeFailures(w io.Writer, errs []error) {
+	type cause struct {
+		subjects []string
+		head     string
+	}
+	type group struct {
+		tail   string
+		causes []*cause
+	}
+	var groups []*group
+	byTail := map[string]*group{}
+	byText := map[string]*cause{}
+	for _, err := range errs {
+		subject, text := "", err.Error()
+		var f *modsync.Failure
+		if errors.As(err, &f) {
+			subject, text = f.Subject, f.Err.Error()
+		}
+		c := byText[text]
+		if c == nil {
+			head, tail, _ := strings.Cut(text, "\n")
+			g := byTail[tail]
+			if g == nil {
+				g = &group{tail: tail}
+				byTail[tail] = g
+				groups = append(groups, g)
+			}
+			c = &cause{head: head}
+			byText[text] = c
+			g.causes = append(g.causes, c)
+		}
+		if subject != "" {
+			c.subjects = append(c.subjects, subject)
+		}
+	}
+	for _, g := range groups {
+		for _, c := range g.causes {
+			line := c.head
+			if len(c.subjects) > 0 {
+				line = strings.Join(c.subjects, ", ") + ": " + line
+			}
+			fmt.Fprintf(w, "  - %s\n", line)
+		}
+		if g.tail != "" {
+			for _, line := range strings.Split(g.tail, "\n") {
+				fmt.Fprintf(w, "    %s\n", line)
+			}
+		}
+	}
 }
 
 // resolveWorkflowName combines the --workflow flag with the optional
