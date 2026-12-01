@@ -1,34 +1,15 @@
-// Package coord validates Bazel module coordinates (module names and
-// versions) before they are used as path or URL segments.
+// Package coord validates Bazel module names and versions before they are used
+// as path or URL segments. They reach the filesystem and network from untrusted
+// sources (arguments, MODULE.bazel files, registry metadata), so every place
+// that builds a path from one calls [Validate] first and then [Join] or [Within].
 //
-// Module names and versions reach the filesystem and network from untrusted
-// sources: command-line arguments, a project's MODULE.bazel, and registry
-// metadata. Every place that turns a coordinate into a path segment must call
-// [ValidateModuleName] and [ValidateVersion] (or [Validate]) first, and should
-// then confirm the result with [Join] or [Within].
-//
-// The rules follow Bazel's own definitions:
-//
-//   - Module names: RepositoryName.VALID_MODULE_NAME,
-//     "[a-z]([a-z0-9._-]*[a-z0-9])?".
-//   - Versions: bzlmod Version.parse, RELEASE[-PRERELEASE][+BUILD] where
-//     RELEASE is "[a-zA-Z0-9.]+", PRERELEASE is "[a-zA-Z0-9.-]+", BUILD is
-//     "[a-zA-Z0-9.-]+", and RELEASE and PRERELEASE are dot-separated
-//     non-empty identifiers.
-//
-// Bazel also accepts the empty version for modules with a non-registry
-// override. An empty version never names a registry directory, so
-// [ValidateVersion] rejects it: callers must not build a path from it.
-//
-// Names and versions are additionally capped at [MaxCoordinateLen] bytes so
-// a single segment stays within common filesystem name limits.
-//
-// Some coordinates Bazel accepts are awkward on particular filesystems, and
-// they are accepted here too because rejecting them would reject valid
-// modules: Windows device names such as "con" or "aux" are valid module
-// names, and versions that differ only in case (for example "1.0.A" and
-// "1.0.a") collide on case-insensitive filesystems. Neither can address a
-// location outside the base directory.
+// The rules follow Bazel 9.3.3, under src/main/java/com/google/devtools/build/lib:
+// module names are RepositoryName.VALID_MODULE_NAME (cmdline/RepositoryName.java)
+// and versions are Version.parse (bazel/bzlmod/Version.java). Bazel also accepts
+// the empty version for non-registry overrides; [ValidateVersion] rejects it
+// because it cannot name a registry directory. Names and versions are capped at
+// [MaxCoordinateLen] bytes. Windows device names ("con") and versions that differ
+// only in case are valid in Bazel and accepted here; neither can leave the base.
 package coord
 
 import (
@@ -71,10 +52,10 @@ const (
 // control characters.
 var fileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$`)
 
-// moduleNamePattern is Bazel's RepositoryName.VALID_MODULE_NAME.
+// moduleNamePattern is RepositoryName.VALID_MODULE_NAME (lib/cmdline/RepositoryName.java, 9.3.3).
 var moduleNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9._-]*[a-z0-9])?$`)
 
-// versionPattern is Bazel's bzlmod Version.PATTERN.
+// versionPattern is Version.PATTERN (lib/bazel/bzlmod/Version.java, 9.3.3).
 var versionPattern = regexp.MustCompile(`^([a-zA-Z0-9.]+)(?:-([a-zA-Z0-9.-]+))?(?:\+[a-zA-Z0-9.-]+)?$`)
 
 // ValidateModuleName reports whether name is a valid Bazel module name.
@@ -115,12 +96,10 @@ func ValidateVersion(version string) error {
 	return nil
 }
 
-// validateIdentifiers mirrors Version.Identifier.from: every dot-separated
-// identifier is non-empty and numeric identifiers fit in an unsigned 64-bit
-// integer. Current Bazel (8.4 and later) parses numeric identifiers with
-// Long.parseUnsignedLong; Bazel 7.x and 8.0 used Integer.parseInt, so values
-// above 2147483647 only work with newer Bazel. The bound is not a safety
-// property: digits can never form a path traversal.
+// validateIdentifiers mirrors Version.Identifier.from (lib/bazel/bzlmod/Version.java,
+// 9.3.3): every dot-separated identifier is non-empty and numeric identifiers
+// fit in an unsigned 64-bit integer (Long.parseUnsignedLong; Bazel 7.x and 8.0
+// used Integer.parseInt, so values above 2147483647 need newer Bazel).
 func validateIdentifiers(s string) error {
 	for ident := range strings.SplitSeq(s, ".") {
 		if ident == "" {
