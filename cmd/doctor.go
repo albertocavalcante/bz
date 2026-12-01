@@ -92,7 +92,8 @@ suggestions for fixing any issues found.
 Checks performed:
   - Bazel installation and version: "bazel --version", which Bazelisk may
     answer by downloading the selected release (not run in offline mode).
-    The workspace's tools/bazel wrapper is never run.
+    Bazelisk never runs the workspace's tools/bazel wrapper; Bazel's packaged
+    launcher (for example from apt) still runs it.
   - bz configuration: the config files and BZ_* variables load
   - MODULE.bazel, searched upward from the current directory; its directory
     is the workspace root for the next checks
