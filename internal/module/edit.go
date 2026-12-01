@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	ast "github.com/albertocavalcante/go-bzlmod-ast"
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -73,7 +74,7 @@ type depStmt struct {
 func findDeps(src []byte) ([]depStmt, error) {
 	f, err := build.ParseModule("MODULE.bazel", src)
 	if err != nil {
-		return nil, fmt.Errorf("parse error: %w", err)
+		return nil, err
 	}
 
 	var deps []depStmt
@@ -124,7 +125,15 @@ func findDeps(src []byte) ([]depStmt, error) {
 
 // validate checks that src still parses as a MODULE.bazel file.
 func validate(src []byte) error {
-	if _, err := LoadContent("MODULE.bazel", src); err != nil {
+	result, err := ast.ParseContent("MODULE.bazel", src)
+	if err == nil && result.HasErrors() {
+		err = result.Errors[0]
+	}
+	var pe *ast.ParseError
+	if errors.As(err, &pe) {
+		err = diagnostics{root: "MODULE.bazel", shown: "MODULE.bazel", noHelp: true}.parseError(pe, nil)
+	}
+	if err != nil {
 		return fmt.Errorf("edit would produce an invalid MODULE.bazel: %w", err)
 	}
 	return nil
