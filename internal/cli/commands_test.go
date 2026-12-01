@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 )
 
 func TestCommandDisabledError_Error(t *testing.T) {
@@ -156,16 +158,48 @@ func TestCheckOfflineAllowed_OfflineViaEnv(t *testing.T) {
 }
 
 func TestOfflineModeError_Error(t *testing.T) {
-	err := &OfflineModeError{
-		Command:     "audit",
-		Description: "requires network access to query OSV database",
+	const head = "'bz audit' requires network access and cannot run in offline mode\n"
+	const prefer = "pass --prefer-offline to allow network access for this run"
+	tests := []struct {
+		name       string
+		source     bzconfig.Source
+		userConfig string
+		want       string
+	}{
+		{
+			name:   "flag",
+			source: bzconfig.Source{Layer: bzconfig.LayerFlag, Origin: "--offline"},
+			want:   head + "note: offline mode is set by flag --offline\nhelp: run it without --offline",
+		},
+		{
+			name:   "environment",
+			source: bzconfig.Source{Layer: bzconfig.LayerEnv, Origin: "BZ_OFFLINE"},
+			want:   head + "note: offline mode is set by environment BZ_OFFLINE\nhelp: unset BZ_OFFLINE, or " + prefer,
+		},
+		{
+			name:   "user file",
+			source: bzconfig.Source{Layer: bzconfig.LayerUser, Origin: "/home/u/.config/bz/config.toml"},
+			want: head + "note: offline mode is set by user config /home/u/.config/bz/config.toml\n" +
+				`help: set [network] mode = "online" in that file, or ` + prefer,
+		},
+		{
+			name:       "system file",
+			source:     bzconfig.Source{Layer: bzconfig.LayerSystem, Origin: "/etc/bz/config.toml"},
+			userConfig: "/home/u/.config/bz/config.toml",
+			want: head + "note: offline mode is set by system config /etc/bz/config.toml\n" +
+				`help: set [network] mode = "online" in your user config /home/u/.config/bz/config.toml, which overrides the system file, or ` + prefer,
+		},
+		{
+			name: "unknown source",
+			want: head + "help: remove --offline, unset BZ_OFFLINE, or " + prefer,
+		},
 	}
-
-	errMsg := err.Error()
-	assert.Contains(t, errMsg, "audit")
-	assert.Contains(t, errMsg, "requires network access")
-	assert.Contains(t, errMsg, "offline mode")
-	assert.Contains(t, errMsg, "[network].mode")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := &OfflineModeError{Command: "audit", Source: tt.source, UserConfig: tt.userConfig}
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
 }
 
 func TestOfflineModeError_Is(t *testing.T) {
@@ -200,24 +234,18 @@ mode = "offline"
 	assert.ErrorAs(t, err, &offlineErr)
 }
 
-// TestCheckCommandAllowed_InvalidValueDoesNotReenableCommand: an invalid
-// value elsewhere in the file must not make the disabled list disappear.
-func TestCheckCommandAllowed_InvalidValueDoesNotReenableCommand(t *testing.T) {
+// TestCheckCommandAllowed_InvalidConfigFailsClosed: an invalid value must
+// not make the disabled list disappear; the configuration error is returned
+// so the command does not run.
+func TestCheckCommandAllowed_InvalidConfigFailsClosed(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
 	ResetCachedConfig()
 	t.Cleanup(ResetCachedConfig)
-	t.Setenv("BZ_OFFLINE", "ture")
 
 	configContent := `
 [network]
 timeout = "30"
-mode = "ofline"
-registry = "not-a-url"
-fallback_registries = ["https://:443"]
-
-[cache]
-ttl = "7d"
 
 [commands]
 disabled = ["audit"]
@@ -225,7 +253,41 @@ disabled = ["audit"]
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bzconfig.toml"), []byte(configContent), 0o644))
 
 	err := CheckCommandAllowed("audit")
-	var cmdErr *CommandDisabledError
-	require.ErrorAs(t, err, &cmdErr)
-	assert.Equal(t, "audit", cmdErr.Command)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `invalid network timeout "30"`)
+
+	t.Setenv("BZ_OFFLINE", "ture")
+	ResetCachedConfig()
+	err = CheckCommandAllowed("audit")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BZ_OFFLINE")
+}
+
+func TestEffective_FlagBeatsConfigMode(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+	ResetCachedConfig()
+	t.Cleanup(ResetCachedConfig)
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bz.toml"), []byte("[network]\nmode = \"offline\"\n"), 0o600))
+	Global = Options{PreferOffline: true}
+	t.Cleanup(func() { Global = Options{} })
+
+	eff, err := Effective()
+	require.NoError(t, err)
+	assert.Equal(t, bzconfig.NetworkModePreferOffline, eff.Network.Mode)
+	assert.Equal(t, "flag --prefer-offline", eff.Source(bzconfig.KeyMode).String())
+}
+
+func TestCheckOfflineAllowed_InvalidConfigFailsClosed(t *testing.T) {
+	// The error names the resolved path (/private/var on macOS).
+	tmpDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Chdir(tmpDir)
+	ResetCachedConfig()
+	t.Cleanup(ResetCachedConfig)
+	Global = Options{}
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bz.toml"), []byte("[network]\nmode = \"ofline\"\n"), 0o600))
+
+	err = CheckOfflineAllowed("audit")
+	require.EqualError(t, err, `invalid network mode "ofline" in project config `+filepath.Join(tmpDir, ".bz.toml")+` (want "online", "prefer-offline" or "offline")`)
 }

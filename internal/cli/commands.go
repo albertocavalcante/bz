@@ -8,25 +8,89 @@ import (
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 )
 
+// The file and environment layers are read once per process (the root
+// command's pre-run calls LoadEffective); the flag layer is overlaid from
+// Global on each access so commands always see the parsed flags.
 var (
-	cachedCfg     *bzconfig.Effective
-	cachedCfgOnce sync.Once
-	cachedCfgErr  error
+	configMu  sync.Mutex
+	configEnv = bzconfig.OSEnvironment()
+	loaded    *bzconfig.Loaded
+	loadErr   error
+	loadDone  bool
 )
 
-func loadCachedConfig() (*bzconfig.Effective, error) {
-	cachedCfgOnce.Do(func() {
-		cachedCfg, cachedCfgErr = bzconfig.LoadProjectFile(".bzconfig.toml")
-	})
-	return cachedCfg, cachedCfgErr
+// SetEnvironment replaces the environment configuration is read from and
+// drops any cached configuration. It returns a function restoring the
+// previous environment. Tests use it to keep the real home directory and
+// /etc out of the picture.
+func SetEnvironment(env bzconfig.Environment) (restore func()) {
+	configMu.Lock()
+	prev := configEnv
+	configEnv = env
+	loaded, loadErr, loadDone = nil, nil, false
+	configMu.Unlock()
+	return func() {
+		configMu.Lock()
+		configEnv = prev
+		loaded, loadErr, loadDone = nil, nil, false
+		configMu.Unlock()
+	}
 }
 
-// ResetCachedConfig resets the cached configuration so it will be reloaded on next access.
-// This is intended for use in tests.
+// ResetCachedConfig drops the cached file and environment layers so they
+// are read again on next access. This is intended for use in tests.
 func ResetCachedConfig() {
-	cachedCfgOnce = sync.Once{}
-	cachedCfg = nil
-	cachedCfgErr = nil
+	configMu.Lock()
+	loaded, loadErr, loadDone = nil, nil, false
+	configMu.Unlock()
+}
+
+func loadLayers() (*bzconfig.Loaded, error) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	if !loadDone {
+		loaded, loadErr = bzconfig.LoadLayers(configEnv)
+		loadDone = true
+	}
+	return loaded, loadErr
+}
+
+func userConfigPath() string {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return bzconfig.UserConfigPath(configEnv)
+}
+
+func flagLayer() bzconfig.Layer {
+	return bzconfig.FlagLayer(Global.Offline, Global.PreferOffline, Global.Registry)
+}
+
+// LoadEffective reads every configuration layer afresh and returns the
+// effective configuration together with warnings to print once (skipped
+// workspace markers, unusable BZ_TRUSTED_CONFIG_DIRS entries). The root
+// command calls it once per invocation before running a command.
+func LoadEffective() (*bzconfig.Effective, []string, error) {
+	ResetCachedConfig()
+	l, err := loadLayers()
+	var warnings []string
+	if l != nil {
+		warnings = l.Warnings
+	}
+	if err != nil {
+		return nil, warnings, err
+	}
+	eff, err := l.Resolve(flagLayer())
+	return eff, warnings, err
+}
+
+// Effective returns the effective configuration: defaults < system file <
+// user file < project file < environment < global flags.
+func Effective() (*bzconfig.Effective, error) {
+	l, err := loadLayers()
+	if err != nil {
+		return nil, err
+	}
+	return l.Resolve(flagLayer())
 }
 
 // CommandDisabledError is returned when a command is disabled in configuration.
@@ -45,34 +109,14 @@ func (e *CommandDisabledError) Is(target error) bool {
 	return ok
 }
 
-// OfflineModeError is returned when a command requires network access but offline mode is enabled.
-type OfflineModeError struct {
-	Command     string
-	Description string
-}
-
-func (e *OfflineModeError) Error() string {
-	msg := fmt.Sprintf("'bz %s' requires network access", e.Command)
-	if e.Description != "" {
-		msg += " " + e.Description
-	}
-	msg += " and cannot run in offline mode.\n"
-	msg += "To allow network access, remove --offline, unset BZ_OFFLINE, or check [network].mode in .bzconfig.toml."
-	return msg
-}
-
-// Is implements errors.Is for OfflineModeError.
-func (e *OfflineModeError) Is(target error) bool {
-	_, ok := target.(*OfflineModeError)
-	return ok
-}
-
 // CheckCommandAllowed checks if a command is allowed based on configuration.
-// Returns CommandDisabledError if the command is disabled.
+// Returns CommandDisabledError if the command is disabled. It fails closed:
+// when the configuration cannot be loaded, the load error is returned and
+// the command must not run.
 func CheckCommandAllowed(cmdName string) error {
-	cfg, err := loadCachedConfig()
+	cfg, err := Effective()
 	if err != nil {
-		return nil //nolint:nilerr // config loading failure is non-fatal; allow command to proceed
+		return err
 	}
 
 	if slices.Contains(cfg.Commands.Disabled, cmdName) {
@@ -85,68 +129,90 @@ func CheckCommandAllowed(cmdName string) error {
 	return nil
 }
 
-// CheckOfflineAllowed checks if network access is available for a command.
-// Returns OfflineModeError if offline mode is enabled.
-// This checks both CLI flags and configuration.
+// OfflineModeError is returned when a command requires network access but offline mode is enabled.
+type OfflineModeError struct {
+	Command     string
+	Description string
+	// Source is the layer that selected offline mode.
+	Source bzconfig.Source
+	// UserConfig is the user config file, suggested when the system file
+	// selected offline mode, since it overrides the system file.
+	UserConfig string
+}
+
+func (e *OfflineModeError) Error() string {
+	msg := fmt.Sprintf("'bz %s' requires network access", e.Command)
+	if e.Description != "" {
+		msg += " " + e.Description
+	}
+	msg += " and cannot run in offline mode"
+	if e.Source.Layer != bzconfig.LayerDefault {
+		msg += "\nnote: offline mode is set by " + e.Source.String()
+	}
+	return msg + "\nhelp: " + e.help()
+}
+
+func (e *OfflineModeError) help() string {
+	const prefer = "pass --prefer-offline to allow network access for this run"
+	switch e.Source.Layer {
+	case bzconfig.LayerFlag:
+		return "run it without --offline"
+	case bzconfig.LayerEnv:
+		return "unset " + e.Source.Origin + ", or " + prefer
+	case bzconfig.LayerDefault:
+		return "remove --offline, unset BZ_OFFLINE, or " + prefer
+	case bzconfig.LayerSystem:
+		where := "your user config"
+		if e.UserConfig != "" {
+			where += " " + bzconfig.DisplayPath(e.UserConfig)
+		}
+		return `set [network] mode = "online" in ` + where + ", which overrides the system file, or " + prefer
+	default:
+		return `set [network] mode = "online" in that file, or ` + prefer
+	}
+}
+
+// Is implements errors.Is for OfflineModeError.
+func (e *OfflineModeError) Is(target error) bool {
+	_, ok := target.(*OfflineModeError)
+	return ok
+}
+
+// CheckOfflineAllowed returns OfflineModeError when offline mode is on, and
+// the load error when the configuration is invalid (fail closed).
 func CheckOfflineAllowed(cmdName string) error {
-	// Check CLI flag first
-	if IsOffline() {
-		return &OfflineModeError{
-			Command: cmdName,
-		}
-	}
-
-	// Also check config file
-	cfg, err := loadCachedConfig()
+	cfg, err := Effective()
 	if err != nil {
-		return nil //nolint:nilerr // config loading failure is non-fatal; allow command to proceed
+		return err
 	}
-
-	if cfg.IsOffline() {
-		return &OfflineModeError{
-			Command: cmdName,
-		}
+	if cfg.Network.Mode == bzconfig.NetworkModeOffline {
+		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode), UserConfig: userConfigPath()}
 	}
-
 	return nil
 }
 
-// IsEffectivelyOffline returns true if either CLI flags or config specify offline mode.
-func IsEffectivelyOffline() bool {
-	if IsOffline() {
-		return true
-	}
-
-	cfg, err := loadCachedConfig()
-	if err != nil {
-		return false
-	}
-
-	return cfg.IsOffline()
+// EffectivelyOffline reports whether flags or configuration select offline
+// mode, or the error that keeps the configuration from loading.
+func EffectivelyOffline() (bool, error) {
+	mode, err := EffectiveNetworkMode()
+	return mode == bzconfig.NetworkModeOffline, err
 }
 
-// IsEffectivelyPreferOffline returns true if either CLI flags or config specify prefer-offline mode.
-func IsEffectivelyPreferOffline() bool {
-	if IsPreferOffline() {
-		return true
-	}
-
-	cfg, err := loadCachedConfig()
+// EffectiveNetworkMode reports the mode to use for registry operations. A
+// mode flag beats the environment, which beats the config files.
+func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
+	cfg, err := Effective()
 	if err != nil {
-		return false
+		return "", err
 	}
-
-	return cfg.IsPreferOffline()
+	return cfg.Network.Mode, nil
 }
 
-// ProjectRegistry returns the project-configured registry, if explicitly set.
-func ProjectRegistry() (string, bool, error) {
-	cfg, err := loadCachedConfig()
+// EffectiveRegistry returns the registry URL and whether it was explicitly configured.
+func EffectiveRegistry() (url string, explicit bool, err error) {
+	cfg, err := Effective()
 	if err != nil {
 		return "", false, err
 	}
-	if cfg.Source(bzconfig.KeyRegistry).Layer == bzconfig.LayerDefault {
-		return "", false, nil
-	}
-	return cfg.Network.Registry, true, nil
+	return cfg.Network.Registry, cfg.Source(bzconfig.KeyRegistry).Layer != bzconfig.LayerDefault, nil
 }

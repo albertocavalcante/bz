@@ -571,16 +571,18 @@ bz doctor --json
 
 **Checks performed:**
 - Bazel installation and version
+- bz configuration: the config files and `BZ_*` variables load without errors
 - MODULE.bazel file existence
 - .bazelversion file existence
 - Bzlmod enabled status (Bazel 7+ has it on by default)
-- Registry connectivity
+- Registry connectivity (skipped in offline mode or when the configuration is invalid)
 
 **Example output:**
 ```
 Checking Bazel setup...
 
 ✓ Bazel installed (7.0.0)
+✓ Configuration loaded
 ✓ MODULE.bazel found
 ✓ .bazelversion found (7.0.0)
 ✓ Bzlmod enabled (default in Bazel 7+)

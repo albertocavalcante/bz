@@ -14,7 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cachepath"
+	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -224,4 +227,66 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	require.NotEqual(t, 0, code)
 	require.Contains(t, stderr, "parse metadata")
 	assert.Equal(t, before, transport.requests.Load())
+}
+
+func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("home", os.Getenv("HOME"))
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"fixture": {Versions: []string{"1.0.0"}},
+	})
+	stdout, stderr, code := runCLI(t, "cache", "download", "--registry", origin, "fixture@1.0.0")
+	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
+	_, stderr, code = runCLI(t, "--offline", "mod", "info", "fixture@1.0.0")
+	require.Equal(t, 0, code, stderr)
+
+	transport := &offlineTestTransport{}
+	original := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	local := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"fixture": {Versions: []string{"2.0.0"}},
+	})
+	const remote = "https://example.invalid"
+	for _, tt := range []struct {
+		name, system, user, project string
+		wantLocal                   bool
+	}{
+		{name: "system remote", system: remote},
+		{name: "system explicit default", system: registry.DefaultBCR},
+		{name: "user remote", user: remote},
+		{name: "user explicit default", user: registry.DefaultBCR},
+		{name: "user local beats system", system: remote, user: local, wantLocal: true},
+		{name: "project explicit default beats user local", user: local, project: registry.DefaultBCR},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := func(url string) string {
+				if url == "" {
+					return ""
+				}
+				return "[network]\nregistry = " + strconv.Quote(url) + "\n"
+			}
+			_, userFile := configWorkspace(t, config(tt.project), config(tt.user))
+			if tt.system != "" {
+				env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
+				env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
+				require.NoError(t, os.WriteFile(env.SystemConfigPath, []byte(config(tt.system)), 0o600))
+				t.Cleanup(cli.SetEnvironment(env))
+			}
+			if tt.wantLocal {
+				stdout, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@2.0.0", "--json")
+				require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
+				assert.Contains(t, stdout, `"2.0.0"`)
+			}
+			_, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@1.0.0")
+			require.Equal(t, 1, code, stderr)
+			if tt.wantLocal {
+				assert.Contains(t, stderr, "not found")
+			} else {
+				assert.Contains(t, stderr, "not cached")
+			}
+		})
+	}
+	assert.Zero(t, transport.requests.Load())
 }

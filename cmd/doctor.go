@@ -74,10 +74,12 @@ suggestions for fixing any issues found.
 
 Checks performed:
   - Bazel installation and version
+  - bz configuration: the config files and BZ_* variables load
   - MODULE.bazel file existence
   - .bazelversion file existence
   - Bzlmod enabled status
-  - Registry connectivity
+  - Registry connectivity (skipped in offline mode or with an invalid
+    configuration)
 
 Examples:
   bz doctor
@@ -97,7 +99,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
-	checks := make([]DoctorCheck, 0, 5)
+	checks := make([]DoctorCheck, 0, 6)
 	var bazelVersion string
 
 	// Print header (non-JSON only)
@@ -110,8 +112,9 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	check, version := checkBazelInstalled(ctx, out)
 	bazelVersion = version
 
-	// 2-5. Run remaining checks and combine into one append
+	// 2-6. Run remaining checks and combine into one append
 	checks = append(checks, check,
+		checkConfig(out),
 		checkModuleBazel(out),
 		checkBazelVersion(out),
 		checkBzlmodEnabled(out, bazelVersion),
@@ -136,6 +139,28 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		return printDoctorJSON(out, result)
 	}
 	return printDoctorText(out, result)
+}
+
+// checkConfig reports a configuration that fails to load as a failed check,
+// so doctor can diagnose the problem that stops every other command.
+func checkConfig(out io.Writer) DoctorCheck {
+	check := DoctorCheck{Name: "config"}
+	if _, err := cli.Effective(); err != nil {
+		check.Status = statusFail
+		msg, help, _ := strings.Cut(formatError(err), "\nhelp: ")
+		check.Message = "configuration: " + msg
+		check.Suggestion = help
+		if !doctorJSON {
+			printCheckFail(out, check.Message, check.Suggestion)
+		}
+		return check
+	}
+	check.Status = statusPass
+	check.Message = "Configuration loaded"
+	if !doctorJSON {
+		printCheckPass(out, check.Message)
+	}
+	return check
 }
 
 func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, string) {
@@ -296,8 +321,19 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 		Name: "registry_connectivity",
 	}
 
-	// Check if offline mode is enabled
-	if cli.IsEffectivelyOffline() {
+	// Without a valid configuration the registry and mode are unknown, so
+	// doctor must not reach out to a default one.
+	offline, err := cli.EffectivelyOffline()
+	if err != nil {
+		check.Status = statusSkipped
+		check.Message = "Registry connectivity (skipped: configuration is invalid)"
+		if !doctorJSON {
+			printCheckSkipped(out, check.Message)
+		}
+		return check
+	}
+
+	if offline {
 		check.Status = statusSkipped
 		check.Message = "Registry connectivity (skipped - offline mode)"
 		if !doctorJSON {

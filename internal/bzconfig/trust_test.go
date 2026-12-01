@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -32,16 +33,16 @@ func TestCheckProjectConfigTrust(t *testing.T) {
 		{name: "file and directory owned by root", owners: map[string]int{cfg: 0, "/ws": 0}},
 		{
 			name: "owned by another user", owners: map[string]int{cfg: 2000}, wantReason: ReasonFileOwner,
-			wantErr: "owned by uid 2000, not you (uid 1000) or root; fix: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000),",
+			wantErr: "owned by uid 2000, not you (uid 1000) or root\nhelp: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000),",
 		},
 		{
 			name: "group-writable file", modes: map[string]fs.FileMode{cfg: 0o664}, wantReason: ReasonFileWritable,
-			wantErr: "writable by group or others (mode -rw-rw-r--); fix: chmod go-w -- '/ws/.bz.toml',",
+			wantErr: "writable by group or others (mode -rw-rw-r--)\nhelp: chmod go-w -- '/ws/.bz.toml',",
 		},
 		{name: "world-writable file", modes: map[string]fs.FileMode{cfg: 0o646}, wantReason: ReasonFileWritable},
 		{
 			name: "group-writable directory", modes: map[string]fs.FileMode{"/ws": fs.ModeDir | 0o775}, wantReason: ReasonDirWritable,
-			wantErr: "its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own; fix: chmod go-w -- '/ws',",
+			wantErr: "its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own\nhelp: chmod go-w -- '/ws',",
 		},
 		{
 			name: "own file in a directory owned by another user", owners: map[string]int{"/ws": 2000}, wantReason: ReasonDirOwner,
@@ -51,7 +52,7 @@ func TestCheckProjectConfigTrust(t *testing.T) {
 		{
 			name: "sticky directory owned by another user, own file", modes: map[string]fs.FileMode{"/ws": fs.ModeDir | fs.ModeSticky | 0o777},
 			owners: map[string]int{"/ws": 2000}, wantReason: ReasonDirOwner,
-			wantErr: "its directory /ws is owned by uid 2000, not you (uid 1000) or root, so that user can replace the file; fix: keep the project in a directory you own,",
+			wantErr: "its directory /ws is owned by uid 2000, not you (uid 1000) or root, so that user can replace the file\nhelp: keep the project in a directory you own,",
 		},
 		{
 			name: "sticky shared directory, root's file", modes: map[string]fs.FileMode{"/ws": fs.ModeDir | fs.ModeSticky | 0o777},
@@ -121,7 +122,11 @@ func TestCheckProjectConfigTrust(t *testing.T) {
 			assert.Equal(t, tt.wantReason, ue.Reason, ue.Reason.String())
 			assert.ErrorIs(t, err, ErrUntrustedConfig)
 			assert.Contains(t, err.Error(), tt.wantErr)
-			assert.Contains(t, err.Error(), EnvTrustedConfigDirs, "the error names the escape hatch")
+			if tt.wantReason == ReasonNotRegular {
+				assert.NotContains(t, err.Error(), EnvTrustedConfigDirs, "the escape hatch does not lift this rule")
+			} else {
+				assert.Contains(t, err.Error(), EnvTrustedConfigDirs, "the error names the escape hatch")
+			}
 		})
 	}
 }
@@ -137,7 +142,7 @@ func TestCheckProjectConfigTrust_UmaskMessage(t *testing.T) {
 
 	_, err := CheckProjectConfigTrust(f.env(), "/ws/.bz.toml")
 	require.EqualError(t, err, "untrusted project config /ws/.bz.toml: the file and its directory /ws are writable by group or others "+
-		"(modes -rw-rw-r--, -rwxrwxr-x); fix: chmod go-w -- '/ws/.bz.toml' '/ws', or list /ws in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended")
+		"(modes -rw-rw-r--, -rwxrwxr-x)\nhelp: chmod go-w -- '/ws/.bz.toml' '/ws', or list /ws in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended")
 	var ue *UntrustedConfigError
 	require.ErrorAs(t, err, &ue)
 	assert.Equal(t, ReasonFileWritable, ue.Reason)
@@ -181,11 +186,13 @@ func TestCheckProjectConfigTrust_TrustedDirsEntries(t *testing.T) {
 func TestFindProjectConfig_IncompleteEnvironmentFailsClosed(t *testing.T) {
 	_, _, err := FindProjectConfig(Environment{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Getwd, Stat, EvalSymlinks, SameFile, Getuid, FileOwner")
+	assert.Contains(t, err.Error(), "Getwd, Stat, Lstat, EvalSymlinks, SameFile, Getuid, FileOwner")
 
-	for _, drop := range []string{"SameFile", "EvalSymlinks", "Getuid", "FileOwner"} {
+	for _, drop := range []string{"SameFile", "EvalSymlinks", "Lstat", "Getuid", "FileOwner"} {
 		env := newFakeEnv().env()
 		switch drop {
+		case "Lstat":
+			env.Lstat = nil
 		case "SameFile":
 			env.SameFile = nil
 		case "EvalSymlinks":
@@ -412,41 +419,41 @@ func TestCheckProjectConfigTrust_FixDependsOnOwnership(t *testing.T) {
 	}{
 		{
 			name: "file-writable, you own the file", modes: map[string]fs.FileMode{cfg: 0o664},
-			want: "untrusted project config /ws/.bz.toml: writable by group or others (mode -rw-rw-r--); fix: chmod go-w -- '/ws/.bz.toml'" + tail,
+			want: "untrusted project config /ws/.bz.toml: writable by group or others (mode -rw-rw-r--)\nhelp: chmod go-w -- '/ws/.bz.toml'" + tail,
 		},
 		{
 			name: "file-writable, root owns the file", modes: map[string]fs.FileMode{cfg: 0o664}, owners: map[string]int{cfg: 0},
-			want: "untrusted project config /ws/.bz.toml: writable by group or others (mode -rw-rw-r--); fix: the file is owned by root: have an administrator run chmod go-w on it, or recreate it as yourself" + tail,
+			want: "untrusted project config /ws/.bz.toml: writable by group or others (mode -rw-rw-r--)\nhelp: the file is owned by root: have an administrator run chmod go-w on it, or recreate it as yourself" + tail,
 		},
 		{
 			name: "dir-writable, you own the directory", modes: map[string]fs.FileMode{"/ws": fs.ModeDir | 0o775},
-			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own; fix: chmod go-w -- '/ws'" + tail,
+			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own\nhelp: chmod go-w -- '/ws'" + tail,
 		},
 		{
 			name: "dir-writable, root owns the directory", modes: map[string]fs.FileMode{"/ws": fs.ModeDir | 0o775}, owners: map[string]int{"/ws": 0},
-			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own; fix: its directory is owned by root: keep the project in a directory you own" + tail,
+			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxr-x) and is not a sticky directory holding a file you own\nhelp: its directory is owned by root: keep the project in a directory you own" + tail,
 		},
 		{
 			name:  "root's file in root-owned sticky directory: never suggest chmod on the directory",
 			modes: map[string]fs.FileMode{"/ws": fs.ModeDir | fs.ModeSticky | 0o777}, owners: map[string]int{cfg: 0, "/ws": 0},
-			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxrwx) and is not a sticky directory holding a file you own; fix: its directory is owned by root: keep the project in a directory you own" + tail,
+			want: "untrusted project config /ws/.bz.toml: its directory /ws is writable by group or others (mode -rwxrwxrwx) and is not a sticky directory holding a file you own\nhelp: its directory is owned by root: keep the project in a directory you own" + tail,
 		},
 		{
 			name:  "both writable, you own the file, root owns the directory",
 			modes: map[string]fs.FileMode{cfg: 0o664, "/ws": fs.ModeDir | 0o775}, owners: map[string]int{"/ws": 0},
-			want: "untrusted project config /ws/.bz.toml: the file and its directory /ws are writable by group or others (modes -rw-rw-r--, -rwxrwxr-x); fix: chmod go-w -- '/ws/.bz.toml'; its directory is owned by root: keep the project in a directory you own" + tail,
+			want: "untrusted project config /ws/.bz.toml: the file and its directory /ws are writable by group or others (modes -rw-rw-r--, -rwxrwxr-x)\nhelp: chmod go-w -- '/ws/.bz.toml'; its directory is owned by root: keep the project in a directory you own" + tail,
 		},
 		{
 			name: "file-owner: another user's file", owners: map[string]int{cfg: 2000},
-			want: "untrusted project config /ws/.bz.toml: owned by uid 2000, not you (uid 1000) or root; fix: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000)" + tail,
+			want: "untrusted project config /ws/.bz.toml: owned by uid 2000, not you (uid 1000) or root\nhelp: recreate it as yourself, or have an administrator change its owner (it belongs to uid 2000)" + tail,
 		},
 		{
 			name: "dir-owner: another user's directory", owners: map[string]int{"/ws": 2000},
-			want: "untrusted project config /ws/.bz.toml: its directory /ws is owned by uid 2000, not you (uid 1000) or root, so that user can replace the file; fix: keep the project in a directory you own" + tail,
+			want: "untrusted project config /ws/.bz.toml: its directory /ws is owned by uid 2000, not you (uid 1000) or root, so that user can replace the file\nhelp: keep the project in a directory you own" + tail,
 		},
 		{
 			name: "not-regular", modes: map[string]fs.FileMode{cfg: fs.ModeNamedPipe | 0o644},
-			want: "untrusted project config /ws/.bz.toml: not a regular file; fix: replace it with a regular file" + tail,
+			want: "project config /ws/.bz.toml is a named pipe, not a regular file\nhelp: replace it with a regular file",
 		},
 	}
 	for _, tt := range tests {
@@ -475,7 +482,7 @@ func TestCheckProjectConfigTrust_SuggestedPathsAreQuoted(t *testing.T) {
 
 	_, err := CheckProjectConfigTrust(f.env(), cfg)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `fix: chmod go-w -- '/ws dir/$(touch x)/it'\''s/-n/.bz.toml' '/ws dir/$(touch x)/it'\''s/-n',`)
+	assert.Contains(t, err.Error(), `help: chmod go-w -- '/ws dir/$(touch x)/it'\''s/-n/.bz.toml' '/ws dir/$(touch x)/it'\''s/-n',`)
 }
 
 func TestShellQuote(t *testing.T) {
@@ -531,6 +538,16 @@ func assertNoControlBytes(t *testing.T, s string) {
 	}
 }
 
+// assertNoControlBytesWithHelp checks a refusal: one message line and one
+// help: line, neither holding a control byte.
+func assertNoControlBytesWithHelp(t *testing.T, s string) {
+	t.Helper()
+	msg, help, ok := strings.Cut(s, "\nhelp: ")
+	require.True(t, ok, "no help line in %q", s)
+	assertNoControlBytes(t, msg)
+	assertNoControlBytes(t, help)
+}
+
 func TestMessagesNeverEmitControlBytes(t *testing.T) {
 	const dir = "/w'q\nz\x1b[31m\x07\xff"
 	cfg := dir + "/.bz.toml"
@@ -543,7 +560,7 @@ func TestMessagesNeverEmitControlBytes(t *testing.T) {
 		_, err := CheckProjectConfigTrust(f.env(), cfg)
 		require.Error(t, err)
 		msg := err.Error()
-		assertNoControlBytes(t, msg)
+		assertNoControlBytesWithHelp(t, msg)
 		assert.Contains(t, msg, `"/w'q\nz\x1b[31m\a\xff/.bz.toml"`, "Go-quoted path")
 		assert.NotContains(t, msg, "chmod", "no copyable command for such a path")
 		assert.Contains(t, msg, "rename the file or directory to remove control or non-printable characters")
@@ -558,7 +575,7 @@ func TestMessagesNeverEmitControlBytes(t *testing.T) {
 			}
 			_, err := CheckProjectConfigTrust(f.env(), cfg)
 			require.Error(t, err)
-			assertNoControlBytes(t, err.Error())
+			assertNoControlBytesWithHelp(t, err.Error())
 		}
 	})
 
@@ -569,7 +586,7 @@ func TestMessagesNeverEmitControlBytes(t *testing.T) {
 		f.owners[cfg] = 2000
 		_, err := CheckProjectConfigTrust(f.env(), "/ws/.bz.toml")
 		require.Error(t, err)
-		assertNoControlBytes(t, err.Error())
+		assertNoControlBytesWithHelp(t, err.Error())
 	})
 
 	t.Run("skipped marker warning", func(t *testing.T) {
@@ -638,4 +655,116 @@ func TestDisplayPath(t *testing.T) {
 	} {
 		assert.Equal(t, want, DisplayPath(in), "%q", in)
 	}
+}
+
+// TestCheckProjectConfigTrust_SymlinkDirectory: a symbolic link to a
+// trusted file is only as safe as the directory holding the link, since
+// whoever can replace the link chooses the file.
+func TestCheckProjectConfigTrust_SymlinkDirectory(t *testing.T) {
+	const (
+		link   = "/ws/sub/.bz.toml"
+		target = "/etc/rmtab"
+		tail   = ", or list /ws/sub in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+		where  = "untrusted project config /ws/sub/.bz.toml (resolved to /etc/rmtab): "
+		mine   = "/ws/sub/mine.toml"
+	)
+	tests := []struct {
+		name    string
+		target  string // default /etc/rmtab
+		mode    fs.FileMode
+		owners  map[string]int
+		vars    map[string]string
+		wantErr string // empty: trusted
+	}{
+		{name: "private directory", mode: 0o755},
+		{
+			name: "world-writable directory", mode: 0o777,
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxrwx), " +
+				"so another user can replace the link\nhelp: chmod go-w -- '/ws/sub'" + tail,
+		},
+		{
+			name: "group-writable directory owned by root", mode: 0o775, owners: map[string]int{"/ws/sub": 0},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxr-x), " +
+				"so another user can replace the link\nhelp: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
+		{
+			name: "directory owned by another user", mode: 0o755, owners: map[string]int{"/ws/sub": 2000},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is owned by uid 2000, not you (uid 1000) or root, " +
+				"so that user can replace the link\nhelp: keep the project in a directory you own" + tail,
+		},
+		{name: "sticky directory, your link", mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0}},
+		{
+			name: "sticky directory, another user's link", mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0, link: 2000},
+			wantErr: where + "it is a symbolic link in /ws/sub, which is writable by group or others (mode -rwxrwxrwx), " +
+				"so another user can replace the link\nhelp: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
+		{name: "trusted directory", mode: 0o777, vars: map[string]string{EnvTrustedConfigDirs: "/ws/sub"}},
+		{name: "same sticky directory, your link to your file", target: mine, mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0}},
+		{
+			name: "same sticky directory, another user's link to your file", target: mine, mode: fs.ModeSticky | 0o777,
+			owners: map[string]int{"/ws/sub": 0, link: 2000},
+			wantErr: "untrusted project config /ws/sub/.bz.toml (resolved to /ws/sub/mine.toml): it is a symbolic link in /ws/sub, " +
+				"which is writable by group or others (mode -rwxrwxrwx), so another user can replace the link\n" +
+				"help: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeEnv()
+			to := target
+			if tt.target != "" {
+				to = tt.target
+			}
+			f.files = map[string]string{to: "", "/ws/MODULE.bazel": ""}
+			f.owners = map[string]int{target: 0, "/etc": 0}
+			f.links[link] = to
+			f.dirs["/ws/sub"] = true
+			f.modes["/ws/sub"] = fs.ModeDir | tt.mode
+			for k, v := range tt.owners {
+				f.owners[k] = v
+			}
+			for k, v := range tt.vars {
+				f.vars[k] = v
+			}
+			_, err := CheckProjectConfigTrust(f.env(), link)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+			assert.ErrorIs(t, err, ErrUntrustedConfig)
+		})
+	}
+}
+
+// TestBrokenSymlinkIsAnError: a config path that is a symbolic link to a
+// missing file fails closed, so a managed file that lost its target never
+// silently drops its settings.
+func TestBrokenSymlinkIsAnError(t *testing.T) {
+	const help = " is a symbolic link to a file that does not exist\nhelp: restore the file it points to, or remove the link"
+	t.Run("system file", func(t *testing.T) {
+		f := newFakeEnv()
+		f.links[systemFile] = "/srv/managed/bz.toml"
+		_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+		require.EqualError(t, err, "system config "+systemFile+help)
+	})
+	t.Run("project file", func(t *testing.T) {
+		f := newFakeEnv()
+		f.links[projectFile] = "/srv/managed/bz.toml"
+		_, _, err := FindProjectConfig(f.env())
+		require.EqualError(t, err, "project config "+projectFile+help)
+	})
+	t.Run("nothing at the path is no file", func(t *testing.T) {
+		f := newFakeEnv()
+		eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+		require.NoError(t, err)
+		assert.Equal(t, LayerDefault, eff.Source(KeyMode).Layer)
+	})
+}
+
+func TestCheckProjectConfigTrust_FileDisappears(t *testing.T) {
+	f := newFakeEnv()
+	_, err := CheckProjectConfigTrust(f.env(), "/work/proj/.bz.toml")
+	require.EqualError(t, err, "checking project config /work/proj/.bz.toml: it disappeared while being checked\n"+
+		"help: run the command again; if this repeats, find what keeps replacing the file")
 }

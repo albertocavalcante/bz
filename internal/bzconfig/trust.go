@@ -78,7 +78,11 @@ func (e *UntrustedConfigError) Error() string {
 	if e.Target != e.Path {
 		where = fmt.Sprintf("%s (resolved to %s)", where, DisplayPath(e.Target))
 	}
-	return fmt.Sprintf("untrusted project config %s: %s; fix: %s, or list %s in %s if the shared setup is intended",
+	if e.Reason == ReasonNotRegular {
+		// BZ_TRUSTED_CONFIG_DIRS does not lift this rule, so it is not offered.
+		return fmt.Sprintf("%s %s is %s, not a regular file\nhelp: %s", LayerProject, where, e.Detail, e.Fix)
+	}
+	return fmt.Sprintf("untrusted project config %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
 		where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
 }
 
@@ -102,9 +106,14 @@ func (e *UntrustedConfigError) Is(target error) bool { return target == ErrUntru
 //     has the sticky bit set and the file is owned by the current user
 //     (another user then cannot replace it). Your own file in root-owned
 //     sticky /tmp is trusted; in a sticky directory owned by another
-//     ordinary user it is refused, because that user can still replace it.
+//     ordinary user it is refused, because that user can still replace it;
+//   - when path itself is a symbolic link, the directory holding the link
+//     must pass the same directory rules (the sticky exception then asks
+//     who owns the link), because whoever can replace the link chooses
+//     the file.
 //
-// Only the immediate directory is checked, not every ancestor. ACLs and
+// Only those immediate directories are checked, not every ancestor, and
+// not the directories of intermediate links in a chain. ACLs and
 // extended attributes are not visible to these checks. A file in a
 // directory listed in BZ_TRUSTED_CONFIG_DIRS skips the ownership and
 // permission checks. On Windows, ownership and mode bits do not map to
@@ -131,35 +140,56 @@ func (e Environment) checkTrust(path string, trusted []fs.FileInfo) error {
 	if err != nil {
 		return fmt.Errorf("checking project config %s: %w", DisplayPath(path), cleanErr(err))
 	}
-	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Reason: reason, Detail: detail, Fix: fix}
-	}
-
 	fi, ok, err := e.stat(target)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return refuse(ReasonNotRegular, "not a regular file", "replace it with a regular file")
+		if err := e.missing(LayerProject, path); err != nil {
+			return err
+		}
+		return fmt.Errorf("checking project config %s: it disappeared while being checked\n"+
+			"help: run the command again; if this repeats, find what keeps replacing the file", DisplayPath(path))
 	}
 	return e.checkTrustInfo(path, target, fi, trusted)
 }
 
 // checkTrustInfo applies the project trust rules to fi, the FileInfo of
 // the file at target (from a stat by path, or from the open handle the
-// file is read through).
+// file is read through). When path is a symbolic link, the directory
+// holding the link is checked too: whoever can replace the link chooses
+// the file.
 func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
-	dir := filepath.Dir(target)
-	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Reason: reason, Detail: detail, Fix: fix}
-	}
 	if !fi.Mode().IsRegular() {
-		return refuse(ReasonNotRegular, "not a regular file", "replace it with a regular file")
+		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Reason: ReasonNotRegular,
+			Detail: describeType(fi.Mode()), Fix: "replace it with a regular file"}
 	}
 	if e.GOOS == goosWindows {
 		return nil
 	}
+	if err := e.checkFileTrust(path, target, fi, trusted); err != nil {
+		return err
+	}
+	link, ok, err := e.lstat(path)
+	if err != nil || !ok || link.Mode()&fs.ModeSymlink == 0 {
+		return err
+	}
+	linkDir, err := e.resolve(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("checking project config %s: %w", DisplayPath(path), cleanErr(err))
+	}
+	// Even when the link and its target share a sticky directory, the
+	// link's owner decides who can replace it.
+	return e.checkLinkDirTrust(path, target, linkDir, link, trusted)
+}
 
+// checkFileTrust applies the owner and permission rules to the file at
+// target and to its directory.
+func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
+	dir := filepath.Dir(target)
+	refuse := func(reason UntrustedReason, detail, fix string) error {
+		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Reason: reason, Detail: detail, Fix: fix}
+	}
 	dfi, ok, err := e.stat(dir)
 	if err != nil {
 		return err
@@ -193,6 +223,51 @@ func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted
 	}
 
 	return writableRefusal(refuse, fi, dfi, target, dir, uid, owner, dirOwner)
+}
+
+// checkLinkDirTrust applies the directory rules to linkDir, the directory
+// holding the symbolic link path. The sticky-directory exception uses the
+// link's own owner, since that is who can replace it there.
+func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.FileInfo, trusted []fs.FileInfo) error {
+	refuse := func(reason UntrustedReason, detail, fix string) error {
+		return &UntrustedConfigError{Path: path, Target: target, Dir: linkDir, Reason: reason, Detail: detail, Fix: fix}
+	}
+	dfi, ok, err := e.stat(linkDir)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("checking project config %s: directory %s does not exist", DisplayPath(path), DisplayPath(linkDir))
+	}
+	inTrusted, err := e.isAnyOf(linkDir, trusted)
+	if err != nil || inTrusted {
+		return err
+	}
+	uid := e.Getuid()
+	dirOwner, known := e.FileOwner(dfi)
+	if !known {
+		return refuse(ReasonOwnerUnknown, fmt.Sprintf("the owner of the link's directory %s cannot be determined", DisplayPath(linkDir)), "check the directory's ownership")
+	}
+	if dirOwner != uid && dirOwner != 0 {
+		return refuse(ReasonDirOwner,
+			fmt.Sprintf("it is a symbolic link in %s, which is owned by uid %d, not you (uid %d) or root, so that user can replace the link", DisplayPath(linkDir), dirOwner, uid),
+			"keep the project in a directory you own")
+	}
+	linkOwner, known := e.FileOwner(link)
+	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && known && linkOwner == uid
+	if dfi.Mode().Perm()&0o022 == 0 || stickyOwn {
+		return nil
+	}
+	fix := "the directory is owned by root: keep the project in a directory you own"
+	if dirOwner == uid {
+		fix = "chmod go-w -- " + shellQuote(linkDir)
+		if !printable(linkDir) {
+			fix = "rename the directory to remove control or non-printable characters from its path, then fix its permissions"
+		}
+	}
+	return refuse(ReasonDirWritable,
+		fmt.Sprintf("it is a symbolic link in %s, which is writable by group or others (mode %s), so another user can replace the link", DisplayPath(linkDir), dfi.Mode().Perm()),
+		fix)
 }
 
 // writableRefusal applies the group/other-writable rules. It suggests
@@ -269,6 +344,7 @@ func (e Environment) requireSearchFuncs() error {
 	}{
 		{"Getwd", e.Getwd != nil},
 		{"Stat", e.Stat != nil},
+		{"Lstat", e.Lstat != nil},
 		{"EvalSymlinks", e.EvalSymlinks != nil},
 		{"SameFile", e.SameFile != nil},
 		{"Getuid", e.Getuid != nil || e.GOOS == goosWindows},

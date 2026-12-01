@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -44,7 +45,7 @@ func newFakeEnv() *fakeEnv {
 		statErrs: map[string]error{},
 
 		uid:    1000,
-		owners: map[string]int{},
+		owners: map[string]int{"/etc/bz/config.toml": 0}, // the system file is root's
 		links:  map[string]string{},
 	}
 }
@@ -75,6 +76,7 @@ func (f *fakeEnv) env() Environment {
 		UserHomeDir:  func() (string, error) { return f.home, nil },
 		Open:         f.open,
 		Stat:         f.stat,
+		Lstat:        f.lstat,
 		EvalSymlinks: f.evalSymlinks,
 		SameFile: func(a, b fs.FileInfo) bool {
 			fa, okA := a.(fakeInfo)
@@ -119,6 +121,19 @@ func (f *fakeEnv) stat(path string) (fs.FileInfo, error) {
 	return nil, fs.ErrNotExist
 }
 
+// lstat reports a path in links as a symbolic link owned by owners[path]
+// (default uid); any other path is as stat.
+func (f *fakeEnv) lstat(path string) (fs.FileInfo, error) {
+	if _, ok := f.links[path]; !ok {
+		return f.stat(path)
+	}
+	uid, ok := f.owners[path]
+	if !ok {
+		uid = f.uid
+	}
+	return fakeInfo{name: filepath.Base(path), path: path, mode: fs.ModeSymlink | 0o777, uid: uid}, nil
+}
+
 // evalSymlinks rewrites the longest symlinked prefix of path, repeatedly.
 func (f *fakeEnv) evalSymlinks(path string) (string, error) {
 	for range 10 {
@@ -139,6 +154,21 @@ func (f *fakeEnv) evalSymlinks(path string) (string, error) {
 		}
 	}
 	return "", fs.ErrInvalid
+}
+
+const (
+	systemFile  = "/etc/bz/config.toml"
+	userFile    = "/home/u/.config/bz/config.toml"
+	projectFile = "/work/proj/.bz.toml"
+)
+
+func mustLoad(t *testing.T, f *fakeEnv, flags Layer) *Effective {
+	t.Helper()
+	eff, _, err := Load(f.env(), flags)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return eff
 }
 
 // fakeFile is an open handle: its Stat is the FileInfo at open time and

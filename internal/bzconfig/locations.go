@@ -38,6 +38,8 @@ type Environment struct {
 	// Config files are read only through the handle it returns.
 	Open func(string) (fs.File, error)
 	Stat func(string) (fs.FileInfo, error)
+	// Lstat is Stat without following a final symbolic link (os.Lstat).
+	Lstat func(string) (fs.FileInfo, error)
 	// EvalSymlinks resolves symbolic links (filepath.EvalSymlinks); nil
 	// means paths are used as given.
 	EvalSymlinks func(string) (string, error)
@@ -62,6 +64,7 @@ func OSEnvironment() Environment {
 		UserHomeDir: os.UserHomeDir,
 		Open:        openNoFollow,
 		Stat:        os.Stat,
+		Lstat:       os.Lstat,
 
 		EvalSymlinks: filepath.EvalSymlinks,
 		SameFile:     os.SameFile,
@@ -70,6 +73,31 @@ func OSEnvironment() Environment {
 	}
 	env.SystemConfigPath = SystemConfigPath(env.GOOS, env.LookupEnv)
 	return env
+}
+
+// WithEnv returns a copy of e whose LookupEnv reports overrides first and
+// falls back to e's own lookup for other names.
+func (e Environment) WithEnv(overrides map[string]string) Environment {
+	inner := e.LookupEnv
+	e.LookupEnv = func(name string) (string, bool) {
+		if v, ok := overrides[name]; ok {
+			return v, true
+		}
+		if inner == nil {
+			return "", false
+		}
+		return inner(name)
+	}
+	return e
+}
+
+// Isolated returns a copy of e that reads no system file and looks for the
+// user file under configHome (via XDG_CONFIG_HOME). Tests use it so the
+// machine's real configuration cannot leak in.
+func (e Environment) Isolated(configHome string) Environment {
+	e = e.WithEnv(map[string]string{"XDG_CONFIG_HOME": configHome})
+	e.SystemConfigPath = ""
+	return e
 }
 
 func (e Environment) getenv(name string) string {
@@ -109,18 +137,71 @@ func (e Environment) stat(path string) (fs.FileInfo, bool, error) {
 	}
 }
 
-// regularFile reports whether path exists as a regular file. A path that
-// exists but is not a regular file (a directory, FIFO or device) is an
-// error naming it.
-func (e Environment) regularFile(path string) (bool, error) {
-	fi, ok, err := e.stat(path)
+// lstat is stat without following a final symbolic link.
+func (e Environment) lstat(path string) (fs.FileInfo, bool, error) {
+	fi, err := e.Lstat(path)
+	switch {
+	case err == nil:
+		return fi, true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("checking %s: %w", DisplayPath(path), cleanErr(err))
+	}
+}
+
+// missing reports a config path that does not resolve to a file: absent
+// when nothing is there, and an error for a symbolic link whose target is
+// gone, so a managed file that lost its target never silently drops its
+// settings.
+func (e Environment) missing(kind LayerKind, path string) error {
+	_, ok, err := e.lstat(path)
 	if err != nil || !ok {
+		return err
+	}
+	return fmt.Errorf("%s %s is a symbolic link to a file that does not exist\nhelp: restore the file it points to, or remove the link",
+		kind, DisplayPath(path))
+}
+
+// projectFile reports whether the project config candidate path exists as
+// a regular file. Anything else that exists there (a directory, FIFO,
+// device or broken symbolic link) is an error naming it.
+func (e Environment) projectFile(path string) (bool, error) {
+	fi, ok, err := e.stat(path)
+	if err != nil {
 		return false, err
 	}
+	if !ok {
+		return false, e.missing(LayerProject, path)
+	}
 	if !fi.Mode().IsRegular() {
-		return false, fmt.Errorf("%s is not a regular file (%s)", DisplayPath(path), fi.Mode().Type())
+		return false, notRegularError(LayerProject, path, fi.Mode())
 	}
 	return true, nil
+}
+
+// notRegularError reports a config path that exists but is not a regular
+// file.
+func notRegularError(kind LayerKind, path string, mode fs.FileMode) error {
+	return fmt.Errorf("%s %s is %s, not a regular file\nhelp: replace it with a regular file",
+		kind, DisplayPath(path), describeType(mode))
+}
+
+func describeType(mode fs.FileMode) string {
+	switch {
+	case mode.IsDir():
+		return "a directory"
+	case mode&fs.ModeNamedPipe != 0:
+		return "a named pipe"
+	case mode&fs.ModeSocket != 0:
+		return "a socket"
+	case mode&fs.ModeDevice != 0:
+		return "a device"
+	case mode&fs.ModeSymlink != 0:
+		return "a symbolic link"
+	default:
+		return "a special file"
+	}
 }
 
 // SystemConfigPath returns the system-wide config file:
@@ -262,11 +343,11 @@ func FindProjectConfig(e Environment) (string, []string, error) {
 	for _, dir := range dirs {
 		primary := filepath.Join(dir, ProjectConfigName)
 		legacy := filepath.Join(dir, LegacyProjectConfigName)
-		hasPrimary, err := e.regularFile(primary)
+		hasPrimary, err := e.projectFile(primary)
 		if err != nil {
 			return "", warnings, err
 		}
-		hasLegacy, err := e.regularFile(legacy)
+		hasLegacy, err := e.projectFile(legacy)
 		if err != nil {
 			return "", warnings, err
 		}
@@ -356,4 +437,101 @@ func isWorkspaceRoot(e Environment, dir string, trusted []fs.FileInfo) (bool, []
 			DisplayPath(path), owner, DisplayPath(dir), EnvTrustedConfigDirs))
 	}
 	return false, warnings, nil
+}
+
+// Loaded is the result of reading the file and environment layers.
+type Loaded struct {
+	// Layers holds the file and environment layers, lowest precedence first.
+	Layers []Layer
+	// Files lists the files that were read.
+	Files []string
+	// Warnings are non-fatal problems for the caller to print once, such as
+	// skipped workspace markers or unusable BZ_TRUSTED_CONFIG_DIRS entries.
+	Warnings []string
+	// DefaultCacheDir is the platform default cache directory.
+	DefaultCacheDir string
+}
+
+// LoadLayers reads the system, user and project files and the environment.
+// A missing file is skipped. Everything else that goes wrong is an error,
+// so a command never runs under a configuration bz could not fully apply:
+// a location error (including a stat error on a workspace marker above
+// the working directory), a file that fails its trust rules, an
+// unreadable or malformed file, or an invalid BZ_* boolean. Each file is
+// opened once and read through the handle its checks were made on.
+func LoadLayers(e Environment) (*Loaded, error) {
+	home := e.home()
+	out := &Loaded{DefaultCacheDir: DefaultCacheDir(e)}
+
+	// The error comes first: FindProjectConfig can return a path together
+	// with an error (an untrusted file), and that path must not be used.
+	project, warnings, err := FindProjectConfig(e)
+	out.Warnings = append(out.Warnings, warnings...)
+	if err != nil {
+		return out, err
+	}
+	trusted, _, err := e.trustedDirs() // warnings already reported by FindProjectConfig
+	if err != nil {
+		return out, err
+	}
+	files := []struct {
+		kind LayerKind
+		path string
+	}{
+		{LayerSystem, e.SystemConfigPath},
+		{LayerUser, UserConfigPath(e)},
+		{LayerProject, project},
+	}
+	for _, f := range files {
+		if f.path == "" {
+			continue
+		}
+		data, ok, err := e.readConfigFile(f.kind, f.path, trusted)
+		if err != nil {
+			return out, err
+		}
+		if !ok {
+			continue
+		}
+		layer, err := ParseFile(f.kind, f.path, data, home)
+		if err != nil {
+			return out, err
+		}
+		out.Layers = append(out.Layers, layer)
+		out.Files = append(out.Files, f.path)
+	}
+
+	lookup := e.LookupEnv
+	if lookup == nil {
+		lookup = func(string) (string, bool) { return "", false }
+	}
+	envLayer, err := EnvLayer(lookup, home)
+	if err != nil {
+		return out, err
+	}
+	out.Layers = append(out.Layers, envLayer)
+	return out, nil
+}
+
+// Resolve merges loaded layers with defaults and the flag layer. Unlike
+// [Merge], it is strict: any invalid value is an error.
+func (l *Loaded) Resolve(flags Layer) (*Effective, error) {
+	layers := append(append([]Layer(nil), l.Layers...), flags)
+	eff, err := Merge(Defaults(l.DefaultCacheDir), layers...)
+	if err != nil {
+		return nil, err
+	}
+	eff.Files = append([]string(nil), l.Files...)
+	return eff, nil
+}
+
+// Load computes the effective configuration for e and the given flags,
+// with the warnings collected while loading.
+func Load(e Environment, flags Layer) (*Effective, []string, error) {
+	loaded, err := LoadLayers(e)
+	if err != nil {
+		return nil, loaded.Warnings, err
+	}
+	eff, err := loaded.Resolve(flags)
+	return eff, loaded.Warnings, err
 }
