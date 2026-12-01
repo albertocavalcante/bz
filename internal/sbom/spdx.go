@@ -1,6 +1,8 @@
 package sbom
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -53,22 +55,19 @@ type SPDXRelationship struct {
 	RelatedSPDXElement string `json:"relatedSpdxElement"`
 }
 
-// SPDX builds an SPDX 2.3 document for root and deps.
+// SPDX builds an SPDX 2.3 document for root and deps. The document namespace
+// ends with the SHA-256 of the rest of the document, so it changes exactly
+// when the content does; SPDX 2.3 section 6.5 requires it to be unique per
+// document version.
 func SPDX(root Module, deps []Dependency, meta Meta) SPDXDocument {
 	moduleName := rootName(root)
-
-	namespace := fmt.Sprintf("https://spdx.org/spdxdocs/%s-%s-%s",
-		moduleName,
-		root.Version,
-		meta.UUID,
-	)
+	deps = sortedDeps(deps)
 
 	doc := SPDXDocument{
-		SPDXVersion:       "SPDX-2.3",
-		DataLicense:       "CC0-1.0",
-		SPDXID:            "SPDXRef-DOCUMENT",
-		Name:              moduleName,
-		DocumentNamespace: namespace,
+		SPDXVersion: "SPDX-2.3",
+		DataLicense: "CC0-1.0",
+		SPDXID:      "SPDXRef-DOCUMENT",
+		Name:        moduleName,
 		CreationInfo: SPDXCreationInfo{
 			Created:  meta.Created.UTC().Format(time.RFC3339),
 			Creators: []string{"Tool: bz"},
@@ -115,6 +114,12 @@ func SPDX(root Module, deps []Dependency, meta Meta) SPDXDocument {
 		})
 	}
 
+	content, err := json.Marshal(doc)
+	if err != nil {
+		panic(fmt.Sprintf("sbom: marshal SPDX document: %v", err)) // only strings, bools and slices of them
+	}
+	doc.DocumentNamespace = fmt.Sprintf("https://spdx.org/spdxdocs/%s-%s-%x",
+		moduleName, root.Version, sha256.Sum256(content))
 	return doc
 }
 

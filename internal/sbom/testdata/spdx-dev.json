@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_app",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-00000000-0000-4000-8000-000000000001",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-59ca2b0cd1a37b4bcfcc5c8d7bde73dd05c08c210f38265e2b0621bb485ef561",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -11,22 +11,6 @@
     ]
   },
   "packages": [
-    {
-      "SPDXID": "SPDXRef-Package-rules-x-1.0.0",
-      "name": "rules_x",
-      "versionInfo": "1.0.0",
-      "downloadLocation": "https://bcr.bazel.build/modules/rules_x/1.0.0/source.tar.gz",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "externalRefs": [
-        {
-          "referenceCategory": "PACKAGE-MANAGER",
-          "referenceType": "purl",
-          "referenceLocator": "pkg:bazel/rules_x@1.0.0"
-        }
-      ]
-    },
     {
       "SPDXID": "SPDXRef-Package-base-1.1-build.2",
       "name": "base",
@@ -42,18 +26,34 @@
           "referenceLocator": "pkg:bazel/base@1.1+build.2"
         }
       ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-rules-x-1.0.0",
+      "name": "rules_x",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "https://bcr.bazel.build/modules/rules_x/1.0.0/source.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/rules_x@1.0.0"
+        }
+      ]
     }
   ],
   "relationships": [
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-Package-rules-x-1.0.0"
+      "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-Package-base-1.1-build.2"
+      "relatedSpdxElement": "SPDXRef-Package-rules-x-1.0.0"
     }
   ]
 }
