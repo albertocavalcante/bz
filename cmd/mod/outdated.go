@@ -3,6 +3,7 @@ package mod
 import (
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -110,22 +111,43 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 		return printErr
 	}
 
-	if failed := countLookupFailures(deps); failed > 0 {
-		err := fmt.Errorf("could not check %d of %d dependencies; see the error entries above", failed, len(deps))
-		fmt.Fprintln(cmd.ErrOrStderr(), err)
-		return cmdutil.AlreadyReported(err)
+	if failed := lookupFailures(deps); len(failed) > 0 {
+		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedJSON))
+		return cmdutil.AlreadyReported(fmt.Errorf("could not check %d of %d dependencies", len(failed), len(deps)))
 	}
 	return nil
 }
 
-func countLookupFailures(deps []OutdatedDep) int {
-	var n int
+func lookupFailures(deps []OutdatedDep) []string {
+	var names []string
 	for _, dep := range deps {
 		if dep.Error != "" {
-			n++
+			names = append(names, dep.Name)
 		}
 	}
-	return n
+	return names
+}
+
+func lookupFailureReport(failed []string, total int, asJSON bool) string {
+	noun := "dependencies"
+	if total == 1 {
+		noun = "dependency"
+	}
+	where := "the table above shows each error"
+	if asJSON {
+		where = `each failed entry has an "error" field`
+	}
+	return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
+		"note: the registry lookup failed, so %s may be outdated\n"+
+		"help: check --registry and your network connection, then retry (%s)\n",
+		len(failed), total, noun, strings.Join(failed, ", "), pluralThey(len(failed)), where)
+}
+
+func pluralThey(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "they"
 }
 
 func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
@@ -136,6 +158,7 @@ func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
 	fmt.Fprintln(tw, "------\t-------\t------\t------")
 
 	var hasUpdates, incomplete bool
+	failed := len(lookupFailures(deps))
 	for _, dep := range deps {
 		if dep.Error != "" {
 			incomplete = true
@@ -155,6 +178,7 @@ func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
 	}
 
 	switch {
+	case !hasUpdates && failed > 0:
 	case !hasUpdates && incomplete:
 		fmt.Fprintln(w, "\nNo verified dependency updates found.")
 	case !hasUpdates:
@@ -194,7 +218,7 @@ func printOutdatedJSON(w io.Writer, deps []OutdatedDep) error {
 	}{
 		Total:    len(deps),
 		Outdated: outdated,
-		Failed:   countLookupFailures(deps),
+		Failed:   len(lookupFailures(deps)),
 		Deps:     deps,
 	}
 

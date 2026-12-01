@@ -257,7 +257,7 @@ bazel_dep(name = "b", version = "1.0.0-rc_2")
 	buf.Reset()
 	outdatedJSON = false
 	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
-	assert.Contains(t, buf.String(), "No verified dependency updates found.")
+	assert.NotContains(t, buf.String(), "No verified dependency updates found.")
 }
 
 func TestOutdatedCmd_LookupFailureExitsNonZero(t *testing.T) {
@@ -276,6 +276,7 @@ func TestOutdatedCmd_LookupFailureExitsNonZero(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "demo", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "rules_python", version = "0.31.0")
 `), 0o644))
 			t.Chdir(dir)
 
@@ -292,8 +293,15 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 			err := outdatedCmd.RunE(outdatedCmd, nil)
 			require.Error(t, err)
 			assert.True(t, cmdutil.IsAlreadyReported(err))
-			assert.Equal(t, "could not check 1 of 1 dependencies; see the error entries above\n", stderr.String())
+			where := "the table above shows each error"
+			if asJSON {
+				where = `each failed entry has an "error" field`
+			}
+			assert.Equal(t, "Error: could not check 2 of 2 dependencies: rules_go, rules_python\n"+
+				"note: the registry lookup failed, so they may be outdated\n"+
+				"help: check --registry and your network connection, then retry ("+where+")\n", stderr.String())
 			assert.NotContains(t, stdout.String(), "up to date")
+			assert.NotContains(t, stdout.String(), "No verified")
 
 			if asJSON {
 				var got struct {
@@ -305,15 +313,44 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 					} `json:"dependencies"`
 				}
 				require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
-				assert.Equal(t, 1, got.Total)
-				assert.Equal(t, 1, got.Failed)
-				require.Len(t, got.Deps, 1)
-				assert.Equal(t, "rules_go", got.Deps[0].Name)
+				assert.Equal(t, 2, got.Total)
+				assert.Equal(t, 2, got.Failed)
+				require.Len(t, got.Deps, 2)
 				assert.NotEmpty(t, got.Deps[0].Error)
+				assert.NotEmpty(t, got.Deps[1].Error)
 			} else {
 				assert.Contains(t, stdout.String(), "rules_go")
 				assert.Contains(t, stdout.String(), "error")
 			}
 		})
 	}
+}
+
+func TestOutdatedCmd_PartialLookupFailureStillFails(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_python": {Versions: []string{"0.31.0"}},
+	})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "demo", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "rules_python", version = "0.31.0")
+`), 0o644))
+	t.Chdir(dir)
+
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	outdatedJSON = false
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	var stdout, stderr bytes.Buffer
+	outdatedCmd.SetOut(&stdout)
+	outdatedCmd.SetErr(&stderr)
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedCmd.SetErr(os.Stderr) })
+
+	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.Contains(t, stderr.String(), "Error: could not check 1 of 2 dependencies: rules_go\n")
+	assert.Contains(t, stderr.String(), "so it may be outdated")
+	assert.Contains(t, stdout.String(), "rules_python")
+	assert.NotContains(t, stdout.String(), "up to date")
 }

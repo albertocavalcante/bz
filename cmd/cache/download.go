@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -318,11 +319,17 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 		return fmt.Errorf("write MODULE.bazel: %w", err)
 	}
 
-	// Try to download source.json (optional, not all registries have it)
+	// source.json is optional: only "not found" may be skipped.
 	if sourceReg, ok := reg.(registry.SourceGetter); ok {
 		sourceJSON, err := sourceReg.GetSource(ctx, name, version)
-		if err == nil {
-			_ = root.WriteFile(filepath.Join(versionDir, "source.json"), sourceJSON, 0o644) // non-fatal: optional metadata
+		switch {
+		case err == nil:
+			if err := root.WriteFile(filepath.Join(versionDir, "source.json"), sourceJSON, 0o644); err != nil {
+				return fmt.Errorf("write source.json: %w", err)
+			}
+		case errors.Is(err, registry.ErrVersionNotFound), errors.Is(err, registry.ErrModuleNotFound):
+		default:
+			return fmt.Errorf("get source.json: %w", err)
 		}
 	}
 
