@@ -83,9 +83,12 @@ type Vulnerability struct {
 	Details  string   `json:"details"`
 	Severity Severity `json:"severity"`
 	Aliases  []string `json:"aliases,omitempty"`
-	Fixed    string   `json:"fixed,omitempty"`
 	Link     string   `json:"link,omitempty"`
+	// Affected and Ranges are the queried package's affected versions and
+	// ranges, which decide whether a version is affected
+	// (https://ossf.github.io/osv-schema/#evaluation).
 	Affected []string `json:"affected_versions,omitempty"`
+	Ranges   []Range  `json:"ranges,omitempty"`
 }
 
 // QueryRequest represents a request to the OSV API.
@@ -124,23 +127,25 @@ type osvSeverity struct {
 }
 
 type osvAffected struct {
-	Package struct {
-		Name      string `json:"name"`
-		Ecosystem string `json:"ecosystem"`
-	} `json:"package"`
-	Ranges   []osvRange    `json:"ranges"`
+	Package  Package       `json:"package"`
+	Ranges   []Range       `json:"ranges"`
 	Versions []string      `json:"versions"`
 	Severity []osvSeverity `json:"severity"`
 }
 
-type osvRange struct {
-	Type   string     `json:"type"`
-	Events []osvEvent `json:"events"`
+// Range is an affected range: a timeline of events in versions of its Type
+// (https://ossf.github.io/osv-schema/#affectedranges-field).
+type Range struct {
+	Type   string  `json:"type"`
+	Events []Event `json:"events"`
 }
 
-type osvEvent struct {
-	Introduced string `json:"introduced,omitempty"`
-	Fixed      string `json:"fixed,omitempty"`
+// Event is one point of a range's timeline; exactly one field is set.
+type Event struct {
+	Introduced   string `json:"introduced,omitempty"`
+	Fixed        string `json:"fixed,omitempty"`
+	LastAffected string `json:"last_affected,omitempty"`
+	Limit        string `json:"limit,omitempty"`
 }
 
 type osvRef struct {
@@ -285,8 +290,12 @@ func convertVulns(vulns []osvVuln, pkg Package) []Vulnerability {
 
 		vuln.Severity = recordSeverity(v, pkg)
 
-		// Find fixed version
-		vuln.Fixed = findFixedVersion(v.Affected)
+		for _, a := range v.Affected {
+			if a.Package == pkg {
+				vuln.Affected = append(vuln.Affected, a.Versions...)
+				vuln.Ranges = append(vuln.Ranges, a.Ranges...)
+			}
+		}
 
 		// Find reference link
 		for _, ref := range v.References {
@@ -302,18 +311,4 @@ func convertVulns(vulns []osvVuln, pkg Package) []Vulnerability {
 		result = append(result, vuln)
 	}
 	return result
-}
-
-// findFixedVersion extracts the fixed version from affected ranges.
-func findFixedVersion(affected []osvAffected) string {
-	for _, a := range affected {
-		for _, r := range a.Ranges {
-			for _, e := range r.Events {
-				if e.Fixed != "" {
-					return e.Fixed
-				}
-			}
-		}
-	}
-	return ""
 }

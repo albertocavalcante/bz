@@ -47,17 +47,18 @@ func TestAudit_FixSuggestionIsEscaped(t *testing.T) {
 
 bazel_dep(name = "rules_go", version = "0.9.0")
 `)
-	osvServer(t, http.StatusOK, `{"vulns":[{"id":"GHSA-aaaa-bbbb-cccc","summary":"s","affected":[{"package":{"name":"rules_go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0\u001b[2J"}]}]}]}]}`)
+	auditRegistry(t, "rules_go", `{"versions":["0.9.0","1.0"]}`)
+	osvServer(t, http.StatusOK, `{"vulns":[{"id":"GHSA-x\u001b[2J","summary":"s","affected":[{"package":{"name":"rules_go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.0"}]}]}]}]}`)
 
 	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Module    Version  ID                   Severity  Summary  Fixed In\n"+
-		"------    -------  --                   --------  -------  --------\n"+
-		`rules_go  0.9.0    GHSA-aaaa-bbbb-cccc  UNKNOWN   s        1.0\x1b[2J`+"\n"+
+	assert.Equal(t, "Module    Version  ID             Severity  Summary  Fixed In\n"+
+		"------    -------  --             --------  -------  --------\n"+
+		`rules_go  0.9.0    GHSA-x\x1b[2J  UNKNOWN   s        -`+"\n"+
 		"\n"+
 		"Suggested fixes:\n"+
-		`  bz mod update rules_go --version=1.0\x1b[2J`+"\n"+
+		`  rules_go 0.9.0: cannot tell which versions are affected: OSV record GHSA-x\x1b[2J does not cover 0.9.0 in Bazel version order`+"\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
 }

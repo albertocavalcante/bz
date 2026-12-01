@@ -402,7 +402,7 @@ Scan dependencies for security vulnerabilities using the [OSV](https://osv.dev/)
 bz audit                         # lists every module as not checked (no mapping yet)
 bz audit --json                  # output as JSON
 bz audit --severity=high         # only high/critical vulnerabilities
-bz audit --fix                   # show suggested updates
+bz audit --fix                   # suggest registry versions that fix the findings
 bz audit --ecosystem=Go          # query every module as a Go package named after the module
 bz audit --allow-unchecked       # do not fail on modules with no package mapping
 ```
@@ -411,7 +411,7 @@ bz audit --allow-unchecked       # do not fail on modules with no package mappin
 |------|-------------|
 | `--json` | Output as JSON |
 | `--severity` | Minimum severity to report: `critical`, `high`, `medium`, `low` |
-| `--fix` | Show suggested updates to fix vulnerabilities |
+| `--fix` | Add a `Fixed In` column and suggest, per module, the lowest registry version none of the findings affect (reads the registry) |
 | `--ecosystem` | OSV ecosystem to query for every module, using the module name as the package name; validated against OSV's list as of 2026-11-24 (e.g., `Go`, `PyPI`, `crates.io`, `npm`, `Maven`) |
 | `--ecosystem-unverified` | Accept an `--ecosystem` name not in that list (warns on stderr; a misspelling matches nothing) |
 | `--allow-unchecked` | Do not fail when modules could not be checked (no package mapping). Failed queries and vulnerabilities still fail |
@@ -422,17 +422,20 @@ No Bazel module can yet be matched to OSV records without `--ecosystem`, and tra
 OSV files records under upstream package names, not Bazel module names, and bz does not know which upstream package a module corresponds to. Without `--ecosystem` every module is reported as not checked and the run fails; `--allow-unchecked` makes it pass while auditing nothing. With `--ecosystem` (a name from [OSV's list](https://ossf.github.io/osv-schema/#affectedpackage-field), case-insensitive), bz queries that ecosystem using the module name as the package name and reports "queried", never "checked"; finding nothing does not show the modules are free of vulnerabilities, and a note is printed on stderr.
 </Aside>
 
-**Example output:**
+**Example output** (`bz audit --ecosystem=Go --fix`, with an illustrative advisory):
 ```
-Module      Version  ID              Severity  Summary
-------      -------  --              --------  -------
-protobuf    25.3     GHSA-xxxx-xxxx  HIGH      Buffer overflow in...
+Module    Version  ID                   Severity  Summary           Fixed In
+------    -------  --                   --------  -------           --------
+rules_go  0.9.0    GHSA-xxxx-xxxx-xxxx  HIGH      Example advisory  0.9.1
 
 Suggested fixes:
-  bz mod update protobuf --version=25.4
+  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect
+    bz mod update rules_go    # moves to 0.11.0, the latest version, also unaffected
+
+Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
 
-Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
+Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 The command returns a non-zero exit code if vulnerabilities are found, a query fails, or a direct dependency was not checked (see above).
 

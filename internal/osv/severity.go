@@ -28,7 +28,7 @@ func recordSeverity(v *osvVuln, pkg Package) Severity {
 		// The schema forbids top-level and package-level severities in one
 		// record (https://ossf.github.io/osv-schema/#affectedseverity-field);
 		// if a record has both, they are merged and the highest rating wins.
-		if a.Package.Name == pkg.Name && a.Package.Ecosystem == pkg.Ecosystem {
+		if a.Package == pkg {
 			entries = append(entries, a.Severity...)
 		}
 	}

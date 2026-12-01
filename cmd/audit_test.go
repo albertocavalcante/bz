@@ -79,7 +79,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 					ID:       "GHSA-1234-5678-9abc",
 					Summary:  "Critical vulnerability in rules_go",
 					Severity: osv.SeverityCritical,
-					Fixed:    "0.50.0",
+					Ranges:   fixedIn("0.50.0"),
 					Link:     "https://example.com/advisory",
 				},
 			},
@@ -117,7 +117,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 					ID:       "GHSA-test-1234",
 					Summary:  "Test vulnerability",
 					Severity: osv.SeverityHigh,
-					Fixed:    "0.50.0",
+					Ranges:   fixedIn("0.50.0"),
 				},
 			},
 		},
@@ -315,40 +315,6 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	assert.Contains(t, output, "GHSA-low")
 }
 
-func TestAuditCmd_FixSuggestions(t *testing.T) {
-	setupAuditTest(t, `module(name = "test", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.46.0")
-`)
-	resetAuditFlags()
-	auditFix = true
-
-	oldClient := osvClient
-	osvClient = &mockOSV{
-		Vulnerabilities: map[string][]osv.Vulnerability{
-			"rules_go@0.46.0": {
-				{
-					ID:       "GHSA-1234",
-					Summary:  "Vulnerability with fix",
-					Severity: osv.SeverityHigh,
-					Fixed:    "0.50.0",
-				},
-			},
-		},
-	}
-	t.Cleanup(func() { osvClient = oldClient })
-
-	var buf bytes.Buffer
-	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(nil) })
-
-	_ = auditCmd.RunE(auditCmd, []string{})
-
-	output := buf.String()
-	assert.Contains(t, output, "0.50.0")
-	assert.Contains(t, output, "bz mod update")
-}
-
 func TestAuditCmd_ExitCode_Vulnerabilities(t *testing.T) {
 	setupAuditTest(t, `module(name = "test", version = "1.0.0")
 
@@ -487,7 +453,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 					Details:  "Detailed description",
 					Severity: osv.SeverityCritical,
 					Aliases:  []string{"CVE-2024-1234"},
-					Fixed:    "0.50.0",
+					Ranges:   fixedIn("0.50.0"),
 					Link:     "https://example.com/advisory",
 				},
 			},

@@ -120,9 +120,9 @@ func TestHTTPClient_Query(t *testing.T) {
 						},
 						Affected: []osvAffected{
 							{
-								Ranges: []osvRange{
+								Ranges: []Range{
 									{
-										Events: []osvEvent{
+										Events: []Event{
 											{Introduced: "0"},
 											{Fixed: "1.0.1"},
 										},
@@ -219,9 +219,16 @@ func TestHTTPClient_Query_ParsesVulnerabilityDetails(t *testing.T) {
 				},
 				Affected: []osvAffected{
 					{
-						Ranges: []osvRange{
+						Package: Package{Name: "other-module", Ecosystem: "Go"},
+						Ranges:  []Range{{Type: "SEMVER", Events: []Event{{Introduced: "0"}}}},
+					},
+					{
+						Package:  Package{Name: "test-module", Ecosystem: "Go"},
+						Versions: []string{"0.5.0", "1.0.0"},
+						Ranges: []Range{
 							{
-								Events: []osvEvent{
+								Type: "SEMVER",
+								Events: []Event{
 									{Introduced: "0.5.0"},
 									{Fixed: "1.2.3"},
 								},
@@ -255,7 +262,8 @@ func TestHTTPClient_Query_ParsesVulnerabilityDetails(t *testing.T) {
 	assert.Equal(t, "A detailed description of the vulnerability", v.Details)
 	assert.Equal(t, []string{"CVE-2024-1234"}, v.Aliases)
 	assert.Equal(t, SeverityCritical, v.Severity)
-	assert.Equal(t, "1.2.3", v.Fixed)
+	assert.Equal(t, []string{"0.5.0", "1.0.0"}, v.Affected)
+	assert.Equal(t, []Range{{Type: "SEMVER", Events: []Event{{Introduced: "0.5.0"}, {Fixed: "1.2.3"}}}}, v.Ranges)
 	assert.Equal(t, "https://github.com/security/advisories/GHSA-test", v.Link)
 }
 

@@ -70,15 +70,21 @@ A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors
 bz audit --fix
 ```
 
-Output:
+`Fixed In` is the advisory's lowest fixed version above the module's version, on the range that affects it. Below the table, bz suggests one version per module: the lowest non-yanked registry version, stable if there is one, that none of the shown vulnerabilities affect. Versions are compared in Bazel version order and evaluated as the [OSV schema](https://ossf.github.io/osv-schema/#evaluation) describes. bz has no command that sets a dependency to a chosen version, so it prints `bz mod update <module>` only when the version that command moves to (the latest) is also unaffected; otherwise it says to set the version in `MODULE.bazel`. When no suggestion is possible, the line says why: no registry version is free of the vulnerabilities, the registry lookup failed, or the advisory's ranges cannot be compared in Bazel version order.
+
 ```
-Module      Version  ID              Severity  Summary           Fixed In
-------      -------  --              --------  -------           --------
-protobuf    25.3     GHSA-8r3f-844c  HIGH      Buffer overflow   25.4
+Module    Version  ID                   Severity  Summary           Fixed In
+------    -------  --                   --------  -------           --------
+rules_go  0.9.0    GHSA-xxxx-xxxx-xxxx  HIGH      Example advisory  0.9.1
 
 Suggested fixes:
-  bz mod update protobuf --version=25.4
+  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect
+    bz mod update rules_go    # moves to 0.11.0, the latest version, also unaffected
+
+Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
+
+With `--json`, each finding has `fixed`, and `--fix` adds a `fixes` array with `module`, `version`, `target`, `latest`, `command` and `problem`.
 
 ### Ecosystem Mapping
 
