@@ -37,7 +37,7 @@ const gitTimeout = 5 * time.Minute
 
 // NewGitPublisher creates a new git repository publisher.
 // It clones the repository to a temporary directory; an empty repository
-// (no refs yet) is initialised on the branch instead, and the first push
+// (no refs yet) is initialized on the branch instead, and the first push
 // creates it.
 func NewGitPublisher(ctx context.Context, repoURL, branch string) (*GitPublisher, error) {
 	if repoURL == "" {
@@ -199,7 +199,7 @@ func (p *GitPublisher) Close() error {
 	return nil
 }
 
-// clone clones the repository to the work directory, or initialises it when
+// clone clones the repository to the work directory, or initializes it when
 // the remote has no refs at all (a freshly created bare repository).
 func (p *GitPublisher) clone(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)

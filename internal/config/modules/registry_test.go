@@ -338,7 +338,6 @@ func TestRegistryGit(t *testing.T) {
 			t.Errorf("String() should contain branch: %q", str)
 		}
 	})
-
 }
 
 func TestRegistryHTTPPut(t *testing.T) {

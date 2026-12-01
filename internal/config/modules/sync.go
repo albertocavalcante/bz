@@ -404,6 +404,18 @@ func registerWorkflow(thread *starlark.Thread, w *WorkflowValue) error {
 	return registry.add(w, callerPosition(thread).String())
 }
 
+// workflowOrigin checks that a workflow's origin is a registry bz can read.
+func workflowOrigin(name string, v starlark.Value) (*RegistryValue, error) {
+	origin, ok := v.(*RegistryValue)
+	if !ok {
+		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", v.Type())
+	}
+	if origin.Kind == RegistryTypeGit {
+		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, origin.URL)
+	}
+	return origin, nil
+}
+
 // syncWorkflow creates a sync.workflow configuration and registers it.
 func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("sync.workflow", args, kwargs)
@@ -447,14 +459,9 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		return nil, err
 	}
 
-	// Validate origin
-	origin, ok := originVal.(*RegistryValue)
-	if !ok {
-		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", originVal.Type())
-	}
-
-	if origin.Kind == RegistryTypeGit {
-		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, origin.URL)
+	origin, err := workflowOrigin(name, originVal)
+	if err != nil {
+		return nil, err
 	}
 
 	// Validate destination
