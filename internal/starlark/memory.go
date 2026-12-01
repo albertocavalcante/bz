@@ -1,6 +1,7 @@
 package starlark
 
 import (
+	"runtime"
 	"runtime/metrics"
 	"time"
 )
@@ -24,22 +25,38 @@ func heapObjects() uint64 {
 	return 0
 }
 
+// heapExceeded reports whether heap h is more than budget bytes above baseline.
+// The heap can shrink below the baseline (a collection sweeps what was there
+// before), so the difference is never taken unless h is larger.
+func heapExceeded(h, baseline, budget uint64) bool {
+	return h > baseline && h-baseline > budget
+}
+
 // watchMemory cancels the thread when the heap grows by more than the memory
-// budget while a file executes, and returns the function that stops it.
-// go.starlark.net has no allocation limit of its own: it only caps a single
-// allocation at 1 GiB (starlark/eval.go, maxAlloc) and counts steps.
+// budget while a file executes. The returned function stops the watchdog and
+// reports whether it had already canceled the thread.
 //
-// The heap is process-wide and polled, so the limit is approximate: a single
-// operation can allocate up to that 1 GiB cap before the next poll, and other
-// goroutines' allocations count. It protects against a runaway loop, not
-// against a determined script.
-func (i *Interpreter) watchMemory() func() {
+// go.starlark.net has no allocation limit of its own. Its maxAlloc (1 GiB,
+// starlark/eval.go) caps only `*` repetition: `+` on strings, lists and tuples
+// and the list() and tuple() builtins allocate whatever size they are asked
+// for in one step. The watchdog therefore stops gradual growth only. A single
+// operation can allocate without bound before the next poll, and the heap is
+// process-wide, so other goroutines' allocations count against the budget.
+func (i *Interpreter) watchMemory() func() bool {
 	if i.memoryBudget == 0 {
-		return func() {}
+		return func() bool { return false }
 	}
-	baseline := heapObjects()
+	read := i.heapReader
+	if read == nil {
+		read = heapObjects
+	}
+	// Collect first so the baseline is live data: a collection during the run
+	// would otherwise subtract garbage that was in the baseline and hide growth.
+	runtime.GC()
+	baseline := read()
 	done := make(chan struct{})
 	stopped := make(chan struct{})
+	fired := false
 	go func() {
 		defer close(stopped)
 		ticker := time.NewTicker(memoryPollInterval)
@@ -49,15 +66,17 @@ func (i *Interpreter) watchMemory() func() {
 			case <-done:
 				return
 			case <-ticker.C:
-				if heapObjects() > baseline && heapObjects()-baseline > i.memoryBudget {
+				if heapExceeded(read(), baseline, i.memoryBudget) {
 					i.thread.Cancel(memoryLimitReason)
+					fired = true
 					return
 				}
 			}
 		}
 	}()
-	return func() {
+	return func() bool {
 		close(done)
 		<-stopped
+		return fired
 	}
 }

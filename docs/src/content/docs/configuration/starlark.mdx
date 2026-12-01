@@ -188,7 +188,7 @@ to your home directory.
   A duplicate stops the load and names where the first one was defined.
 - A config file may run at most 50 million execution steps. A runaway loop
   fails with an error naming the file, and a line near where it stopped, instead of hanging.
-- A config file may grow the heap by at most 256 MiB while it runs. Past that it is cancelled with an error naming the file and line. The limit is approximate: the heap is measured every 10 ms for the whole process, and a single operation can allocate up to 1 GiB before the next measurement.
+- A config file may grow the heap by at most 256 MiB while it runs; past that it is cancelled with an error naming the file and line. This stops gradual growth only. The heap is measured every 10 ms for the whole process, garbage that has not been collected yet counts (more so with `GOGC` raised or `off`), and a single operation such as `list(range(1 << 31))` or `s + s` on a huge string allocates without a limit before the next measurement.
 - Text a config file produces (`fail()` messages, `print()` output, error messages, workflow names and descriptions in `bz mod sync` output) is escaped before it reaches the terminal: control characters appear as `\x1b`, `\u202e` and so on. `print()` keeps newlines and tabs.
 - `config.defaults()` no longer exists. Set defaults in `.bzconfig.toml`.
 

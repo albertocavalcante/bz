@@ -51,8 +51,10 @@ type Interpreter struct {
 	// trusted lifts load() confinement for the executed file.
 	trusted bool
 
-	// memoryBudget is the heap growth, in bytes, a script may cause.
+	// memoryBudget is the heap growth, in bytes, a script may cause; 0 disables
+	// the limit. heapReader replaces the runtime heap metric in tests.
 	memoryBudget uint64
+	heapReader   func() uint64
 }
 
 // Option configures an Interpreter.
@@ -105,7 +107,8 @@ func WithTrustedConfig() Option {
 }
 
 // WithMemoryBudget sets how many bytes the heap may grow while a file executes
-// before the script is canceled. See watchMemory for how approximate that is.
+// before the script is canceled; 0 disables the limit. See watchMemory for
+// what it can and cannot stop.
 func WithMemoryBudget(bytes uint64) Option {
 	return func(i *Interpreter) { i.memoryBudget = bytes }
 }
@@ -187,10 +190,15 @@ func (i *Interpreter) ExecFile(filename string) (starlark.StringDict, error) {
 		return nil, err
 	}
 
-	defer i.watchMemory()()
+	stopWatch := i.watchMemory()
 
 	// Execute
 	globals, err := starlark.ExecFileOptions(i.fileOptions, i.thread, absPath, src, i.predeclared)
+	// A cancel that fires just as the script finishes must not leave the
+	// thread canceled for the next file.
+	if stopWatch() && err == nil {
+		i.thread.Uncancel()
+	}
 	if err != nil {
 		return nil, WrapError(err)
 	}

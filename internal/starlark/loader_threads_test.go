@@ -303,26 +303,83 @@ func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {
 	require.EqualError(t, err, "config file "+entry+" is a symlink that leaves its directory\n  help: keep the config file itself in its directory; symlinks must be relative and stay inside it")
 }
 
-func TestExec_MemoryBudgetStopsRunawayGrowth(t *testing.T) {
+// grow is Starlark that holds 64 MiB in 1 MiB steps, spinning between steps so
+// the watchdog gets several polls. Under an 8 MiB budget it must be canceled;
+// without a watchdog the script finishes and the test fails after ~64 MiB.
+const growPrelude = "def spin():\n    for _ in range(20000):\n        pass\n\n"
+
+func TestExec_MemoryBudgetStopsGradualGrowth(t *testing.T) {
 	const help = "\n  help: the script allocated more memory than the budget allows; look for a loop that grows a string, list or dict"
 	tests := []struct {
 		name string
 		src  string
 	}{
-		{"string doubling", "s = \"x\"\nwhile True:\n    s = s + s\n"},
-		{"list growth", "xs = [0]\nwhile True:\n    xs = xs + xs\n"},
-		{"dict growth", "d = {}\ni = 0\nwhile True:\n    d[i] = \"x\" * 1000\n    i += 1\n"},
+		{"string", growPrelude + "s = \"\"\nfor i in range(64):\n    s += \"x\" * (1 << 20)\n    spin()\n"},
+		{"list", growPrelude + "xs = []\nfor i in range(64):\n    xs.append(\"x\" * (1 << 20))\n    spin()\n"},
+		{"dict", growPrelude + "d = {}\nfor i in range(64):\n    d[i] = \"x\" * (1 << 20)\n    spin()\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := writeStar(t, t.TempDir(), "bz.star", tt.src)
 
-			_, err := New(WithMemoryBudget(48<<20), WithMaxSteps(1<<40)).ExecFile(path)
+			_, err := New(WithMemoryBudget(8 << 20)).ExecFile(path)
 
 			require.Error(t, err)
 			msg := err.Error()
 			assert.True(t, strings.HasPrefix(msg, path+":"), msg)
 			assert.True(t, strings.HasSuffix(msg, ": Starlark computation cancelled: exceeded the memory budget"+help), msg)
+		})
+	}
+}
+
+func TestExec_MemoryBudgetAppliesToLoadedFiles(t *testing.T) {
+	dir := t.TempDir()
+	lib := writeStar(t, dir, "lib.star", growPrelude+"xs = []\nfor i in range(64):\n    xs.append(\"x\" * (1 << 20))\n    spin()\n")
+	main := writeStar(t, dir, "bz.star", "load(\"./lib.star\", \"xs\")\n")
+
+	_, err := New(WithMemoryBudget(8 << 20)).ExecFile(main)
+
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), lib+":"), err.Error())
+	assert.Contains(t, err.Error(), "exceeded the memory budget")
+}
+
+func TestExec_MemoryBudgetIgnoresHeapShrinkingBelowTheBaseline(t *testing.T) {
+	path := writeStar(t, t.TempDir(), "bz.star", "n = 0\nfor i in range(300000):\n    n += i\n")
+	reads := 0
+	interp := New(WithMemoryBudget(1 << 20))
+	// The first read is the baseline; every later one is below it, as after a
+	// collection that swept what was there before.
+	interp.heapReader = func() uint64 {
+		reads++
+		if reads == 1 {
+			return 100 << 20
+		}
+		return 1 << 20
+	}
+
+	globals, err := interp.ExecFile(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, "44999850000", globals["n"].String())
+}
+
+func TestHeapExceeded(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		h, base, limit uint64
+		want           bool
+	}{
+		{"below baseline does not wrap", 10, 100, 5, false},
+		{"equal to baseline", 100, 100, 5, false},
+		{"growth within budget", 105, 100, 5, false},
+		{"growth past budget", 106, 100, 5, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, heapExceeded(tt.h, tt.base, tt.limit))
 		})
 	}
 }
