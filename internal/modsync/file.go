@@ -135,7 +135,13 @@ func yankReason(yanks map[string]string, version string) (string, bool) {
 	return "", false
 }
 
-func readCompleteFile(dest *publisher.FilePublisher, name string, valid func([]byte) bool) ([]byte, error) {
+// versionReader reads a destination's files where bz can check them: a file
+// registry or the clone of a git registry.
+type versionReader interface {
+	Read(path string) ([]byte, error)
+}
+
+func readCompleteFile(dest versionReader, name string, valid func([]byte) bool) ([]byte, error) {
 	data, err := dest.Read(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -155,7 +161,7 @@ type mirrorVersionState struct {
 	attachments []versionAttachment
 }
 
-func readMirrorVersion(dest *publisher.FilePublisher, module, version string) (mirrorVersionState, error) {
+func readMirrorVersion(dest versionReader, module, version string) (mirrorVersionState, error) {
 	moduleData, err := readCompleteFile(dest, path.Join(module, version, registry.ModuleBazelFile), func(data []byte) bool {
 		return validModule(data, module, version)
 	})

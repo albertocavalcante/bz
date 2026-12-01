@@ -5,9 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/albertocavalcante/bz/internal/coord"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // GitPublisher writes module files to a git repository.
@@ -17,6 +22,12 @@ type GitPublisher struct {
 	workDir    string   // temp directory with cloned repo
 	root       *os.Root // confines file access to workDir
 	hasChanges bool
+	prior      map[string]priorFile // content before this session's first write
+}
+
+type priorFile struct {
+	content []byte
+	existed bool
 }
 
 // NewGitPublisher creates a new git repository publisher.
@@ -65,11 +76,60 @@ func (p *GitPublisher) Put(_ context.Context, path string, content []byte) error
 	if p.root == nil {
 		return errors.New("git publisher is closed")
 	}
+	if err := coord.ValidateRegistryPath(path); err != nil {
+		return err
+	}
+	if _, seen := p.prior[path]; !seen {
+		old, err := p.root.ReadFile(filepath.FromSlash(path))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("read file: %w", err)
+		}
+		if p.prior == nil {
+			p.prior = make(map[string]priorFile)
+		}
+		p.prior[path] = priorFile{content: old, existed: err == nil}
+	}
 	if err := putInRoot(p.root, path, content); err != nil {
 		return err
 	}
 	p.hasChanges = true
 	return nil
+}
+
+// Revert restores paths written in this session to their prior content, or
+// removes them if they did not exist, so Finalize does not commit them.
+func (p *GitPublisher) Revert(paths ...string) error {
+	if p.root == nil {
+		return errors.New("git publisher is closed")
+	}
+	for _, path := range paths {
+		prior, seen := p.prior[path]
+		if !seen {
+			continue
+		}
+		var err error
+		if prior.existed {
+			err = replaceInRoot(p.root, path, prior.content)
+		} else if err = p.root.Remove(filepath.FromSlash(path)); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			return fmt.Errorf("revert %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// Read returns a file from the clone, with the size and file-type limits of
+// registry reads.
+func (p *GitPublisher) Read(path string) ([]byte, error) {
+	if p.root == nil {
+		return nil, errors.New("git publisher is closed")
+	}
+	if err := coord.ValidateRegistryPath(path); err != nil {
+		return nil, err
+	}
+	return registry.ReadBounded(p.root, filepath.FromSlash(path))
 }
 
 // Exists checks if a file exists in the cloned repository.
@@ -208,5 +268,8 @@ func isRepoSelectingEnv(name string) bool {
 	return false
 }
 
-// Verify GitPublisher implements Publisher.
-var _ Publisher = (*GitPublisher)(nil)
+// Verify GitPublisher implements Publisher and Reverter.
+var (
+	_ Publisher = (*GitPublisher)(nil)
+	_ Reverter  = (*GitPublisher)(nil)
+)

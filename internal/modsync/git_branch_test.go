@@ -12,12 +12,15 @@ import (
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
-func TestService_Run_GitDestinationBranch(t *testing.T) {
+// isolateGit skips without git, isolates fixture commands and publisher
+// subprocesses from Git variables inherited from a shell or hook, and returns
+// a runner for fixture commands. It sets environment variables, so callers
+// cannot run in parallel.
+func isolateGit(t *testing.T) func(t *testing.T, dir string, args ...string) string {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
-	// Isolate both fixture commands and the publisher subprocesses from Git
-	// variables inherited from a shell or hook.
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		upper := strings.ToUpper(name)
@@ -50,7 +53,7 @@ func TestService_Run_GitDestinationBranch(t *testing.T) {
 	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Test")
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
-	git := func(t *testing.T, dir string, args ...string) string {
+	return func(t *testing.T, dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
@@ -60,6 +63,10 @@ func TestService_Run_GitDestinationBranch(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
+}
+
+func TestService_Run_GitDestinationBranch(t *testing.T) {
+	git := isolateGit(t)
 	for _, tc := range []struct{ name, branch, target string }{{"default", "", "main"}, {"named", "release", "release"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			remote, work := t.TempDir(), t.TempDir()
