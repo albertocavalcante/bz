@@ -20,7 +20,7 @@ The `search` command lists the modules of a registry whose names match the query
 The registry must be able to list its modules: a `modules/index.json` file, a web server directory listing (Apache or nginx autoindex), or a local registry directory.
 
 <Aside type="caution">
-The Bazel Central Registry serves neither an index nor a directory listing, so `bz mod search` does not work against it. The command prints that the registry "does not support module listing" and exits 0. Use `bz mod info <module>` when you know the name, or search a registry you host or a local one with `--registry`.
+The Bazel Central Registry serves neither an index nor a directory listing, so `bz mod search` does not work against it. The command fails with `cannot search <registry>: it does not support module listing`, a note, and a help line that points to `bz mod info <module>`, to registry.bazel.build for the BCR, or to a mirror that provides `modules/index.json`; it exits 1. Use `bz mod info <module>` when you know the name, or search a registry you host or a local one with `--registry`.
 </Aside>
 
 ## Arguments
