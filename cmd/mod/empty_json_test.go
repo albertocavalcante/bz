@@ -20,7 +20,7 @@ func TestEmptyWorkspace_JSONAndText(t *testing.T) {
 		{
 			name:     "outdated",
 			args:     []string{"outdated"},
-			wantJSON: `{"total":0,"outdated":0,"dependencies":[]}`,
+			wantJSON: `{"total":0,"outdated":0,"failed":0,"dependencies":[]}`,
 			wantText: "No dependencies found in MODULE.bazel\n",
 		},
 		{

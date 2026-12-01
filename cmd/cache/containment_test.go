@@ -80,8 +80,15 @@ func TestDownloadCmd_AllHostileRegistryStaysInCache(t *testing.T) {
 	box := filepath.Join(parent, "box")
 	cacheDir := filepath.Join(box, "cache")
 
-	out, err := runDownloadCmd(t, "--all", "--json", "--registry="+reg, "--cache-dir="+cacheDir)
-	require.NoError(t, err, out) // --json reports failures in the payload
+	downloadAll = false
+	downloadJSON = false
+	cmd := resetDownloadCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--all", "--json", "--registry=" + reg, "--cache-dir=" + cacheDir})
+	require.Error(t, cmd.Execute())
+	out := stdout.String()
 
 	var result downloadResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result), out)

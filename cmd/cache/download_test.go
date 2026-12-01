@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -389,7 +390,8 @@ func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
 		"rules_go@0.50.1",
 	})
 
-	require.NoError(t, cmd.Execute())
+	cmd.SetErr(&bytes.Buffer{})
+	require.Error(t, cmd.Execute())
 	var result downloadResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
 	assert.Equal(t, 1, result.Failed)
@@ -439,4 +441,70 @@ func quoteJSON(t *testing.T, s string) string {
 	b, err := json.Marshal(s)
 	require.NoError(t, err)
 	return string(b)
+}
+
+func TestDownloadCmd_FailureExitsNonZero(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, asJSON := range []bool{false, true} {
+		name := "text"
+		if asJSON {
+			name = "json"
+		}
+		t.Run(name, func(t *testing.T) {
+			downloadAll = false
+			downloadJSON = false
+			cmd := resetDownloadCmd()
+			args := []string{"--registry=" + srv.URL, "--cache-dir=" + t.TempDir(), "rules_go@0.50.1"}
+			if asJSON {
+				args = append(args, "--json")
+			}
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			cmd.SetArgs(args)
+
+			err := cmd.Execute()
+			require.Error(t, err)
+			assert.True(t, cmdutil.IsAlreadyReported(err))
+			assert.Equal(t, "1 of 1 module(s) failed to download\n", stderr.String())
+
+			if asJSON {
+				var got downloadResult
+				require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+				assert.Equal(t, 0, got.Downloaded)
+				assert.Equal(t, 1, got.Failed)
+				assert.Equal(t, []string{}, got.Modules)
+				assert.Contains(t, stdout.String(), `"modules": []`)
+				require.Len(t, got.Errors, 1)
+				assert.Contains(t, got.Errors[0], "rules_go@0.50.1")
+			}
+		})
+	}
+}
+
+func TestDownloadCmd_AllReportsMetadataFailures(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.50.1"}},
+	})
+	require.NoError(t, os.Remove(filepath.Join(registryDir, "modules", "rules_go", "metadata.json")))
+
+	downloadAll = false
+	downloadJSON = false
+	cmd := resetDownloadCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--all", "--json"})
+
+	err := cmd.Execute()
+	require.Error(t, err)
+	var got downloadResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+	assert.Equal(t, 1, got.Failed)
+	require.Len(t, got.Errors, 1)
+	assert.Contains(t, got.Errors[0], "rules_go: get metadata:")
 }

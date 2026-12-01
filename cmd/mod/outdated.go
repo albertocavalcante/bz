@@ -100,11 +100,32 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
+	var printErr error
 	if outdatedJSON {
-		return printOutdatedJSON(out, deps)
+		printErr = printOutdatedJSON(out, deps)
+	} else {
+		printErr = printOutdatedTable(out, deps)
+	}
+	if printErr != nil {
+		return printErr
 	}
 
-	return printOutdatedTable(out, deps)
+	if failed := countLookupFailures(deps); failed > 0 {
+		err := fmt.Errorf("could not check %d of %d dependencies; see the error entries above", failed, len(deps))
+		fmt.Fprintln(cmd.ErrOrStderr(), err)
+		return cmdutil.AlreadyReported(err)
+	}
+	return nil
+}
+
+func countLookupFailures(deps []OutdatedDep) int {
+	var n int
+	for _, dep := range deps {
+		if dep.Error != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
@@ -168,10 +189,12 @@ func printOutdatedJSON(w io.Writer, deps []OutdatedDep) error {
 	output := struct {
 		Total    int           `json:"total"`
 		Outdated int           `json:"outdated"`
+		Failed   int           `json:"failed"`
 		Deps     []OutdatedDep `json:"dependencies"`
 	}{
 		Total:    len(deps),
 		Outdated: outdated,
+		Failed:   countLookupFailures(deps),
 		Deps:     deps,
 	}
 
