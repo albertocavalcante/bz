@@ -170,9 +170,34 @@ func TestOverrideNotesDoNotPassRawEscapes(t *testing.T) {
 
 func TestOverrideRefusalRedactsRegistryCredentialsAndNamesMVORegistry(t *testing.T) {
 	err := overrideRefusal("b", module.Override{Type: "single_version", Registry: "https://user:secret@example.com/reg", Line: 3, Column: 1}, "MODULE.bazel")
-	assert.NotContains(t, err.Error(), "secret")
-	assert.Contains(t, err.Error(), "https://xxxxx@example.com/reg")
+	assert.EqualError(t, err, "cannot update b: it is fetched from its own registry https://xxxxx@example.com/reg by single_version_override\n"+
+		"note: the override is at MODULE.bazel:3:1; bz queries only its own registry, so it cannot tell what is newer there\n"+
+		"help: set the version in bazel_dep by hand; bz does not edit overrides")
 
 	err = overrideRefusal("b", module.Override{Type: "multiple_version", Detail: "1.0.0, 2.0.0", Registry: "https://user:secret@example.com/reg", Line: 3, Column: 1}, "MODULE.bazel")
-	assert.Equal(t, "cannot update b: it is resolved by multiple_version_override (1.0.0, 2.0.0) from registry https://xxxxx@example.com/reg", strings.SplitN(err.Error(), "\n", 2)[0])
+	assert.EqualError(t, err, "cannot update b: it is resolved by multiple_version_override (1.0.0, 2.0.0) from registry https://xxxxx@example.com/reg\n"+
+		"note: the override is at MODULE.bazel:3:1; the module still comes from the registry; dependents move up to the nearest allowed version and a requirement above all of them fails resolution\n"+
+		"help: add the new version to `versions` in the multiple_version_override at MODULE.bazel:3:1 and set the bazel_dep version yourself; bz does not edit overrides")
+}
+
+func TestOutdated_RegistryOnlySingleVersionOverrideHasItsOwnKind(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"b": {Versions: []string{"1.0.0", "2.0.0"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0.0\")\nsingle_version_override(module_name = \"b\", registry = \"https://example.com/reg\")\n"})
+	var buf bytes.Buffer
+	outdatedCmd.SetOut(&buf)
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedJSON = false })
+
+	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.Equal(t, "Module  Current  Latest  Update\n------  -------  ------  ------\nb       1.0.0    -       overridden (single_version_registry)\n\nNo verified dependency updates found.\n", buf.String())
+
+	buf.Reset()
+	outdatedJSON = true
+	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"b","current":"1.0.0","latest":"","update_type":4,"override":"single_version_registry"}]}`, buf.String())
+}
+
+func TestOverrideKindDistinguishesPinnedFromRegistryOnly(t *testing.T) {
+	assert.Equal(t, "single_version", module.Override{Type: "single_version", Pins: true, Registry: "https://example.com"}.Kind())
+	assert.Equal(t, "single_version_registry", module.Override{Type: "single_version", Registry: "https://example.com"}.Kind())
+	assert.Equal(t, "single_version", module.Override{Type: "single_version"}.Kind())
 }

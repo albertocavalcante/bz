@@ -38,7 +38,7 @@ const (
 // single_version_override that only names a registry is
 // "single_version_registry", since it pins nothing.
 func (o Override) Kind() string {
-	if o.Type == OverrideSingleVersion && !o.Pins {
+	if o.Type == OverrideSingleVersion && !o.Pins && o.Registry != "" {
 		return "single_version_registry"
 	}
 	return o.Type

@@ -192,7 +192,11 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 	// Check if target is a direct dependency
 	for _, dep := range f.Deps {
 		if dep.Name.String() == targetModule {
-			path := []string{rootName, depNode{name: dep.Name.String(), version: dep.Version.String()}.String()}
+			version := dep.Version.String()
+			if ov, ok := f.VersionOverride(targetModule); ok {
+				version = ov.ResolvedVersion(version)
+			}
+			path := []string{rootName, depNode{name: dep.Name.String(), version: version}.String()}
 			allPaths = append(allPaths, path)
 		}
 	}
@@ -217,11 +221,11 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 		node := depNode{name: dep.Name.String(), version: dep.Version.String()}
 		noteSeen(node.name)
 		if ov, ok := f.VersionOverride(node.name); ok {
-			if !ov.FromDefaultRegistry() {
+			node.version = ov.ResolvedVersion(node.version)
+			if !ov.FromDefaultRegistry() || node.version == "" {
 				search.overridden = append(search.overridden, fmt.Sprintf("%s (%s)", node.name, ov.Kind()))
 				continue
 			}
-			node.version = ov.ResolvedVersion(node.version)
 		}
 		path := []string{rootName, node.String()}
 		queue = append(queue, queueItem{path: path, current: node})
