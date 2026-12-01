@@ -58,7 +58,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 		`rules_go  0.9.0    GHSA-x\x1b[2J  UNKNOWN   s        -`+"\n"+
 		"\n"+
 		"Suggested fixes:\n"+
-		`  rules_go 0.9.0: cannot tell which versions are affected: OSV record GHSA-x\x1b[2J does not cover 0.9.0 in Bazel version order`+"\n"+
+		`  rules_go 0.9.0: cannot compare versions: OSV record GHSA-x\x1b[2J does not cover 0.9.0 in Bazel version order`+"\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
 }

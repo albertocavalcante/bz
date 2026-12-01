@@ -58,8 +58,9 @@ and lists each one that was not checked, with the reason.
 --fix adds a "Fixed In" column, the record's lowest fixed version above the
 module's version, and suggests per module the lowest non-yanked registry
 version that none of the reported vulnerabilities affect, compared in Bazel
-version order. It prints "bz mod update <module>" when the version that command
-moves to is also unaffected; otherwise it says to set the version by hand.
+version order; only advisories with SEMVER ranges of introduced and fixed
+events can be compared. It prints "bz mod update <module>" when the version
+that command moves to is also unaffected; otherwise it says why not.
 --json includes the same suggestions under "fixes".
 
 Exit status is non-zero when vulnerabilities are found, when any OSV query
@@ -211,12 +212,9 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	}
 
 	var reg registry.Registry
+	var registrySetting string
 	if auditFix {
-		registryURL := cli.GetRegistry()
-		if registryURL == "" {
-			registryURL = registry.DefaultBCR
-		}
-		if reg, err = cmdutil.OpenRegistry("audit", registryURL); err != nil {
+		if reg, registrySetting, err = fixRegistry(); err != nil {
 			return err
 		}
 	}
@@ -278,7 +276,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 			})
 		}
 		if reg != nil && len(shown) > 0 {
-			fixes = append(fixes, suggestFix(ctx, reg, name, version, shown))
+			fixes = append(fixes, moduleFix(ctx, f, reg, name, version, shown, registrySetting))
 		}
 	}
 	summary.Unchecked = len(unchecked)
