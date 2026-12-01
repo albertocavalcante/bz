@@ -338,11 +338,16 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 Every module is shown at its selected version. When selection or an override
 chose a version other than the one a module's `bazel_dep` asks for, the edge
 shows it as `name@2.0.0 (was 1.0.0)` (`"requested_version"` in JSON). A
-module's dependencies are listed once, where it first appears closest to the
-root; its other occurrences are marked `(*)` (`"repeated"`), and an edge back
-to a module on the current path is marked `(cycle)` (`"is_cycle"`). A module
-that only your `dev_dependency` modules require is marked `(dev)`
+module that only your `dev_dependency` modules require is marked `(dev)`
 (`"dev_dependency"`).
+
+The tree has the layout of `bazel mod graph`. A module's dependencies are
+listed once, under its alphabetically first parent on a shortest path from
+the root; every other occurrence is marked `(*)` (`"repeated"`), leaves
+included, and an edge back to a module on the current path is marked
+`(cycle)` (`"is_cycle"`). Each module's children are listed cycles first, then
+repeated ones, then expanded ones, each by name and version. `--depth` hides
+the children below that level, but a cycle there is still shown.
 
 A module with a root override is labelled `name [overridden (kind)]`
 (`"override"` in JSON). `single_version_override`, `multiple_version_override`

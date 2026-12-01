@@ -47,11 +47,12 @@ func TestGraph_ShowsSelectedVersions(t *testing.T) {
 bazel_dep(name = "a", version = "1.0.0")
 bazel_dep(name = "b", version = "1.0.0")
 `}, nil)
-	assert.Equal(t, "m\n├── a@2.0.0 (was 1.0.0)\n└── b@1.0.0\n    └── a@2.0.0\n", out)
+	assert.Equal(t, "m\n├── a@2.0.0 (was 1.0.0)\n└── b@1.0.0\n    └── a@2.0.0 (*)\n", out)
 }
 
 // A module reached by a long and a short route is expanded at the short
-// one, so --depth cannot hide what sits within it.
+// one, so --depth cannot hide what sits within it, and an occurrence at the
+// depth cut is still marked.
 func TestGraph_DepthCountsEachPath(t *testing.T) {
 	mods := map[string]testutil.TestModule{
 		"a": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"b@1.0.0"}}},
@@ -66,7 +67,7 @@ bazel_dep(name = "b", version = "1.0.0")
 	assert.Equal(t, "m\n├── a@1.0.0\n│   └── b@1.0.0 (*)\n└── b@1.0.0\n    └── c@1.0.0\n", out)
 
 	out, _ = runGraphOn(t, mods, files, func() { graphDepth = 2 })
-	assert.Equal(t, "m\n├── a@1.0.0\n│   └── b@1.0.0\n└── b@1.0.0\n    └── c@1.0.0\n", out)
+	assert.Equal(t, "m\n├── a@1.0.0\n│   └── b@1.0.0 (*)\n└── b@1.0.0\n    └── c@1.0.0\n", out)
 }
 
 func TestGraph_DevDependencies(t *testing.T) {
@@ -152,9 +153,9 @@ func TestGraph_OutputStaysBoundedOnDiamonds(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	assert.Len(t, lines, 3+4*(layers-1))
 	assert.Equal(t, []string{"m", "├── x0@1.0.0", "│   ├── x1@1.0.0", "│   │   ├── x2@1.0.0"}, lines[:4])
-	// A module in layers 1 to layers-2 is listed by both modules of the layer
-	// above and expanded at one of them.
-	assert.Equal(t, 2*(layers-2), strings.Count(out, " (*)\n"))
+	// x_i expands both modules of the next layer, so y_i lists both as
+	// repeated, the last layer's leaves included.
+	assert.Equal(t, 2*(layers-1), strings.Count(out, " (*)\n"))
 }
 
 // A dependency on the root module's name is the root, whatever version it
@@ -167,4 +168,48 @@ func TestGraph_DependencyOnTheRootIsACycle(t *testing.T) {
 		"leaf": {Versions: []string{"1.0.0"}},
 	}, map[string]string{"MODULE.bazel": "module(name = \"m\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"}, nil)
 	assert.Equal(t, "m\n└── a@1.0.0\n    └── m@1.0.0 (was 0.9.0) (cycle)\n", out)
+}
+
+// The layout follows bazel mod graph: a module is expanded under its
+// alphabetically first parent on a shortest path, so the edge from mid back
+// to alpha is a cycle; children list cycles, then repeated modules, then
+// expanded ones, each by name; and a cycle below --depth is still shown.
+func TestGraph_MatchesBazelLayout(t *testing.T) {
+	mods := map[string]testutil.TestModule{
+		"zeta":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"mid@1.0"}}},
+		"alpha": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"mid@1.0"}}},
+		"mid":   {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"leaf@1.0", "alpha@1.0"}}},
+		"leaf":  {Versions: []string{"1.0"}},
+	}
+	files := map[string]string{"MODULE.bazel": "module(name = \"m\")\n" +
+		"bazel_dep(name = \"zeta\", version = \"1.0\")\nbazel_dep(name = \"alpha\", version = \"1.0\")\nbazel_dep(name = \"leaf\", version = \"1.0\")\n"}
+
+	out, _ := runGraphOn(t, mods, files, nil)
+	assert.Equal(t, "m\n"+
+		"├── alpha@1.0\n"+
+		"│   └── mid@1.0\n"+
+		"│       ├── alpha@1.0 (cycle)\n"+
+		"│       └── leaf@1.0 (*)\n"+
+		"├── leaf@1.0\n"+
+		"└── zeta@1.0\n"+
+		"    └── mid@1.0 (*)\n", out)
+
+	out, _ = runGraphOn(t, mods, files, func() { graphDepth = 2 })
+	assert.Equal(t, "m\n"+
+		"├── alpha@1.0\n"+
+		"│   └── mid@1.0\n"+
+		"│       └── alpha@1.0 (cycle)\n"+
+		"├── leaf@1.0\n"+
+		"└── zeta@1.0\n"+
+		"    └── mid@1.0 (*)\n", out)
+}
+
+// A repeated child comes before an expanded one, whatever their names.
+func TestGraph_RepeatedChildrenComeBeforeExpanded(t *testing.T) {
+	out, _ := runGraphOn(t, map[string]testutil.TestModule{
+		"p": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"x@1.0", "y@1.0"}}},
+		"x": {Versions: []string{"1.0"}},
+		"y": {Versions: []string{"1.0"}},
+	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"p\", version = \"1.0\")\nbazel_dep(name = \"y\", version = \"1.0\")\n"}, nil)
+	assert.Equal(t, "m\n├── p@1.0\n│   ├── y@1.0 (*)\n│   └── x@1.0\n└── y@1.0\n", out)
 }

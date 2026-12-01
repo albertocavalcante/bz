@@ -115,7 +115,8 @@ multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout); whyCmd.SetOut(os.Stdout) })
 
 	require.NoError(t, graphCmd.RunE(graphCmd, nil))
-	assert.Equal(t, "m\n├── pinned@2.0.0 (was 1.0.0) [overridden (single_version)]\n│   └── leaf@1.0.0\n└── multi@1.0.0 [overridden (multiple_version)]\n    └── leaf@1.0.0\n", buf.String())
+	assert.Equal(t, "m\n├── multi@1.0.0 [overridden (multiple_version)]\n│   └── leaf@1.0.0\n"+
+		"└── pinned@2.0.0 (was 1.0.0) [overridden (single_version)]\n    └── leaf@1.0.0 (*)\n", buf.String())
 
 	buf.Reset()
 	require.NoError(t, whyCmd.RunE(whyCmd, []string{"leaf"}))
@@ -146,9 +147,12 @@ func TestWhy_PinnedDirectDependencyShowsThePinnedVersion(t *testing.T) {
 }
 
 // A multiple_version_override gives a versionless bazel_dep no version, so
-// resolution asks the registry for an empty one and fails, as Bazel does
-// (Discovery.applyOverrides, Bazel 9.3.3).
-const versionlessMultiError = "build dependency graph: fetch multi@: registry version for multi must not be empty"
+// Bazel fails (Discovery.applyOverrides and ModuleFileFunction.getModuleFile,
+// Bazel 9.3.3) and bz refuses it before resolution.
+const versionlessMultiError = "MODULE.bazel:2:1: bad bazel_dep on module 'multi' with no version. " +
+	"Did you forget to specify a version, or a non-registry override?\n" +
+	"help: add a version, or override the module with git_override, archive_override, local_path_override " +
+	"or a single_version_override that sets version"
 
 func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"multi": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}}, "leaf": {Versions: []string{"1.0.0"}}})
@@ -158,7 +162,7 @@ func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.
 	graphCmd.SetOut(&buf)
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
 
-	require.ErrorContains(t, graphCmd.RunE(graphCmd, nil), versionlessMultiError)
+	require.EqualError(t, graphCmd.RunE(graphCmd, nil), versionlessMultiError)
 	assert.Empty(t, buf.String())
 
 	whyCmd.SetOut(&bytes.Buffer{})
@@ -184,7 +188,7 @@ func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {
 	graphCmd.SetOut(&buf)
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
 
-	require.ErrorContains(t, graphCmd.RunE(graphCmd, nil), versionlessMultiError)
+	require.EqualError(t, graphCmd.RunE(graphCmd, nil), versionlessMultiError)
 	assert.Empty(t, buf.String())
 	assert.Empty(t, requests, "no registry request for a module with no known version")
 }

@@ -1,11 +1,14 @@
 package mod
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/go-bzlmod/graph"
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
@@ -36,9 +39,10 @@ var graphCmd = &cobra.Command{
 
 This command resolves your MODULE.bazel the way Bazel does, with minimal
 version selection and your overrides, and prints the selected version of
-every module. A module whose version selection raised shows the version its
-parent asked for as "(was X)"; a module shown in full elsewhere is marked
-"(*)". The modules Bazel's built-in bazel_tools requires take part only when
+every module, in the layout bazel mod graph uses. A module whose version
+selection raised shows the version its parent asked for as "(was X)"; a
+module expanded elsewhere is marked "(*)" and an edge back up the tree
+"(cycle)". The modules Bazel's built-in bazel_tools requires take part only when
 bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
 .bazelversion). Your module's dev_dependency modules are left out unless
 --include-dev is set.
@@ -80,8 +84,8 @@ type GraphNode struct {
 	RequestedVersion string       `json:"requested_version,omitempty"`
 	Dependencies     []*GraphNode `json:"dependencies,omitempty"`
 	IsCycle          bool         `json:"is_cycle,omitempty"`
-	// Repeated marks a module whose dependencies are shown at another place
-	// in the tree, where it first appears at its smallest depth.
+	// Repeated marks an occurrence of a module that is not expanded here;
+	// its dependencies, if any, are listed where it is expanded.
 	Repeated bool `json:"repeated,omitempty"`
 	// DevDependency marks a module that only the root module's
 	// dev_dependency modules require.
@@ -171,70 +175,78 @@ func graphUnfetchedNote(names []string) string {
 		count, strings.Join(names, ", "))
 }
 
-// graphTree turns the resolved graph into the printed tree. A module's
-// dependencies are expanded once, at its first occurrence at its smallest
-// depth, so --depth cuts every path at the same level and no module is hidden
-// behind a deeper occurrence; its other occurrences are marked repeated. The
-// resolver already maps a dependency on the root module's name to the root,
-// as Bazel does, so such an edge is a cycle.
+// graphTree turns the resolved graph into the printed tree the way bazel mod
+// graph does (ModExecutor.expandAndPrune and its ResultGraphPruner, Bazel
+// 9.3.3). A breadth-first walk over children sorted by name and version
+// picks, for each module, the one edge its dependencies are expanded under:
+// the first that reaches it, so the alphabetically first parent on a
+// shortest path. Every other occurrence is marked repeated, and an edge back
+// to a module on the current path is a cycle. --depth drops the children
+// below it, but not cycles, which are found first. Children are listed
+// cycles first, then repeated ones, then expanded ones, each by name and
+// version (ResultNode.getChildrenSortedByEdgeType). The resolver already
+// maps a dependency on the root module's name to the root, as Bazel does.
 func graphTree(f *module.File, g *graph.Graph) *GraphNode {
 	rootName := f.Name()
 	if rootName == "" {
 		rootName = "root"
 	}
-	root := &GraphNode{Name: rootName, Version: f.Version()}
-	minDepth := moduleDepths(g)
-	expanded := make(map[graph.ModuleKey]bool)
-	onPath := map[graph.ModuleKey]bool{g.Root: true}
+	type edge struct{ from, to graph.ModuleKey }
+	sortedDeps := func(key graph.ModuleKey) []graph.ModuleKey {
+		deps := slices.Clone(g.Modules[key].Dependencies)
+		slices.SortFunc(deps, func(a, b graph.ModuleKey) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), bazelversion.Compare(a.Version, b.Version))
+		})
+		return slices.Compact(deps)
+	}
+	expands := make(map[edge]bool)
+	visited := map[graph.ModuleKey]bool{g.Root: true}
+	queue := sortedDeps(g.Root)
+	for _, key := range queue {
+		visited[key], expands[edge{g.Root, key}] = true, true
+	}
+	for ; len(queue) > 0; queue = queue[1:] {
+		for _, dep := range sortedDeps(queue[0]) {
+			if !visited[dep] {
+				visited[dep], expands[edge{queue[0], dep}] = true, true
+				queue = append(queue, dep)
+			}
+		}
+	}
 
+	onPath := map[graph.ModuleKey]bool{g.Root: true}
 	var children func(parent graph.ModuleKey, level int) []*GraphNode
 	children = func(parent graph.ModuleKey, level int) []*GraphNode {
-		var out []*GraphNode
-		for _, key := range g.Modules[parent].Dependencies {
+		var cycles, repeated, expanded []*GraphNode
+		for _, key := range sortedDeps(parent) {
 			node := &GraphNode{Name: key.Name, Version: key.Version}
-			out = append(out, node)
-			n := g.Modules[key]
-			if n == nil {
-				continue
+			if n := g.Modules[key]; n != nil {
+				if requested := n.RequestedVersions[parent]; requested != "" && requested != key.Version {
+					node.RequestedVersion = requested
+				}
+				node.DevDependency = n.DevDependency
 			}
-			if requested := n.RequestedVersions[parent]; requested != "" && requested != key.Version {
-				node.RequestedVersion = requested
-			}
-			node.DevDependency = n.DevDependency
 			if ov, ok := f.VersionOverride(key.Name); ok {
 				node.Override = ov.Kind()
 			}
 			switch {
 			case onPath[key]:
 				node.IsCycle = true
-			case len(n.Dependencies) == 0 || (graphDepth > 0 && level >= graphDepth):
-			case expanded[key] || level != minDepth[key]:
+				cycles = append(cycles, node)
+			case graphDepth > 0 && level > graphDepth:
+			case !expands[edge{parent, key}]:
 				node.Repeated = true
+				repeated = append(repeated, node)
 			default:
-				expanded[key] = true
 				onPath[key] = true
 				node.Dependencies = children(key, level+1)
 				onPath[key] = false
+				expanded = append(expanded, node)
 			}
 		}
-		return out
+		return slices.Concat(cycles, repeated, expanded)
 	}
-	root.Dependencies = children(g.Root, 1)
-	return root
-}
-
-// moduleDepths is each module's smallest distance from the root.
-func moduleDepths(g *graph.Graph) map[graph.ModuleKey]int {
-	depths := map[graph.ModuleKey]int{g.Root: 0}
-	for queue := []graph.ModuleKey{g.Root}; len(queue) > 0; queue = queue[1:] {
-		for _, dep := range g.Modules[queue[0]].Dependencies {
-			if _, seen := depths[dep]; !seen {
-				depths[dep] = depths[queue[0]] + 1
-				queue = append(queue, dep)
-			}
-		}
-	}
-	return depths
+	return &GraphNode{Name: rootName, Version: f.Version(), Dependencies: children(g.Root, 1)}
 }
 
 // printASCIITree prints the graph as an ASCII tree.
