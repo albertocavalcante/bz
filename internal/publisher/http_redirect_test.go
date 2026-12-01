@@ -109,8 +109,7 @@ func TestHTTPPublisher_DoesNotFollowRedirects(t *testing.T) {
 const (
 	redirectNote = "\nnote: bz does not follow redirects when publishing, so credentials reach only the configured URL" +
 		"\nhelp: if that server should receive the upload, point registry.http_put(url = ...) at it"
-	seeOtherNote = "\nnote: the server may have stored the upload, but bz does not follow redirects and cannot confirm it; " +
-		"a later sync may skip this version, since it checks only whether MODULE.bazel exists" +
+	seeOtherNote = "\nnote: the server may have stored the upload, but bz does not follow redirects and cannot confirm it" +
 		"\nhelp: make the server answer PUT with a 2xx status, such as 201 Created"
 )
 

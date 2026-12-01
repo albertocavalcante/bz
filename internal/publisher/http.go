@@ -210,8 +210,7 @@ func (p *HTTPPublisher) send(ctx context.Context, method string, u *neturl.URL, 
 func statusError(method string, u *neturl.URL, status int, location string) error {
 	if method == http.MethodPut && status == http.StatusSeeOther {
 		return fmt.Errorf("PUT %s: HTTP 303\n"+
-			"note: the server may have stored the upload, but bz does not follow redirects and cannot confirm it; "+
-			"a later sync may skip this version, since it checks only whether MODULE.bazel exists\n"+
+			"note: the server may have stored the upload, but bz does not follow redirects and cannot confirm it\n"+
 			"help: make the server answer PUT with a 2xx status, such as 201 Created",
 			displayURL(u))
 	}

@@ -29,3 +29,10 @@ type Publisher interface {
 	// Close releases any resources.
 	Close() error
 }
+
+// Reverter is implemented by publishers whose writes stay local until
+// Finalize. Revert restores paths to their content before this session wrote
+// them, so a version that failed partway is never published.
+type Reverter interface {
+	Revert(paths ...string) error
+}

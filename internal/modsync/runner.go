@@ -2,6 +2,7 @@ package modsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -213,12 +214,18 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 		state, err = readMirrorVersion(r.local, moduleName, version)
 	} else {
 		state.hasModule, err = r.dest.Exists(ctx, moduleBazelPath)
+		if err == nil && state.hasModule {
+			// Without MODULE.bazel, which is written last, the version is
+			// rewritten in full. Earlier releases wrote it first, so a
+			// version they left without source.json is completed here.
+			state.hasSource, err = r.dest.Exists(ctx, sourceJSONPath)
+		}
 	}
 	if err != nil {
 		return false, fmt.Errorf("inspect destination: %w", err)
 	}
 	hasModule, hasSource := state.hasModule, state.hasSource
-	completeCore := hasModule
+	completeCore := hasModule && hasSource
 	var missing []versionAttachment
 	if r.local != nil {
 		completeCore, missing, err = state.completeness(r.local, moduleName, version)
@@ -262,23 +269,42 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 			return false, err
 		}
 	}
-	if r.local != nil && !hasSource {
-		if err := r.dest.Put(ctx, sourceJSONPath, sourceJSON); err != nil {
-			return false, fmt.Errorf("write source.json: %w", err)
-		}
+	// MODULE.bazel goes last: a destination holding it has the whole version.
+	var files []versionFile
+	if !hasSource && sourceJSON != nil {
+		files = append(files, versionFile{sourceJSONPath, sourceJSON})
 	}
 	if !hasModule {
-		if err := r.dest.Put(ctx, moduleBazelPath, moduleBazel); err != nil {
-			return false, fmt.Errorf("write MODULE.bazel: %w", err)
-		}
+		files = append(files, versionFile{moduleBazelPath, moduleBazel})
 	}
-	if r.local == nil && sourceJSON != nil {
-		if err := r.dest.Put(ctx, sourceJSONPath, sourceJSON); err != nil {
-			return false, fmt.Errorf("write source.json: %w", err)
-		}
+	if err := r.writeVersion(ctx, files); err != nil {
+		return false, err
 	}
-
 	return true, nil
+}
+
+type versionFile struct {
+	path    string
+	content []byte
+}
+
+// writeVersion writes files in order. When one fails, a publisher that can
+// revert drops the earlier ones, so a git commit never holds part of a version.
+func (r *runner) writeVersion(ctx context.Context, files []versionFile) error {
+	var written []string
+	for _, f := range files {
+		if err := r.dest.Put(ctx, f.path, f.content); err != nil {
+			err = fmt.Errorf("write %s: %w", path.Base(f.path), err)
+			if reverter, ok := r.dest.(publisher.Reverter); ok {
+				if rerr := reverter.Revert(written...); rerr != nil {
+					err = errors.Join(err, rerr)
+				}
+			}
+			return err
+		}
+		written = append(written, f.path)
+	}
+	return nil
 }
 
 func (r *runner) prepareMirrorAttachments(ctx context.Context, module, version string, source []byte, state mirrorVersionState) error {
