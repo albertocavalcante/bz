@@ -29,17 +29,28 @@ func TestEscape(t *testing.T) {
 }
 
 func TestEscapeJSON(t *testing.T) {
-	const raw = "a\u009bb\u202ec\U000E0001d\x1be\x7ff\xffg"
+	const raw = "a\u009bb\u202ec\U000E0001d\x1be\x7ff"
 	b, err := json.Marshal(map[string]string{"s": raw})
 	require.NoError(t, err)
 
 	got := EscapeJSON(b)
 
-	// encoding/json has already escaped ESC and turned the invalid byte into U+FFFD.
-	assert.Equal(t, `{"s":"a\u009bb\u202ec\udb40\udc01d\u001be\u007ff`+"\ufffd"+`g"}`, string(got))
+	// encoding/json has already escaped ESC.
+	assert.Equal(t, `{"s":"a\u009bb\u202ec\udb40\udc01d\u001be\u007ff"}`, string(got))
 	var back map[string]string
 	require.NoError(t, json.Unmarshal(got, &back))
-	assert.Equal(t, "a\u009bb\u202ec\U000E0001d\x1be\x7ff\ufffdg", back["s"])
+	assert.Equal(t, raw, back["s"])
+}
+
+// encoding/json turns invalid UTF-8 into U+FFFD; Go releases differ on
+// whether it is written raw or as \ufffd, so only the decoded text is checked.
+func TestEscapeJSON_InvalidUTF8(t *testing.T) {
+	b, err := json.Marshal(map[string]string{"s": "a\xffb"})
+	require.NoError(t, err)
+
+	var back map[string]string
+	require.NoError(t, json.Unmarshal(EscapeJSON(b), &back))
+	assert.Equal(t, "a\ufffdb", back["s"])
 }
 
 func TestEscapeJSON_KeepsSyntax(t *testing.T) {
