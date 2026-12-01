@@ -41,7 +41,8 @@ func TestAudit_ModuleNameIsNotAPackageName(t *testing.T) {
     "total": 3,
     "checked": 0,
     "unchecked": 3,
-    "failed": 0
+    "failed": 0,
+    "hidden": 0
   },
   "unchecked": [
     {
@@ -118,7 +119,8 @@ func TestAudit_ForcedEcosystemNeverClaimsClean(t *testing.T) {
     "total": 3,
     "checked": 3,
     "unchecked": 0,
-    "failed": 0
+    "failed": 0,
+    "hidden": 0
   },
   "unchecked": []
 }

@@ -174,7 +174,8 @@ func TestAudit_PartialFailureJSON(t *testing.T) {
     "total": 2,
     "checked": 1,
     "unchecked": 1,
-    "failed": 1
+    "failed": 1,
+    "hidden": 0
   },
   "unchecked": [
     {
@@ -238,6 +239,23 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, "GHSA-unrated")
 	assert.Contains(t, stdout, "UNKNOWN")
+}
+
+func TestAudit_HiddenCountInJSON(t *testing.T) {
+	auditProject(t, `module(name = "app", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+`)
+	// A LOW finding (CVSS 3.1 3.1) is below the HIGH threshold.
+	osvServer(t, http.StatusOK, `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"}]}]}`)
+
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high", "--json")
+
+	assert.Equal(t, 0, code)
+	var got AuditResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	assert.Empty(t, got.Vulnerabilities)
+	assert.Equal(t, AuditSummary{Scope: "direct", Ecosystem: "Go", Total: 1, Checked: 1, Hidden: 1}, got.Summary)
 }
 
 func TestSeverityFiltered(t *testing.T) {

@@ -56,9 +56,11 @@ Error: 3 of 3 direct dependencies were not checked (use --allow-unchecked to acc
 
 A dependency is also reported as not checked when its OSV query fails (`query failed: ...`).
 
+Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes.
+
 ### Severity
 
-A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vectors (those of the queried package, when the record rates each package separately). A CVSS v4 vector takes precedence over a CVSS v3 one and is scored with any threat metrics it carries, so `E:U` lowers it; a CVSS v3 vector gives its base score. With several vectors of the same version, the highest rating wins. A GitHub advisory without a CVSS vector uses GitHub's own rating, with `MODERATE` shown as `MEDIUM`. A score of 0.0 is `NONE`, which any `--severity` threshold hides.
+A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vectors (those of the queried package, when the record rates each package separately). A CVSS v4 vector takes precedence over a CVSS v3 one and is scored with any threat and environmental metrics it carries (so `E:U` lowers it); a CVSS v3 vector gives its base score. With several vectors of the same version, the highest rating wins. A GitHub advisory without a CVSS vector uses GitHub's own rating, with `MODERATE` shown as `MEDIUM`. A score of 0.0 is `NONE`, which any `--severity` threshold hides.
 
 A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors and Ubuntu priorities are not used), or when any of its CVSS v3 or v4 vectors does not parse. `--severity` never hides `UNKNOWN` findings.
 
@@ -150,7 +152,7 @@ From the same project (`bz audit --json`):
   "total": 3,
   "vulnerable": 0,
   "vulnerabilities": [],
-  "summary": { "scope": "direct", "total": 3, "checked": 0, "unchecked": 3, "failed": 0 },
+  "summary": { "scope": "direct", "total": 3, "checked": 0, "unchecked": 3, "failed": 0, "hidden": 0 },
   "unchecked": [
     { "module": "rules_go", "version": "0.50.1", "reason": "no package mapping: bz does not know which upstream package this module corresponds to" },
     { "module": "rules_python", "version": "0.34.0", "reason": "no package mapping: bz does not know which upstream package this module corresponds to" },
@@ -161,7 +163,7 @@ From the same project (`bz audit --json`):
 
 With `--ecosystem`, `summary.ecosystem` holds the forced ecosystem.
 
-`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.unchecked` counts every dependency without vulnerability data, including the `summary.failed` ones whose query failed. The `unchecked` array lists them with the reason. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
+`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.hidden` counts findings below the `--severity` threshold, which are left out of `vulnerabilities`. `summary.unchecked` counts every dependency without vulnerability data, including the `summary.failed` ones whose query failed. The `unchecked` array lists them with the reason. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
 
 ---
 

@@ -30,8 +30,9 @@ func querySeverity(t *testing.T, record []byte, pkg Package) Severity {
 }
 
 // The fixtures are excerpts of https://api.osv.dev/v1/vulns/<id> retrieved on
-// 2026-12-01: id, modified, severity, database_specific and the affected
-// entries that carry a severity, unchanged.
+// 2026-12-01: id, modified, severity and database_specific unchanged, and the
+// affected entries that carry a severity (only BIT-django-2021-33203 has one),
+// reduced to their package name, ecosystem and severity.
 func TestQuery_SeverityOfRealRecords(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
