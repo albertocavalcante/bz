@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -47,9 +48,84 @@ func NewHTTPRegistry(baseURL string) *HTTPRegistry {
 	return &HTTPRegistry{
 		baseURL: baseURL,
 		httpClient: &http.Client{
-			Timeout: httpTimeout,
+			Timeout:       httpTimeout,
+			Transport:     newTransport(),
+			CheckRedirect: sameOriginRedirect,
 		},
 	}
+}
+
+// newTransport returns a transport private to one registry. The zero-value
+// client uses http.DefaultTransport, which anything in the process can flush
+// with CloseIdleConnections (httptest.Server.Close does), failing in-flight
+// requests with "http: CloseIdleConnections called". A default replaced by
+// another RoundTripper (instrumentation, a test spy) cannot be cloned and is
+// used as is so it keeps seeing the registry's requests (the request-counting
+// spy in cmd/offline_test.go relies on this).
+func newTransport() http.RoundTripper {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return http.DefaultTransport
+}
+
+// maxRedirects matches net/http's default limit.
+const maxRedirects = 10
+
+// sameOriginRedirect follows a redirect only when it stays on the origin
+// (scheme, host and port) of the original request, or upgrades http to https
+// on the same host (bcr.bazel.build redirects http requests this way). This is
+// deliberately stricter than net/http and Bazel's HttpConnector, which follow
+// any http(s) redirect. The registry client fetches only
+// registry files (metadata.json, MODULE.bazel, source.json, index.json,
+// listings, patch and overlay attachments), never source archives, so there
+// is no CDN hop to allow; a redirect elsewhere would let the registry choose
+// which server answers.
+func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	first, prev := via[0].URL, via[len(via)-1].URL
+	if redirectAllowed(first, prev, req.URL) {
+		return nil
+	}
+	return fmt.Errorf("redirect leaves the registry origin: %s -> %s\n"+
+		"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
+		"help: change the registry URL to the redirect target if you trust it: --registry, BZ_REGISTRY, "+
+		"[network] registry in .bzconfig.toml, or the registry in the sync config",
+		displayURL(first), displayURL(req.URL))
+}
+
+func redirectAllowed(first, prev, next *url.URL) bool {
+	if prev.Scheme == TypeHTTPS && next.Scheme == TypeHTTP {
+		return false
+	}
+	if origin(next) == origin(first) {
+		return true
+	}
+	return first.Scheme == TypeHTTP && next.Scheme == TypeHTTPS &&
+		strings.EqualFold(first.Hostname(), next.Hostname()) && (next.Port() == "" || next.Port() == "443")
+}
+
+// displayURL quotes a URL for a message: credentials are redacted and the
+// query and fragment (signed-URL secrets) are dropped; %q escapes control
+// and bidirectional characters that an untrusted Location header may carry.
+func displayURL(u *url.URL) string {
+	c := withoutQuery(*u)
+	return fmt.Sprintf("%q", bzconfig.RedactURL(c.String()))
+}
+
+// origin returns scheme://host:port with the default port made explicit.
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == TypeHTTPS {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // Type returns the registry type identifier.
@@ -289,6 +365,28 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 	return body, nil
 }
 
+// withoutQuery returns u without its query and fragment; they may hold
+// signed-URL secrets from a redirect's Location header.
+func withoutQuery(u url.URL) url.URL {
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u
+}
+
+// displayTransportURL redacts credentials and drops the query and fragment
+// from the URL of a transport error. A string that does not parse is cut at
+// the first '?' or '#' instead of being shown whole.
+func displayTransportURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		if i := strings.IndexAny(raw, "?#"); i >= 0 {
+			raw = raw[:i]
+		}
+		return bzconfig.RedactURL(raw)
+	}
+	c := withoutQuery(*u)
+	return bzconfig.RedactURL(c.String())
+}
+
 // redactTransportError copies URL errors with credential-free display data
 // while preserving the underlying cause for errors.Is and errors.As.
 func redactTransportError(err error) error {
@@ -298,7 +396,7 @@ func redactTransportError(err error) error {
 	}
 	return &url.Error{
 		Op:  urlErr.Op,
-		URL: bzconfig.RedactURL(urlErr.URL),
+		URL: displayTransportURL(urlErr.URL),
 		Err: redactTransportError(urlErr.Err),
 	}
 }
