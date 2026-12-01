@@ -893,3 +893,72 @@ bazel_dep(name = "a", version = "%s", repo_name = "second_a")
 		})
 	}
 }
+
+func TestUpdateCmd_ChosenVersion(t *testing.T) {
+	const help = "help: bz mod info rules_go lists the versions it has"
+	tests := []struct {
+		name     string
+		versions []string
+		yanked   map[string]string
+		current  string
+		args     []string
+		want     string // rules_go version in MODULE.bazel afterwards
+		wantOut  string
+		wantErr  string
+	}{
+		{"moves to the chosen version", []string{"0.46.0", "0.49.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.49.0"}, "0.49.0", "Updated rules_go: 0.46.0 -> 0.49.0 (minor)\n", ""},
+		{"chosen and latest together", []string{"0.46.0", "0.49.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.49.0", "rules_python"}, "0.49.0",
+			"Updated rules_go: 0.46.0 -> 0.49.0 (minor)\nUpdated rules_python: 0.30.0 -> 1.0.0 (major)\n", ""},
+		{"same version", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.46.0"}, "0.46.0", "All dependencies are up to date!\n", ""},
+		{"not in the registry", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.48.0"}, "0.46.0", "", "cannot update rules_go to 0.48.0: the registry has no such version\n" + help},
+		{"yanked", []string{"0.46.0", "0.49.0"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
+			[]string{"rules_go@0.49.0"}, "0.46.0", "", "cannot update rules_go to 0.49.0: the registry yanked it: broken build\n" + help},
+		{"yanked under another build spelling", []string{"0.46.0", "0.49.0+bcr.1"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
+			[]string{"rules_go@0.49.0+bcr.1"}, "0.46.0", "", "cannot update rules_go to 0.49.0+bcr.1: the registry yanked it: broken build\n" + help},
+		{"older than MODULE.bazel", []string{"0.46.0", "0.49.0"}, nil, "0.49.0",
+			[]string{"rules_go@0.46.0"}, "0.49.0", "",
+			"cannot update rules_go to 0.46.0: it is older than 0.49.0 in MODULE.bazel, and bz mod update does not downgrade\nhelp: set the version in MODULE.bazel by hand"},
+		{"malformed argument", []string{"0.46.0"}, nil, "0.46.0",
+			[]string{"rules_go@"}, "0.46.0", "",
+			"invalid module argument \"rules_go@\": version is missing\nhelp: write <module> or <module>@<version>, for example rules_go@0.50.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+				"rules_go":     {Versions: tt.versions, YankedVersions: tt.yanked},
+				"rules_python": {Versions: []string{"0.30.0", "1.0.0"}},
+			})
+			modulePath := filepath.Join(tmpDir, "MODULE.bazel")
+			require.NoError(t, os.WriteFile(modulePath, []byte(`module(name = "test_module", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "`+tt.current+`")
+bazel_dep(name = "rules_python", version = "0.30.0")
+`), 0o644))
+			t.Chdir(tmpDir)
+			oldRegistry := registryFlag
+			registryFlag = registryDir
+			t.Cleanup(func() { registryFlag = oldRegistry })
+			updateDryRun = false
+			var buf bytes.Buffer
+			updateCmd.SetOut(&buf)
+			t.Cleanup(func() { updateCmd.SetOut(nil) })
+
+			err := updateCmd.RunE(updateCmd, tt.args)
+
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantOut, buf.String())
+			content, err := os.ReadFile(modulePath)
+			require.NoError(t, err)
+			assert.Contains(t, string(content), `bazel_dep(name = "rules_go", version = "`+tt.want+`")`)
+		})
+	}
+}
