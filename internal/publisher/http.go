@@ -83,7 +83,7 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 		return nil, fmt.Errorf("invalid base URL %s: missing host", u.Redacted())
 	}
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(baseURL, "#") {
-		return nil, fmt.Errorf("invalid base URL %s: it must not contain a query or fragment", redactedBase(u))
+		return nil, fmt.Errorf("invalid base URL %s: it must not contain a query or fragment", redactedNoQuery(u))
 	}
 
 	// Each publisher owns its transport. The zero-value http.Client falls
@@ -99,6 +99,11 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 		httpClient: &http.Client{
 			Timeout:   httpTimeout,
 			Transport: transport,
+			// Never follow redirects. net/http forwards custom auth headers to
+			// any host, and Authorization to subdomains and to other ports and
+			// schemes of the same host (http.Client and Client.Do docs); it
+			// also turns a 301-303 PUT into a GET that can report success.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		transport: transport,
 		auth:      auth,
@@ -159,9 +164,8 @@ func (p *HTTPPublisher) Put(ctx context.Context, filePath string, content []byte
 	}
 	defer resp.Body.Close()
 
-	// Accept 2xx status codes
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("PUT %s: HTTP %d", u.Redacted(), resp.StatusCode)
+		return statusError(http.MethodPut, u, resp)
 	}
 
 	return nil
@@ -194,7 +198,20 @@ func (p *HTTPPublisher) Exists(ctx context.Context, filePath string) (bool, erro
 		return true, nil
 	}
 
-	return false, fmt.Errorf("HEAD %s: HTTP %d", u.Redacted(), resp.StatusCode)
+	return false, statusError(http.MethodHead, u, resp)
+}
+
+// statusError describes an unexpected response. A redirect names its target
+// without the query, which may hold a signed token.
+func statusError(method string, u *neturl.URL, resp *http.Response) error {
+	loc, err := resp.Location()
+	if resp.StatusCode/100 != 3 || err != nil {
+		return fmt.Errorf("%s %s: HTTP %d", method, u.Redacted(), resp.StatusCode)
+	}
+	return fmt.Errorf("%s %s: redirected (HTTP %d) to %s\n"+
+		"note: bz does not follow redirects when publishing, so credentials reach only the configured URL\n"+
+		"help: if that server should receive the upload, point registry.http_put(url = ...) at it",
+		method, u.Redacted(), resp.StatusCode, redactedNoQuery(loc))
 }
 
 // Finalize is a no-op for HTTP publisher.
@@ -262,9 +279,9 @@ func newRequest(ctx context.Context, method string, u *neturl.URL, body io.Reade
 	return req, nil
 }
 
-// redactedBase renders a base URL for error messages without its password,
+// redactedNoQuery renders a URL for error messages without its password,
 // query or fragment.
-func redactedBase(u *neturl.URL) string {
+func redactedNoQuery(u *neturl.URL) string {
 	c := *u
 	c.RawQuery, c.ForceQuery, c.Fragment, c.RawFragment = "", false, "", ""
 	return c.Redacted()

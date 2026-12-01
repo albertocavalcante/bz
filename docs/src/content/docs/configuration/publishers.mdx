@@ -86,6 +86,10 @@ Authorization: Bearer <token>
 <file content>
 ```
 
+### Redirects
+
+bz never follows a redirect from an `http_put` destination, so credentials go only to the host in `url`. A `3xx` response to the existence check (`HEAD`) or the upload (`PUT`) fails that version, and the error names the redirect target. If the registry has moved, or redirects `http` to `https`, set `url` to the new location.
+
 ## Git Publisher
 
 Push modules to a git repository:

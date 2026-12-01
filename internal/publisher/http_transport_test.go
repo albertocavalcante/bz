@@ -51,9 +51,6 @@ func TestHTTPPublisher_OwnsItsTransport(t *testing.T) {
 	if a.httpClient.Timeout != httpTimeout {
 		t.Errorf("client timeout = %v, want %v", a.httpClient.Timeout, httpTimeout)
 	}
-	if a.httpClient.CheckRedirect != nil {
-		t.Error("redirect policy changed; it must stay the net/http default")
-	}
 }
 
 // failingRoundTripper stands in for an instrumented default transport.
