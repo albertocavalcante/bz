@@ -299,33 +299,45 @@ func checkBazelVersion(out io.Writer, root string) (DoctorCheck, string) {
 }
 
 // checkBzlmodEnabled reports what the workspace .bazelrc says about Bzlmod
-// for builds, and falls back to the Bazel version's default. User and system
-// rc files are not read.
+// for builds, and falls back to the Bazel version's default. Bazel 9 ignores
+// --enable_bzlmod (9.0.0 lists it as a no-op in
+// bazel/rules/BazelRulesModule.java). User, system and --bazelrc files are not
+// read.
 func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 	check := DoctorCheck{Name: "bzlmod_enabled"}
 	defer func() { printCheck(out, check) }()
 
-	setting, err := readBzlmodSetting(root)
+	major := majorVersion(bazelVersion)
+	setting, err := readBzlmodSetting(root, hostPlatform())
 	switch {
 	case err != nil:
 		check.Status = statusFail
 		check.Message = "Cannot evaluate the workspace .bazelrc: " + err.Error()
 		check.Suggestion = "Bazel reports the same problem; fix the file it names"
+	case major >= 9:
+		check.Status = statusPass
+		check.Message = "Bzlmod enabled (always on in Bazel 9+)"
+		if setting.set && !setting.enabled {
+			check.Message = "Bzlmod enabled (always on in Bazel 9+; the setting at " + setting.where + " has no effect)"
+		}
 	case setting.uncertain != "":
 		check.Status = statusWarn
-		check.Message = "Bzlmod status unknown: " + setting.uncertain + " uses --config or a version-conditional import, which bz does not evaluate"
+		check.Message = "Bzlmod status unknown: " + setting.uncertain
 		check.Suggestion = "Run 'bazel info --announce_rc' to see the options Bazel applies"
 	case setting.set && setting.enabled:
 		check.Status = statusPass
 		check.Message = "Bzlmod enabled by " + setting.where
+	case setting.set && major < 0:
+		check.Status = statusWarn
+		check.Message = "Bzlmod disabled by " + setting.where + " unless Bazel is 9 or newer, which ignores it; the Bazel version is not known"
 	case setting.set:
 		check.Status = statusFail
 		check.Message = "Bzlmod disabled by " + setting.where
-		check.Suggestion = "Remove --noenable_bzlmod or --enable_bzlmod=false from that line"
-	case isBazel7OrNewer(bazelVersion):
+		check.Suggestion = "Remove the option that disables Bzlmod from that line"
+	case major >= 7:
 		check.Status = statusPass
 		check.Message = "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"
-	case bazelVersion != "" && majorVersion(bazelVersion) >= 0:
+	case major >= 0:
 		check.Status = statusFail
 		check.Message = fmt.Sprintf("Bzlmod not enabled: Bazel %s needs --enable_bzlmod", display.Escape(bazelVersion))
 		check.Suggestion = "Add 'common --enable_bzlmod' to .bazelrc"
@@ -527,11 +539,6 @@ func parseBazelVersion(output string) (string, error) {
 	}
 
 	return "", fmt.Errorf("could not parse version from output: %s", output)
-}
-
-// isBazel7OrNewer returns true if the version is 7.0.0 or newer.
-func isBazel7OrNewer(version string) bool {
-	return majorVersion(version) >= 7
 }
 
 // majorVersion returns the major number of a version such as "7.4.1", or -1

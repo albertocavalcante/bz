@@ -820,24 +820,21 @@ func TestParseBazelVersion(t *testing.T) {
 	}
 }
 
-func TestIsBazel7OrNewer(t *testing.T) {
-	tests := []struct {
+func TestMajorVersion(t *testing.T) {
+	for _, tt := range []struct {
 		version string
-		want    bool
+		want    int
 	}{
-		{"7.0.0", true},
-		{"7.1.0", true},
-		{"8.0.0", true},
-		{"6.4.0", false},
-		{"6.0.0", false},
-		{"5.4.1", false},
-		{"7.0.0-rc1", true},
-	}
-
-	for _, tt := range tests {
+		{"7.0.0", 7},
+		{"7.0.0-rc1", 7},
+		{"9.1.0", 9},
+		{"6.4.0", 6},
+		{"latest", -1},
+		{"", -1},
+		{"-1.0.0", -1},
+	} {
 		t.Run(tt.version, func(t *testing.T) {
-			got := isBazel7OrNewer(tt.version)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, majorVersion(tt.version))
 		})
 	}
 }
@@ -1071,7 +1068,7 @@ func TestDoctorCmd_FindsWorkspaceRootUpward(t *testing.T) {
 	assert.Equal(t, workspace, gotRoot)
 	assert.Equal(t, DoctorCheck{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"}, versionCheck)
 	assert.Equal(t, DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod disabled by .bazelrc:2",
-		Suggestion: "Remove --noenable_bzlmod or --enable_bzlmod=false from that line"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned))
+		Suggestion: "Remove the option that disables Bzlmod from that line"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned))
 }
 
 func TestCheckBazelVersion(t *testing.T) {
@@ -1107,21 +1104,43 @@ func TestCheckBazelVersion(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
-// Without a .bazelrc setting, the Bazel version decides; an unknown version
-// is reported as unknown, not as enabled.
-func TestCheckBzlmodEnabled_Default(t *testing.T) {
+// The check combines the .bazelrc setting with the Bazel version: Bazel 9
+// ignores the flag, 7 and 8 default to on, and an unknown version is reported
+// as unknown rather than as enabled.
+func TestCheckBzlmodEnabled(t *testing.T) {
+	const unknownVersion = "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"
 	for _, tc := range []struct {
+		name    string
+		bazelrc string
 		version string
 		want    DoctorCheck
 	}{
-		{"7.0.0", DoctorCheck{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"}},
-		{"6.4.0", DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod not enabled: Bazel 6.4.0 needs --enable_bzlmod", Suggestion: "Add 'common --enable_bzlmod' to .bazelrc"}},
-		{"latest", DoctorCheck{Name: "bzlmod_enabled", Status: statusWarn, Message: "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"}},
-		{"", DoctorCheck{Name: "bzlmod_enabled", Status: statusWarn, Message: "Bzlmod status unknown: the Bazel version is not known and the workspace .bazelrc does not set --enable_bzlmod"}},
+		{"default in 7", "", "7.0.0", DoctorCheck{Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"}},
+		{"off by default in 6", "", "6.4.0", DoctorCheck{Status: statusFail, Message: "Bzlmod not enabled: Bazel 6.4.0 needs --enable_bzlmod", Suggestion: "Add 'common --enable_bzlmod' to .bazelrc"}},
+		{"unknown version", "", "latest", DoctorCheck{Status: statusWarn, Message: unknownVersion}},
+		{"no version", "", "", DoctorCheck{Status: statusWarn, Message: unknownVersion}},
+		{"enabled", "common --enable_bzlmod", "6.4.0", DoctorCheck{Status: statusPass, Message: "Bzlmod enabled by .bazelrc:1"}},
+		{"disabled in 8", "common --noenable_bzlmod", "8.4.2", DoctorCheck{Status: statusFail, Message: "Bzlmod disabled by .bazelrc:1",
+			Suggestion: "Remove the option that disables Bzlmod from that line"}},
+		{"always on in 9", "", "9.0.0", DoctorCheck{Status: statusPass, Message: "Bzlmod enabled (always on in Bazel 9+)"}},
+		{"disabling has no effect in 9", "common --noenable_bzlmod", "9.0.0", DoctorCheck{Status: statusPass,
+			Message: "Bzlmod enabled (always on in Bazel 9+; the setting at .bazelrc:1 has no effect)"}},
+		{"disabled with an unknown version", "common --noenable_bzlmod", "", DoctorCheck{Status: statusWarn,
+			Message: "Bzlmod disabled by .bazelrc:1 unless Bazel is 9 or newer, which ignores it; the Bazel version is not known"}},
+		{"invalid .bazelrc", "common --enable_bzlmod=maybe", "8.4.2", DoctorCheck{Status: statusFail,
+			Message: "Cannot evaluate the workspace .bazelrc: .bazelrc:1: --enable_bzlmod=maybe is not a boolean", Suggestion: "Bazel reports the same problem; fix the file it names"}},
+		{"undefined config", "common --enable_bzlmod\nbuild --config=ci", "8.4.2", DoctorCheck{Status: statusWarn,
+			Message: "Bzlmod status unknown: .bazelrc:2 uses --config=ci, which the workspace .bazelrc does not define", Suggestion: "Run 'bazel info --announce_rc' to see the options Bazel applies"}},
 	} {
-		t.Run(tc.version, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			quietDoctor(t)
-			assert.Equal(t, tc.want, checkBzlmodEnabled(io.Discard, t.TempDir(), tc.version))
+			root := t.TempDir()
+			if tc.bazelrc != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(root, ".bazelrc"), []byte(tc.bazelrc), 0o644))
+			}
+			want := tc.want
+			want.Name = "bzlmod_enabled"
+			assert.Equal(t, want, checkBzlmodEnabled(io.Discard, root, tc.version))
 		})
 	}
 }
