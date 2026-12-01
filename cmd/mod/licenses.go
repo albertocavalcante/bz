@@ -3,11 +3,14 @@ package mod
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -18,11 +21,12 @@ import (
 )
 
 var (
-	licensesJSON    bool
-	licensesCheck   bool
-	licensesSummary bool
-	licensesAllow   string
-	licensesDeny    string
+	licensesJSON         bool
+	licensesCheck        bool
+	licensesSummary      bool
+	licensesAllow        string
+	licensesDeny         string
+	licensesAllowUnknown bool
 )
 
 var licensesCmd = &cobra.Command{
@@ -30,10 +34,19 @@ var licensesCmd = &cobra.Command{
 	Short: "Show license information for dependencies",
 	Long: `Display license information for all dependencies in MODULE.bazel.
 
-Fetches license information from registry source.json files when available.
-If license information is not available, shows "Unknown".
+Fetches the license field of each registry source.json. A module whose
+source.json has no license is "Unknown"; a module whose source.json could not
+be fetched or parsed is "unchecked". The Bazel Central Registry does not
+publish license data, so expect Unknown there.
 
-Use --check with --allow or --deny to verify license compliance.
+Use --check with --allow or --deny to verify license compliance. The check
+fails when any module is unchecked, and when any license is Unknown unless
+--allow-unknown is given. SPDX expressions are understood: --allow is met when
+some choice of OR alternatives is allowed (every AND term must be), and --deny
+matches any identifier that appears in the expression.
+
+--json composes with --check and --summary: the same facts are emitted as one
+JSON document, and a failed check still exits non-zero.
 
 Examples:
   bz mod licenses                         # List all licenses
@@ -49,6 +62,7 @@ func configureLicensesCmd() {
 	licensesCmd.Flags().BoolVar(&licensesCheck, "check", false, "Check licenses against policy")
 	licensesCmd.Flags().BoolVar(&licensesSummary, "summary", false, "Show license summary only")
 	licensesCmd.Flags().StringVar(&licensesAllow, "allow", "", "Comma-separated list of allowed licenses")
+	licensesCmd.Flags().BoolVar(&licensesAllowUnknown, "allow-unknown", false, "With --check, accept modules whose license is Unknown")
 	licensesCmd.Flags().StringVar(&licensesDeny, "deny", "", "Comma-separated list of denied licenses")
 	Cmd.AddCommand(licensesCmd)
 }
@@ -58,21 +72,47 @@ type ModuleLicense struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	License string `json:"license"`
+	// Error is set, and License empty, when the lookup failed.
+	Error string `json:"error,omitempty"`
 }
 
 // LicensesOutput holds the complete licenses output.
 type LicensesOutput struct {
 	Modules []ModuleLicense `json:"modules"`
-	Summary map[string]int  `json:"summary,omitempty"`
+	LicensesSummary
 }
 
+// LicensesSummary is the whole document under --summary. Unchecked counts
+// modules whose lookup failed.
+type LicensesSummary struct {
+	Summary   map[string]int `json:"summary,omitempty"`
+	Unchecked int            `json:"unchecked,omitempty"`
+	Check     *CheckResult   `json:"check,omitempty"`
+}
+
+// CheckResult is the outcome of --check.
+type CheckResult struct {
+	Passed          bool        `json:"passed"`
+	Total           int         `json:"total"`
+	UnknownAccepted int         `json:"unknown_accepted,omitempty"`
+	Violations      []Violation `json:"violations,omitempty"`
+}
+
+// Violation is a module that fails the policy.
+type Violation struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	License string `json:"license,omitempty"`
+	Reason  string `json:"reason"`
+}
+
+const unknownLicense = "Unknown"
+
 func runLicenses(cmd *cobra.Command, args []string) error {
-	// Check if command is disabled
 	if err := cli.CheckCommandAllowed("licenses"); err != nil {
 		return err
 	}
 
-	// Validate flags
 	if licensesCheck && licensesAllow == "" && licensesDeny == "" {
 		return fmt.Errorf("--check requires --allow or --deny flag")
 	}
@@ -84,7 +124,7 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 
 	if len(f.Deps) == 0 {
 		if licensesJSON {
-			return printLicensesJSON(cmd.OutOrStdout(), []ModuleLicense{})
+			return cmdutil.WriteJSON(cmd.OutOrStdout(), LicensesOutput{Modules: []ModuleLicense{}})
 		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found.")
 		return err
@@ -92,49 +132,106 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 
 	ctx := cmdutil.CommandContext(cmd)
 
-	// Create network-aware registry
 	reg, err := createNetworkAwareRegistry()
 	if err != nil {
 		return err
 	}
 
-	// Collect license information
 	licenses := collectLicenses(ctx, reg, f)
-
 	out := cmd.OutOrStdout()
 
-	// Check mode
+	summary := LicensesSummary{Summary: buildSummary(licenses), Unchecked: countUnchecked(licenses)}
 	if licensesCheck {
-		return checkLicenses(out, licenses)
+		summary.Check = checkLicenses(licenses)
 	}
 
-	// Summary mode
+	switch {
+	case licensesJSON && licensesSummary:
+		err = cmdutil.WriteJSON(out, summary)
+	case licensesJSON:
+		err = cmdutil.WriteJSON(out, LicensesOutput{Modules: licenses, LicensesSummary: summary})
+	default:
+		err = printLicensesText(out, licenses, summary)
+	}
+	if err != nil {
+		return err
+	}
+
+	var failure error
+	switch {
+	case summary.Check != nil && !summary.Check.Passed:
+		failure = errors.New(violationMessage(summary.Check))
+	case summary.Check == nil && summary.Unchecked > 0:
+		failure = fmt.Errorf("could not check the license of %d of %d modules", summary.Unchecked, len(licenses))
+	}
+	if failure != nil && licensesJSON {
+		fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+failure.Error())
+		return cmdutil.AlreadyReported(failure)
+	}
+	return failure
+}
+
+func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary) error {
+	if r.Check != nil {
+		if r.Check.Passed {
+			fmt.Fprintln(w, cli.Success(passMessage(r.Check)))
+		}
+		return nil
+	}
+
+	var err error
 	if licensesSummary {
-		return printLicensesSummary(out, licenses)
+		err = printLicensesSummary(w, r.Summary)
+	} else {
+		err = printLicensesTable(w, licenses)
 	}
-
-	// JSON mode
-	if licensesJSON {
-		return printLicensesJSON(out, licenses)
+	if err != nil {
+		return err
 	}
+	if r.Unchecked > 0 {
+		fmt.Fprintf(w, "\n%d of %d modules unchecked: the license lookup failed.\n", r.Unchecked, len(licenses))
+		for _, m := range licenses {
+			if m.Error != "" {
+				fmt.Fprintf(w, "  %s@%s: %s\n", safe(m.Name), safe(m.Version), safe(m.Error))
+			}
+		}
+	}
+	return nil
+}
 
-	// Default table mode
-	return printLicensesTable(out, licenses)
+func passMessage(c *CheckResult) string {
+	msg := fmt.Sprintf("\u2713 All %d module licenses satisfy the policy", c.Total)
+	if n := c.UnknownAccepted; n > 0 {
+		msg = fmt.Sprintf("\u2713 %d of %d module licenses satisfy the policy; %d Unknown accepted by --allow-unknown", c.Total-n, c.Total, n)
+	}
+	return msg
+}
+
+func violationMessage(c *CheckResult) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "license policy violation: %d of %d modules failed the check\n", len(c.Violations), c.Total)
+	for _, v := range c.Violations {
+		detail := v.Reason
+		if v.License != "" {
+			detail = safe(v.License) + " (" + v.Reason + ")"
+		}
+		fmt.Fprintf(&sb, "  - %s@%s: %s\n", safe(v.Name), safe(v.Version), detail)
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File) []ModuleLicense {
 	licenses := make([]ModuleLicense, 0, len(f.Deps))
 
 	for _, dep := range f.Deps {
-		license := getLicense(ctx, reg, dep.Name.String(), dep.Version.String())
-		licenses = append(licenses, ModuleLicense{
-			Name:    dep.Name.String(),
-			Version: dep.Version.String(),
-			License: license,
-		})
+		ml := ModuleLicense{Name: dep.Name.String(), Version: dep.Version.String()}
+		var err error
+		if ml.License, err = getLicense(ctx, reg, ml.Name, ml.Version); err != nil {
+			ml.Error = err.Error()
+		}
+		licenses = append(licenses, ml)
 	}
 
-	// Sort by module name for consistent output
 	sort.Slice(licenses, func(i, j int) bool {
 		return licenses[i].Name < licenses[j].Name
 	})
@@ -142,34 +239,26 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 	return licenses
 }
 
-func getLicense(ctx context.Context, reg registry.Registry, moduleName, version string) string {
-	// Try to get source.json to find license info
-	sourceData, err := getSourceJSON(ctx, reg, moduleName, version)
-	if err != nil || sourceData == nil {
-		return "Unknown"
+// getLicense returns Unknown when source.json is readable but names no
+// license, and an error when it could not be fetched or parsed.
+func getLicense(ctx context.Context, reg registry.Registry, moduleName, version string) (string, error) {
+	sg, ok := reg.(registry.SourceGetter)
+	if !ok {
+		return unknownLicense, nil
+	}
+	sourceData, err := sg.GetSource(ctx, moduleName, version)
+	if err != nil {
+		return "", fmt.Errorf("fetch source.json: %w", err)
 	}
 
-	// Parse source.json and look for license field
 	var source map[string]any
 	if err := json.Unmarshal(sourceData, &source); err != nil {
-		return "Unknown"
+		return "", fmt.Errorf("parse source.json: %w", err)
 	}
-
 	if license, ok := source["license"].(string); ok && license != "" {
-		return license
+		return license, nil
 	}
-
-	return "Unknown"
-}
-
-// getSourceJSON fetches source.json from the registry.
-func getSourceJSON(ctx context.Context, reg registry.Registry, moduleName, version string) ([]byte, error) {
-	// Check if registry supports SourceGetter interface
-	if sg, ok := reg.(registry.SourceGetter); ok {
-		return sg.GetSource(ctx, moduleName, version)
-	}
-
-	return nil, nil
+	return unknownLicense, nil
 }
 
 func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
@@ -179,71 +268,37 @@ func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
 	fmt.Fprintln(tw, "------\t-------\t-------")
 
 	for _, lic := range licenses {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", lic.Name, lic.Version, lic.License)
+		shown := safe(lic.License)
+		if lic.Error != "" {
+			shown = "unchecked"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", safe(lic.Name), safe(lic.Version), shown)
 	}
 
-	// Add summary
 	fmt.Fprintln(tw)
-	summary := buildSummary(licenses)
-	fmt.Fprintf(tw, "Summary: %s\n", formatSummary(summary))
+	fmt.Fprintf(tw, "Summary: %s\n", formatSummary(buildSummary(licenses)))
 
 	return tw.Flush()
 }
 
-func printLicensesJSON(w io.Writer, licenses []ModuleLicense) error {
-	output := LicensesOutput{
-		Modules: licenses,
-		Summary: buildSummary(licenses),
-	}
-
-	return cmdutil.WriteJSON(w, output)
-}
-
-func printLicensesSummary(w io.Writer, licenses []ModuleLicense) error {
-	summary := buildSummary(licenses)
-
+func printLicensesSummary(w io.Writer, summary map[string]int) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 
 	fmt.Fprintln(tw, "License\tCount")
 	fmt.Fprintln(tw, "-------\t-----")
-
-	// Sort by count descending, then by name
-	type licenseCount struct {
-		name  string
-		count int
-	}
-	counts := make([]licenseCount, 0, len(summary))
-	for name, count := range summary {
-		counts = append(counts, licenseCount{name: name, count: count})
-	}
-	sort.Slice(counts, func(i, j int) bool {
-		if counts[i].count != counts[j].count {
-			return counts[i].count > counts[j].count
-		}
-		return counts[i].name < counts[j].name
-	})
-
-	for _, lc := range counts {
-		fmt.Fprintf(tw, "%s\t%d\n", lc.name, lc.count)
+	for _, lc := range sortedCounts(summary) {
+		fmt.Fprintf(tw, "%s\t%d\n", safe(lc.name), lc.count)
 	}
 
 	return tw.Flush()
 }
 
-func buildSummary(licenses []ModuleLicense) map[string]int {
-	summary := make(map[string]int)
-	for _, lic := range licenses {
-		summary[lic.License]++
-	}
-	return summary
+type licenseCount struct {
+	name  string
+	count int
 }
 
-func formatSummary(summary map[string]int) string {
-	// Sort by count descending
-	type licenseCount struct {
-		name  string
-		count int
-	}
+func sortedCounts(summary map[string]int) []licenseCount {
 	counts := make([]licenseCount, 0, len(summary))
 	for name, count := range summary {
 		counts = append(counts, licenseCount{name: name, count: count})
@@ -254,81 +309,108 @@ func formatSummary(summary map[string]int) string {
 		}
 		return counts[i].name < counts[j].name
 	})
+	return counts
+}
 
+// buildSummary counts licenses; modules whose lookup failed are not counted
+// under any license.
+func buildSummary(licenses []ModuleLicense) map[string]int {
+	summary := make(map[string]int)
+	for _, lic := range licenses {
+		if lic.Error == "" {
+			summary[lic.License]++
+		}
+	}
+	return summary
+}
+
+func countUnchecked(licenses []ModuleLicense) int {
+	var n int
+	for _, lic := range licenses {
+		if lic.Error != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func formatSummary(summary map[string]int) string {
+	counts := sortedCounts(summary)
 	parts := make([]string, 0, len(counts))
 	for _, lc := range counts {
-		parts = append(parts, fmt.Sprintf("%d %s", lc.count, lc.name))
+		parts = append(parts, fmt.Sprintf("%d %s", lc.count, safe(lc.name)))
 	}
-
 	return strings.Join(parts, ", ")
 }
 
-func checkLicenses(w io.Writer, licenses []ModuleLicense) error {
-	var allowList, denyList []string
+// safe quotes registry-supplied text that contains control characters so it
+// cannot reach the terminal raw.
+func safe(s string) string {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return strconv.Quote(s)
+	}
+	return s
+}
 
-	if licensesAllow != "" {
-		allowList = strings.Split(licensesAllow, ",")
-		for i := range allowList {
-			allowList[i] = strings.TrimSpace(allowList[i])
+func splitList(s string) map[string]bool {
+	set := make(map[string]bool)
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			set[strings.ToLower(item)] = true
 		}
 	}
+	return set
+}
 
-	if licensesDeny != "" {
-		denyList = strings.Split(licensesDeny, ",")
-		for i := range denyList {
-			denyList[i] = strings.TrimSpace(denyList[i])
+// matchID matches a license identifier against a policy list. For
+// "GPL-2.0 WITH Classpath-exception-2.0" the full text is tried first, then
+// the license without its exception.
+func matchID(list map[string]bool) func(string) bool {
+	return func(id string) bool {
+		id = strings.ToLower(id)
+		if list[id] {
+			return true
 		}
+		base, _, found := strings.Cut(id, " with ")
+		return found && list[base]
 	}
+}
 
-	var violations []ModuleLicense
+func checkLicenses(licenses []ModuleLicense) *CheckResult {
+	allow, deny := splitList(licensesAllow), splitList(licensesDeny)
+	res := &CheckResult{Total: len(licenses)}
 
 	for _, lic := range licenses {
-		// Check deny list first
-		if len(denyList) > 0 {
-			for _, denied := range denyList {
-				if strings.EqualFold(lic.License, denied) {
-					violations = append(violations, lic)
-					break
-				}
+		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
+		switch {
+		case lic.Error != "":
+			v.Reason = "license lookup failed: " + safe(lic.Error)
+			res.Violations = append(res.Violations, v)
+			continue
+		case lic.License == unknownLicense:
+			if !licensesAllowUnknown {
+				v.Reason = "license unknown; pass --allow-unknown to accept"
+				res.Violations = append(res.Violations, v)
+			} else {
+				res.UnknownAccepted++
 			}
+			continue
 		}
 
-		// Check allow list
-		if len(allowList) > 0 {
-			allowed := false
-			for _, a := range allowList {
-				if strings.EqualFold(lic.License, a) {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
-				// Check if already in violations
-				alreadyViolation := false
-				for _, v := range violations {
-					if v.Name == lic.Name && v.Version == lic.Version {
-						alreadyViolation = true
-						break
-					}
-				}
-				if !alreadyViolation {
-					violations = append(violations, lic)
-				}
-			}
+		expr, err := parseLicenseExpr(lic.License)
+		switch {
+		case err != nil:
+			v.Reason = "not a valid SPDX expression: " + err.Error()
+		case len(deny) > 0 && expr.mentions(matchID(deny)):
+			v.Reason = "denied by --deny"
+		case len(allow) > 0 && !expr.satisfied(matchID(allow)):
+			v.Reason = "not allowed by --allow"
+		default:
+			continue
 		}
+		res.Violations = append(res.Violations, v)
 	}
 
-	if len(violations) == 0 {
-		fmt.Fprintln(w, cli.Success("\u2713 All licenses are compliant"))
-		return nil
-	}
-
-	// Report violations
-	var sb strings.Builder
-	sb.WriteString(cli.Error("license policy violation:") + "\n")
-	for _, v := range violations {
-		fmt.Fprintf(&sb, "  %s %s@%s: %s\n", cli.Error("-"), v.Name, v.Version, cli.Warning(v.License))
-	}
-
-	return fmt.Errorf("%s", sb.String())
+	res.Passed = len(res.Violations) == 0
+	return res
 }

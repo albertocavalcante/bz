@@ -447,6 +447,30 @@ bz mod licenses --check --allow=MIT,Apache-2.0
 | `--check` | Check licenses against policy (requires `--allow` or `--deny`) |
 | `--allow` | Comma-separated list of allowed licenses |
 | `--deny` | Comma-separated list of denied licenses |
+| `--allow-unknown` | With `--check`, accept modules whose license is `Unknown` |
+
+Licenses come from the `license` field of each registry `source.json`. The
+Bazel Central Registry does not publish that field, so against it every module
+is `Unknown`; use a registry that carries it.
+
+Three outcomes are kept apart. A module has a license; it is `Unknown` when its
+`source.json` has no license; or it is `unchecked` when `source.json` could not
+be fetched or parsed. Any unchecked module makes the command exit 1, and
+`--check` fails on it even with `--allow-unknown`. `--check` also fails on
+`Unknown` unless `--allow-unknown` is given. When it passes with accepted
+Unknown modules it says how many.
+
+`--check` understands SPDX expressions. `--allow` is satisfied when some choice
+of `OR` alternatives is allowed (every `AND` term must be), so `MIT OR GPL-3.0`
+passes `--allow=MIT`. `--deny` is stricter: it fails when a denied identifier
+appears anywhere in the expression, so `Apache-2.0 OR MIT` fails `--deny=MIT`.
+An expression that does not parse fails the check.
+
+`--json` combines with `--summary` and `--check`. `--summary --json` emits
+`{"summary":{...},"unchecked":N}` without `modules`; `--check --json` adds
+`"check":{"passed":bool,"total":N,"violations":[...]}`. A failed check still
+prints the document and exits 1, with the message on stderr. In text mode
+`--check` prints only the verdict.
 
 **Example output:**
 ```
