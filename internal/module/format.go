@@ -44,6 +44,24 @@ func (o Override) Kind() string {
 	return o.Type
 }
 
+// FromDefaultRegistry reports whether bz's own registry still holds the module
+// this override concerns, so its dependencies can be looked up there: a
+// single_version_override or multiple_version_override that does not name a
+// registry. Git, archive and local_path overrides replace the module's source,
+// and a named registry is one bz does not query.
+func (o Override) FromDefaultRegistry() bool {
+	return (o.Type == OverrideSingleVersion || o.Type == OverrideMultipleVersion) && o.Registry == ""
+}
+
+// ResolvedVersion is the version Bazel selects from the registry: the pinned
+// one for a single_version_override that sets "version", otherwise declared.
+func (o Override) ResolvedVersion(declared string) string {
+	if o.Pins {
+		return o.Detail
+	}
+	return declared
+}
+
 // Location renders where the override is declared as file:line:column, naming
 // root for an override in the root MODULE.bazel.
 func (o Override) Location(root string) string {

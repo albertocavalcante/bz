@@ -217,8 +217,11 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 		node := depNode{name: dep.Name.String(), version: dep.Version.String()}
 		noteSeen(node.name)
 		if ov, ok := f.VersionOverride(node.name); ok {
-			search.overridden = append(search.overridden, fmt.Sprintf("%s (%s)", node.name, ov.Type))
-			continue
+			if !ov.FromDefaultRegistry() {
+				search.overridden = append(search.overridden, fmt.Sprintf("%s (%s)", node.name, ov.Kind()))
+				continue
+			}
+			node.version = ov.ResolvedVersion(node.version)
 		}
 		path := []string{rootName, node.String()}
 		queue = append(queue, queueItem{path: path, current: node})

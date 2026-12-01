@@ -597,7 +597,7 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	stdout, stderr, err := run()
 	require.NoError(t, err)
 	assert.Empty(t, stderr)
-	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; Bazel does not take it from the registry\n"+
+	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; it has no bazel_dep version and the override supplies the module\n"+
 		"  ✓ Downloaded plain@1.0.0\n\nDownloaded 1 module(s) to "+cacheDir+"\n", stdout)
 
 	stdout, _, err = run("--json")
@@ -610,10 +610,74 @@ local_path_override(module_name = "forked", path = "../forked")
 `)
 	stdout, _, err = run()
 	require.NoError(t, err)
-	assert.Equal(t, "Skipping forked: overridden (local_path) at MODULE.bazel:3:1; Bazel does not take it from the registry\n"+
+	assert.Equal(t, "Skipping forked: overridden (local_path) at MODULE.bazel:3:1; it has no bazel_dep version and the override supplies the module\n"+
 		"Nothing to download: the only dependency is overridden\n", stdout)
 
 	stdout, _, err = run("--json")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"downloaded":0,"failed":0,"modules":[],"cache_dir":`+quoteJSON(t, cacheDir)+`,"overridden":["forked (local_path)"]}`, stdout)
+}
+
+func runDownloadIn(t *testing.T, files map[string]string, registryDir string, args ...string) (stdout string, err error) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+	}
+	t.Chdir(dir)
+	downloadAll, downloadJSON = false, false
+	cmd := resetDownloadCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir()}, args...))
+	err = cmd.Execute()
+	return out.String(), err
+}
+
+func TestDownloadCmd_VersionlessDependencyWithoutOverrideStillFails(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"plain": {Versions: []string{"1.0.0"}}})
+	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"loose\")\n"}, registryDir)
+	require.Error(t, err)
+	assert.Contains(t, stdout, "invalid module version")
+	assert.Contains(t, stdout, "version is empty")
+}
+
+func TestDownloadCmd_OverrideInIncludedFileSkipsVersionlessDependency(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"plain": {Versions: []string{"1.0.0"}}})
+	stdout, err := runDownloadIn(t, map[string]string{
+		"MODULE.bazel":     "module(name = \"m\")\nbazel_dep(name = \"forked\")\nbazel_dep(name = \"plain\", version = \"1.0.0\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "local_path_override(module_name = \"forked\", path = \"../forked\")\n",
+	}, registryDir)
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Skipping forked: overridden (local_path) at d/x.MODULE.bazel:1:1; it has no bazel_dep version and the override supplies the module\n")
+	assert.Contains(t, stdout, "Downloaded plain@1.0.0")
+}
+
+func TestDownloadCmd_VersionedOverriddenDependenciesFollowTheVerifyRule(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"pinned": {Versions: []string{"1.0.0", "2.0.0"}},
+		"multi":  {Versions: []string{"1.0.0"}},
+		"viareg": {Versions: []string{"1.0.0"}},
+		"top":    {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"inner@1.0.0"}}},
+		"inner":  {Versions: []string{"1.0.0"}},
+	})
+	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "pinned", version = "1.0.0")
+bazel_dep(name = "multi", version = "1.0.0")
+bazel_dep(name = "viareg", version = "1.0.0")
+bazel_dep(name = "top", version = "1.0.0")
+single_version_override(module_name = "pinned", version = "2.0.0")
+multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+single_version_override(module_name = "viareg", registry = "https://example.com/reg")
+local_path_override(module_name = "inner", path = "../inner")
+`}, registryDir)
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Downloaded pinned@2.0.0")
+	assert.NotContains(t, stdout, "pinned@1.0.0")
+	assert.Contains(t, stdout, "Downloaded multi@1.0.0")
+	assert.Contains(t, stdout, "Skipping viareg: overridden (single_version_registry) at MODULE.bazel:8:1; the override names its own registry, which bz does not query\n")
+	assert.Contains(t, stdout, "Downloaded inner@1.0.0", "an override at the root does not stop a transitive dependency from being fetched")
 }

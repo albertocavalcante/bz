@@ -93,3 +93,40 @@ func TestWhy_PathsStillFoundThroughRegistryDependencies(t *testing.T) {
 	require.NoError(t, whyCmd.RunE(whyCmd, []string{"leaf"}))
 	assert.Equal(t, "leaf is required by:\n  m -> plain@1.0.0 -> leaf@1.0.0\n\nnote: overridden, so their dependencies were not searched: forked (git)\n", buf.String())
 }
+
+func TestGraphAndWhy_RegistryOverridesAreStillExpanded(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{
+		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"2.0.0": {"leaf@1.0.0"}}},
+		"multi":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
+		"leaf":   {Versions: []string{"1.0.0"}},
+	})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "pinned", version = "1.0.0")
+bazel_dep(name = "multi", version = "1.0.0")
+single_version_override(module_name = "pinned", version = "2.0.0")
+multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+`})
+	graphFormat, graphJSON, graphDepth, whyJSON, whyAll = graphFormatASCII, false, 0, false, false
+	var buf bytes.Buffer
+	graphCmd.SetOut(&buf)
+	whyCmd.SetOut(&buf)
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout); whyCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, graphCmd.RunE(graphCmd, nil))
+	assert.Equal(t, "m\n├── pinned@2.0.0 [overridden (single_version)]\n│   └── leaf@1.0.0\n└── multi@1.0.0 [overridden (multiple_version)]\n    └── leaf@1.0.0\n", buf.String())
+
+	buf.Reset()
+	require.NoError(t, whyCmd.RunE(whyCmd, []string{"leaf"}))
+	assert.Equal(t, "leaf is required by:\n  m -> pinned@2.0.0 -> leaf@1.0.0\n  m -> multi@1.0.0 -> leaf@1.0.0\n", buf.String())
+}
+
+func TestGraph_DOTLabelsOverriddenNodes(t *testing.T) {
+	setupGraphOverrides(t)
+	graphFormat = graphFormatDOT
+	var buf bytes.Buffer
+	graphCmd.SetOut(&buf)
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, graphCmd.RunE(graphCmd, nil))
+	assert.Contains(t, buf.String(), `"m" -> "forked [overridden (git)]";`)
+}
