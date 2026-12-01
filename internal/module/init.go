@@ -24,8 +24,14 @@ const (
 // present and force is false.
 var ErrModuleFileExists = errors.New("MODULE.bazel already exists")
 
-func writeNewFile(path string, flags int, content string) error {
-	f, err := os.OpenFile(path, flags, 0o644) //nolint:gosec // MODULE.bazel is a source file meant to be readable by the whole team
+// ErrModuleFileNotRegular is returned by InitInDir with force when MODULE.bazel
+// exists but is a directory, FIFO, device or other non-regular file.
+var ErrModuleFileNotRegular = errors.New("MODULE.bazel exists and is not a regular file")
+
+// createExclusive writes a new file and fails with fs.ErrExist if path exists,
+// including as a dangling symlink.
+func createExclusive(path, content string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // MODULE.bazel is a source file meant to be readable by the whole team
 	if err != nil {
 		return err
 	}
@@ -34,6 +40,27 @@ func writeNewFile(path string, flags int, content string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// replaceFile swaps path for a new file in one rename, so a failure leaves the
+// old file intact and a symlink at path is replaced rather than written through.
+func replaceFile(path, content string) error {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+		return ErrModuleFileNotRegular
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".bz-"+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	if err := writeAndClose(tmp, []byte(content), 0o644); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
 
 // InitInDir creates a MODULE.bazel in dir.
@@ -61,12 +88,14 @@ func InitInDir(dir, name, version string, force bool) (string, string, error) {
 	}
 
 	content := FormatModuleFile(name, version)
-	// O_EXCL makes the existence check and the creation one atomic step.
-	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	write := createExclusive
 	if force {
-		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+		write = replaceFile
 	}
-	if err := writeNewFile(modulePath, flags, content); err != nil {
+	if err := write(modulePath, content); err != nil {
+		if errors.Is(err, ErrModuleFileNotRegular) {
+			return "", "", fmt.Errorf("%w: %s", err, modulePath)
+		}
 		if errors.Is(err, fs.ErrExist) {
 			return "", "", fmt.Errorf("%w in %s", ErrModuleFileExists, dir)
 		}

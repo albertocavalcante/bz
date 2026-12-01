@@ -354,3 +354,84 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	assert.Contains(t, output, "bazel_skylib")
 	assert.Contains(t, output, "platforms")
 }
+
+func setupWhyWithUnreachableModule(t *testing.T) {
+	t.Helper()
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {
+			Versions: []string{"0.50.1"},
+			Deps:     map[string][]string{"0.50.1": {"protobuf@21.7"}},
+		},
+		"protobuf": {Versions: []string{"21.7"}},
+		"gazelle":  {Versions: []string{"0.38.0"}},
+	})
+	require.NoError(t, os.Remove(filepath.Join(registryDir, "modules", "gazelle", "0.38.0", "MODULE.bazel")))
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "my_project", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "gazelle", version = "0.38.0")
+`), 0o644))
+	t.Chdir(dir)
+
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	whyJSON, whyAll = false, false
+	t.Cleanup(func() { registryFlag, whyJSON = oldRegistry, false })
+}
+
+func TestWhyCmd_IncompleteSearchDoesNotClaimAbsence(t *testing.T) {
+	setupWhyWithUnreachableModule(t)
+	var out bytes.Buffer
+	whyCmd.SetOut(&out)
+	defer whyCmd.SetOut(os.Stdout)
+
+	err := whyCmd.RunE(whyCmd, []string{"abseil"})
+	require.EqualError(t, err, `could not determine whether "abseil" is a dependency: 1 of 3 modules unreachable (gazelle@0.38.0)`+"\n"+
+		`note: the search is incomplete, so abseil may be required through a module that could not be fetched`+"\n"+
+		`help: check --registry and your network connection, then retry`)
+	assert.Empty(t, out.String())
+}
+
+func TestWhyCmd_IncompleteSearchJSON(t *testing.T) {
+	setupWhyWithUnreachableModule(t)
+	whyJSON = true
+	var out, stderr bytes.Buffer
+	whyCmd.SetOut(&out)
+	whyCmd.SetErr(&stderr)
+	defer func() { whyCmd.SetOut(os.Stdout); whyCmd.SetErr(os.Stderr) }()
+
+	err := whyCmd.RunE(whyCmd, []string{"abseil"})
+	require.Error(t, err)
+	assert.True(t, cmdutil.IsAlreadyReported(err))
+	assert.JSONEq(t, `{"module":"abseil","found":false,"paths":null,"incomplete":true,"unreachable":["gazelle@0.38.0"]}`, out.String())
+	assert.Contains(t, stderr.String(), "Error: could not determine whether \"abseil\" is a dependency: 1 of 3 modules unreachable")
+}
+
+func TestWhyCmd_FoundDespiteUnreachableModule(t *testing.T) {
+	setupWhyWithUnreachableModule(t)
+	var out bytes.Buffer
+	whyCmd.SetOut(&out)
+	defer whyCmd.SetOut(os.Stdout)
+
+	require.NoError(t, whyCmd.RunE(whyCmd, []string{"protobuf"}))
+	assert.Contains(t, out.String(), "my_project -> rules_go@0.50.1 -> protobuf@21.7")
+}
+
+func TestWhyCmd_SuggestsTransitiveModules(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.50.1"}, Deps: map[string][]string{"0.50.1": {"protobuf@21.7"}}},
+		"protobuf": {Versions: []string{"21.7"}},
+	})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"p\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
+	t.Chdir(dir)
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	whyJSON, whyAll = false, false
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	err := whyCmd.RunE(whyCmd, []string{"protobu"})
+	require.EqualError(t, err, "\"protobu\" is not a dependency of p\nhelp: did you mean protobuf?\nhelp: run 'bz mod list' to see the declared dependencies")
+}
