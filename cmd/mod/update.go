@@ -301,13 +301,13 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("cannot update %s to %s: %s\n  registry: %q\n  help: %s", name, want, why, bzconfig.RedactURL(registryURL), help)
+		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, bzconfig.RedactURL(registryURL), help)
 	}
 	if !slices.Contains(meta.Versions, want) {
-		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, want))
+		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, current, want))
 	}
 	if reason, yanked := version.YankLookup(meta.YankedVersions)(want); yanked {
-		return "", version.None, refuse("the registry yanked it: "+display.Escape(reason), nearestVersions(meta, want))
+		return "", version.None, refuse("the registry yanked it: "+display.Escape(reason), nearestVersions(meta, current, want))
 	}
 	if _, err := bazelversion.Parse(current); err == nil && bazelversion.Compare(want, current) < 0 {
 		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s, declared at %s, and bz mod update does not downgrade\nhelp: set the version at %s by hand", name, want, current, where, where)
@@ -322,22 +322,23 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 }
 
 // nearestVersions suggests up to two usable registry versions on each side of
-// want in Bazel order.
-func nearestVersions(meta *registry.Metadata, want string) string {
+// want in Bazel order, among those newer than current: older ones would be
+// refused as downgrades.
+func nearestVersions(meta *registry.Metadata, current, want string) string {
 	yanked := version.YankLookup(meta.YankedVersions)
 	var usable []string
 	for _, v := range meta.Versions {
-		if _, y := yanked(v); !y && version.Check(v) == nil {
+		if _, y := yanked(v); !y && version.Check(v) == nil && bazelversion.Compare(v, current) > 0 {
 			usable = append(usable, v)
 		}
 	}
 	if len(usable) == 0 {
-		return "the registry lists no version bz can use"
+		return "the registry has no usable version newer than " + current
 	}
 	slices.SortFunc(usable, bazelversion.Compare)
 	i, _ := slices.BinarySearchFunc(usable, want, bazelversion.Compare)
 	near := usable[max(0, i-2):min(len(usable), i+2)]
-	return "the nearest versions it has are " + strings.Join(near, ", ")
+	return "the nearest newer versions it has are " + strings.Join(near, ", ")
 }
 
 // depLocation renders where dep is declared as file:line:column.
