@@ -71,7 +71,7 @@ func OSEnvironment() Environment {
 		Getuid:       os.Getuid,
 		FileOwner:    fileOwner,
 	}
-	env.SystemConfigPath = SystemConfigPath(env.GOOS, env.LookupEnv)
+	env.SystemConfigPath = SystemConfigPath(env.GOOS)
 	return env
 }
 
@@ -204,21 +204,33 @@ func describeType(mode fs.FileMode) string {
 	}
 }
 
-// SystemConfigPath returns the system-wide config file:
-// /etc/bz/config.toml, or %ProgramData%\bz\config.toml on Windows (none
-// when ProgramData is unset).
-func SystemConfigPath(goos string, lookup func(string) (string, bool)) string {
+// SystemConfigPath returns the system-wide config file, /etc/bz/config.toml.
+// Windows has none: any user can create files under %ProgramData%, so a
+// system file there could have been planted by another user, and bz cannot
+// check its owner yet.
+func SystemConfigPath(goos string) string {
 	if goos == goosWindows {
-		if lookup == nil {
-			return ""
-		}
-		pd, _ := lookup("ProgramData")
-		if pd == "" {
-			return ""
-		}
-		return filepath.Join(pd, "bz", "config.toml")
+		return ""
 	}
 	return "/etc/bz/config.toml"
+}
+
+// IgnoredSystemConfig returns %ProgramData%\bz\config.toml when e is
+// Windows and that file exists, so bz can say it is not read, and ""
+// otherwise.
+func IgnoredSystemConfig(e Environment) string {
+	if e.GOOS != goosWindows {
+		return ""
+	}
+	pd := e.getenv("ProgramData")
+	if pd == "" {
+		return ""
+	}
+	p := filepath.Join(pd, "bz", "config.toml")
+	if _, ok, err := e.stat(p); err != nil || !ok {
+		return ""
+	}
+	return p
 }
 
 // UserConfigPath returns the per-user config file:

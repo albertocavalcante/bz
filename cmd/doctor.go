@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -157,8 +158,15 @@ func checkConfig(out io.Writer) DoctorCheck {
 	}
 	check.Status = statusPass
 	check.Message = "Configuration loaded"
+	if ignored := cli.IgnoredSystemConfig(); ignored != "" {
+		check.Message += fmt.Sprintf(" (%s is not read: bz reads no system config on Windows)", bzconfig.DisplayPath(ignored))
+		check.Suggestion = "move its settings to your user config " + bzconfig.DisplayPath(cli.UserConfigPath())
+	}
 	if !doctorJSON {
 		printCheckPass(out, check.Message)
+		if check.Suggestion != "" {
+			fmt.Fprintf(out, "  %s %s\n", suggestionArrow(), check.Suggestion)
+		}
 	}
 	return check
 }

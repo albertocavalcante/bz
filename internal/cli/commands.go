@@ -55,7 +55,16 @@ func loadLayers() (*bzconfig.Loaded, error) {
 	return loaded, loadErr
 }
 
-func userConfigPath() string {
+// IgnoredSystemConfig returns a Windows system config file that exists but
+// is not read (see [bzconfig.IgnoredSystemConfig]), or "".
+func IgnoredSystemConfig() string {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return bzconfig.IgnoredSystemConfig(configEnv)
+}
+
+// UserConfigPath returns the user config file bz reads, or "".
+func UserConfigPath() string {
 	configMu.Lock()
 	defer configMu.Unlock()
 	return bzconfig.UserConfigPath(configEnv)
@@ -186,7 +195,7 @@ func CheckOfflineAllowed(cmdName string) error {
 		return err
 	}
 	if cfg.Network.Mode == bzconfig.NetworkModeOffline {
-		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode), UserConfig: userConfigPath()}
+		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode), UserConfig: UserConfigPath()}
 	}
 	return nil
 }
