@@ -963,6 +963,14 @@ func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 		"protobuf@29.0 rules_java@8.14.0 rules_cc@0.1.1 rules_python@0.40.0 rules_shell@0.2.0"
 	assert.Equal(t, "Error: offline mode reads the bz cache at "+cacheDir+", which lacks 11 of the modules Bazel 8.4.0's bazel_tools requires: "+
 		strings.ReplaceAll(tools, " ", ", ")+"\nhelp: run `bz cache download "+tools+"` while online, then retry\n", stderr)
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project+"single_version_override(module_name = \"rules_java\", version = \"7.0.0\")\n"), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "sbom")
+	assert.Equal(t, 1, code)
+	tools = strings.Replace(tools, " rules_java@8.14.0", "", 1)
+	assert.Equal(t, "Error: offline mode reads the bz cache at "+cacheDir+", which lacks 10 of the modules Bazel 8.4.0's bazel_tools requires: "+
+		strings.ReplaceAll(tools, " ", ", ")+"\nhelp: run `bz cache download "+tools+"` while online, then retry\n", stderr,
+		"an overridden module is left to the resolver")
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
 	require.NoError(t, os.Remove(".bazelversion"))
 
 	for _, tt := range []struct{ name, extra, missing string }{
@@ -991,10 +999,14 @@ bazel_dep(name = "lib", version = "1.0")
 			_ = conn.Close()
 		}
 	}
-	dropped := func(registry, modulePath string) string {
-		return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " +
-			registry + `/modules/lib/1.0/MODULE.bazel: Get "` + registry + `/modules/lib/1.0/MODULE.bazel": EOF` +
-			"\nhelp: check that registry " + registry + " is reachable; offline, bz reads its cache instead (--offline)"
+	// The resolver appends request paths after the registry URL's query or
+	// fragment, so those requests go to the registry root.
+	dropped := func(requested string) func(registry, modulePath string) string {
+		return func(registry, modulePath string) string {
+			return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " +
+				registry + `/modules/lib/1.0/MODULE.bazel: Get "` + registry + requested + `": EOF` +
+				"\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+		}
 	}
 	tests := []struct {
 		name, userinfo, suffix string
@@ -1023,9 +1035,9 @@ bazel_dep(name = "lib", version = "1.0")
 					"\nhelp: check the registry URL and your access to it"
 			},
 		},
-		{name: "connection dropped, token in query", userinfo: "ci:SECRET@", suffix: "?token=SECRET", handler: dropConnection, want: dropped},
-		{name: "connection dropped, @ in password", userinfo: "ci:p@SECRET@", handler: dropConnection, want: dropped},
-		{name: "connection dropped, token in fragment", suffix: "#tok=SECRET", handler: dropConnection, want: dropped},
+		{name: "connection dropped, token in query", userinfo: "ci:SECRET@", suffix: "?token=SECRET", handler: dropConnection, want: dropped("")},
+		{name: "connection dropped, @ in password", userinfo: "ci:p@SECRET@", handler: dropConnection, want: dropped("/modules/lib/1.0/MODULE.bazel")},
+		{name: "connection dropped, token in fragment", suffix: "#tok=SECRET", handler: dropConnection, want: dropped("")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1168,6 +1180,114 @@ func TestResolveBazelVersion(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.wantNote, note)
+		})
+	}
+}
+
+func TestSBOMCmd_RegistryRedirects(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "app", version = "1.0")
+
+bazel_dep(name = "lib", version = "1.0")
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
+	files := http.FileServer(http.Dir(registryDir))
+	other := httptest.NewServer(files)
+	t.Cleanup(other.Close)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/moved/"):
+			http.Redirect(w, r, strings.TrimPrefix(r.URL.Path, "/moved"), http.StatusTemporaryRedirect)
+		case strings.HasPrefix(r.URL.Path, "/elsewhere/"):
+			http.Redirect(w, r, other.URL+strings.TrimPrefix(r.URL.Path, "/elsewhere")+"?sig=SECRET", http.StatusTemporaryRedirect)
+		default:
+			files.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(registry.Close)
+	t.Cleanup(resetSBOMFlags)
+
+	t.Run("same origin", func(t *testing.T) {
+		resetSBOMFlags()
+		cli.Global.Registry = registry.URL + "/moved"
+		var out bytes.Buffer
+		sbomCmd.SetOut(&out)
+		t.Cleanup(func() { sbomCmd.SetOut(os.Stdout) })
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+		packages, _ := spdxSummary(t, out.Bytes())
+		assert.Equal(t, []string{"app@1.0 NOASSERTION", "lib@1.0 https://bcr.bazel.build/modules/lib/1.0/source.tar.gz"}, packages)
+	})
+
+	t.Run("another origin", func(t *testing.T) {
+		resetSBOMFlags()
+		cli.Global.Registry = registry.URL + "/elsewhere"
+		from := registry.URL + "/elsewhere/modules/lib/1.0/MODULE.bazel"
+		to := other.URL + "/modules/lib/1.0/MODULE.bazel"
+
+		err := sbomCmd.RunE(sbomCmd, []string{})
+
+		require.EqualError(t, err, "cannot resolve the dependencies in "+filepath.Join(tmpDir, "MODULE.bazel")+
+			": build dependency graph: fetch lib@1.0 from "+from+`: Get "`+to+`": `+
+			`redirect leaves the registry origin: "`+from+`" -> "`+to+`"`+"\n"+
+			"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
+			"help: change the registry URL to the redirect target if you trust it: "+
+			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel")
+		assert.NotContains(t, err.Error(), "SECRET", "the redirect target's query is not shown")
+	})
+}
+
+func TestSBOMCmd_OverrideRegistryRedaction(t *testing.T) {
+	dropConnection := func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
+	tests := []struct {
+		name    string
+		handler http.HandlerFunc
+		want    func(registry, modulePath string) string
+	}{
+		{
+			name:    "connection dropped",
+			handler: dropConnection,
+			want: func(registry, modulePath string) string {
+				return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " + registry +
+					`: Get "` + registry + `": EOF` + "\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+			},
+		},
+		{
+			name:    "module missing",
+			handler: http.NotFound,
+			want: func(registry, modulePath string) string {
+				return `module "lib@1.0" is not in registry ` + registry +
+					"\nhelp: check its version in " + modulePath + ", or in the module that requires it"
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := setupSBOMTest(t, `module(name = "app", version = "1.0")
+
+bazel_dep(name = "lib", version = "1.0")
+`)
+			server := httptest.NewServer(tt.handler)
+			t.Cleanup(server.Close)
+			host := strings.TrimPrefix(server.URL, "http://")
+			module := filepath.Join(tmpDir, "MODULE.bazel")
+			content, err := os.ReadFile(module)
+			require.NoError(t, err)
+			// A second registry whose password contains '@', with tokens in
+			// the query and fragment.
+			override := `single_version_override(module_name = "lib", version = "1.0", registry = "http://ci:p@SECRET@` + host + `?t=SECRET#f=SECRET")` + "\n"
+			require.NoError(t, os.WriteFile(module, append(content, override...), 0o644))
+			resetSBOMFlags()
+			cli.Global.Registry = setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{})
+			t.Cleanup(resetSBOMFlags)
+
+			err = sbomCmd.RunE(sbomCmd, []string{})
+
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "SECRET")
+			assert.Equal(t, tt.want("http://"+host, module), err.Error())
 		})
 	}
 }
