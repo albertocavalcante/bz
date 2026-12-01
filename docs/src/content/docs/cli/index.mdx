@@ -165,6 +165,26 @@ current version before `update` can edit them. You can still update other module
 by name. If a metadata lookup fails, the command reports the failure and can
 still apply verified upgrades for other modules.
 
+`bz mod update` leaves alone a module that has one of these overrides, and
+`bz mod outdated` shows it as `overridden (<kind>)` without asking the registry:
+
+| Kind | What it does in Bazel | Why bz does not bump it |
+|------|-----------------------|-------------------------|
+| `single_version` with `version` | replaces the `bazel_dep` version | the `bazel_dep` version has no effect |
+| `single_version_registry` (`single_version_override` with `registry` only) | fetches the module from that registry | bz queries only its own registry |
+| `multiple_version` | allows several versions; dependents move up to the nearest allowed one, and a requirement above all of them fails resolution | the allowed versions are yours to choose |
+| `git`, `archive`, `local_path` | takes the module from that source | the registry version does not apply |
+
+(Bazel 9.3.3: `Discovery.applyOverrides` and `Selection`; see also
+[module overrides](https://bazel.build/external/module#overrides).) A
+`single_version_override` that only sets patches changes nothing bz compares, so
+the module is updated normally. Naming an overridden module in `bz mod update`
+is an error that says what the override means and which edit to make by hand,
+with the override's `file:line:column`; bz never rewrites overrides. Overrides
+declared in included files count. Because the registry was not asked, an
+overridden module is never counted as up to date: `update` and `outdated` do not
+print the all-clear when they skipped one.
+
 ```bash
 bz mod update                    # update all dependencies
 bz mod update rules_go           # update specific module
@@ -183,7 +203,11 @@ Conventional numeric releases, including shorthand like `1.2`, use major,
 minor, or patch labels when the bump is clear. Other verified upgrades are
 labeled `non-semver`. JSON output assigns these upgrades `update_type` 5 and
 includes them in the `outdated` count. The dependency list includes versions
-that could not be compared and registry errors. The `outdated` count includes
+that could not be compared and registry errors. Overridden modules are listed
+as `overridden (<kind>)`, where kind is `single_version`, `single_version_registry`,
+`multiple_version`, `git`, `archive` or `local_path`; in JSON they carry `"override"` with that
+kind, an empty `latest` and `update_type` 4 (unknown), because the registry was
+not asked. The `outdated` count includes
 only verified upgrades. If any dependency could not be looked up, the command
 still prints every row, reports the failure on
 stderr, and exits 1:
