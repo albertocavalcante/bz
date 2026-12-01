@@ -290,3 +290,39 @@ func TestVerifyCmd_NoMODULEBazel(t *testing.T) {
 	err := cmd.Execute()
 	assert.Error(t, err) // Should error because no MODULE.bazel found
 }
+
+func TestVerifyCmd_SkipsOverriddenDeps(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "local_dep", version = "")
+local_path_override(module_name = "local_dep", path = "../local_dep")
+`), 0o644))
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
+	t.Chdir(projectDir)
+
+	verifyJSON = false
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	require.NoError(t, cmd.Execute())
+	out := stdout.String()
+	assert.Contains(t, out, "  - local_dep (skipped: overridden, no registry version)\n")
+	assert.Contains(t, out, "note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n")
+	assert.Contains(t, out, "COMPLETE")
+
+	cmd = resetVerifyCmd()
+	stdout.Reset()
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	require.NoError(t, cmd.Execute())
+	var result verifyResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.True(t, result.Complete)
+	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, []string{"local_dep"}, result.SkippedModules)
+	assert.Equal(t, []string{"rules_go@0.50.1"}, result.CachedModules)
+	assert.Empty(t, result.MissingModules)
+}

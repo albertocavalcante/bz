@@ -33,6 +33,7 @@ Examples:
   bz cache stats
   bz cache stats --json
   bz cache stats --cache-dir=/path/to/cache`,
+	Args:          validateStatsArgs,
 	RunE:          runStats,
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -52,6 +53,15 @@ type statsResult struct {
 	TotalSizeBytes int64     `json:"total_size_bytes"`
 	TotalSize      string    `json:"total_size"`
 	LastUpdated    time.Time `json:"last_updated"`
+}
+
+// validateStatsArgs rejects positional arguments so a mistyped path or module
+// name is not silently ignored.
+func validateStatsArgs(_ *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("bz cache stats takes no arguments, got %q\nhelp: use --cache-dir to choose the cache directory", args[0])
+	}
+	return nil
 }
 
 func runStats(cmd *cobra.Command, args []string) error {
