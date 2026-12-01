@@ -270,7 +270,8 @@ func sbomResolveError(err error, modulePath, registryURL, cacheDir string) error
 // --include-transitive only the root's direct dependencies are listed.
 func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL string, fromCache bool) sbom.Graph {
 	g := sbom.Graph{Root: sbom.Module{Name: f.Name(), Version: f.Version()}, Transitive: sbomIncludeTransitive}
-	for _, m := range result.Modules {
+	for i := range result.Modules {
+		m := &result.Modules[i]
 		dep := sbom.Module{
 			Name:        m.Name,
 			Version:     m.Version,
@@ -282,7 +283,7 @@ func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL stri
 			dep.Registry = registryURL // the cache stands in for the default registry
 		}
 		if s := m.Source; s != nil {
-			dep.Source = sbom.Source{Type: s.Type, URL: s.URL, Remote: s.Remote, Commit: s.Commit, Tag: s.Tag, Branch: s.Branch}
+			dep.Source = &sbom.Source{Type: s.Type, URL: s.URL, Remote: s.Remote, Commit: s.Commit, Tag: s.Tag, Branch: s.Branch}
 		}
 		if m.Depth == 1 {
 			g.Root.DirectDeps = append(g.Root.DirectDeps, dep.Key())

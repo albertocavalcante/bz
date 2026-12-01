@@ -23,7 +23,7 @@ type Module struct {
 	// DepsUnknown marks a module whose MODULE.bazel was not read, such as a
 	// git_override that bz does not fetch; it has no DirectDeps.
 	DepsUnknown bool
-	Source      Source
+	Source      *Source // nil when unknown
 }
 
 // Source is where a module's sources come from: its registry source.json or

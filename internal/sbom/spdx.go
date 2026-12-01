@@ -132,7 +132,10 @@ func spdxPackage(m Module) SPDXPackage {
 // downloadLocation returns the SPDX 2.3 downloadLocation (clause 7.7): the
 // archive URL, a git+<remote>@<revision> VCS location, or NOASSERTION for a
 // local path or anything that is not an HTTP(S) URL.
-func downloadLocation(s Source) string {
+func downloadLocation(s *Source) string {
+	if s == nil {
+		return noAssertion
+	}
 	switch s.Type {
 	case "archive":
 		if u := cleanHTTPURL(s.URL); u != nil {

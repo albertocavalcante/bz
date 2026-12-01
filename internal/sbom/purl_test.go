@@ -96,19 +96,19 @@ func FuzzPURLEncode(f *testing.F) {
 func TestDownloadLocation(t *testing.T) {
 	tests := []struct {
 		name   string
-		source Source
+		source *Source
 		want   string
 	}{
-		{"archive", Source{Type: "archive", URL: "https://example.com/a.tar.gz"}, "https://example.com/a.tar.gz"},
-		{"archive with secrets", Source{Type: "archive", URL: "https://u:p@Example.com/a.tar.gz?token=SECRET#x"}, "https://example.com/a.tar.gz"},
-		{"archive from a file URL", Source{Type: "archive", URL: "file:///srv/a.tar.gz"}, "NOASSERTION"},
-		{"git commit", Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Commit: "0123abcd", Tag: "v1"}, "git+https://github.com/x/y.git@0123abcd"},
-		{"git tag", Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Tag: "v1", Branch: "main"}, "git+https://github.com/x/y.git@v1"},
-		{"git branch", Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Branch: "main"}, "git+https://github.com/x/y.git@main"},
-		{"git without revision", Source{Type: "git_repository", Remote: "https://github.com/x/y.git"}, "git+https://github.com/x/y.git"},
-		{"git over SSH", Source{Type: "git_repository", Remote: "git@github.com:x/y.git", Commit: "0123abcd"}, "NOASSERTION"},
-		{"local path", Source{Type: "local_path"}, "NOASSERTION"},
-		{"no source", Source{}, "NOASSERTION"},
+		{"archive", &Source{Type: "archive", URL: "https://example.com/a.tar.gz"}, "https://example.com/a.tar.gz"},
+		{"archive with secrets", &Source{Type: "archive", URL: "https://u:p@Example.com/a.tar.gz?token=SECRET#x"}, "https://example.com/a.tar.gz"},
+		{"archive from a file URL", &Source{Type: "archive", URL: "file:///srv/a.tar.gz"}, "NOASSERTION"},
+		{"git commit", &Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Commit: "0123abcd", Tag: "v1"}, "git+https://github.com/x/y.git@0123abcd"},
+		{"git tag", &Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Tag: "v1", Branch: "main"}, "git+https://github.com/x/y.git@v1"},
+		{"git branch", &Source{Type: "git_repository", Remote: "https://github.com/x/y.git", Branch: "main"}, "git+https://github.com/x/y.git@main"},
+		{"git without revision", &Source{Type: "git_repository", Remote: "https://github.com/x/y.git"}, "git+https://github.com/x/y.git"},
+		{"git over SSH", &Source{Type: "git_repository", Remote: "git@github.com:x/y.git", Commit: "0123abcd"}, "NOASSERTION"},
+		{"local path", &Source{Type: "local_path"}, "NOASSERTION"},
+		{"no source", nil, "NOASSERTION"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

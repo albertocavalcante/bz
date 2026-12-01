@@ -98,6 +98,9 @@ func cycloneDXComponent(m Module, kind string) CycloneDXComponent {
 		PURL:    purl(m),
 		BOMRef:  m.Key(),
 	}
+	if m.Source == nil {
+		return comp
+	}
 	var ref CycloneDXExternalReference
 	switch m.Source.Type {
 	case "archive":
