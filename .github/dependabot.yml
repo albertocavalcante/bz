@@ -13,6 +13,8 @@ updates:
         patterns:
           - "*"
 
+  # Dependabot reads only go.mod; tools.go.mod is bumped by hand (see
+  # CONTRIBUTING.md).
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:

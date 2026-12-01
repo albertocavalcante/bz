@@ -24,6 +24,11 @@ go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.tom
 > newer Go, run the linter with `GOTOOLCHAIN=<toolchain line of go.mod>` (for
 > example `GOTOOLCHAIN=go1.26.11`). The lefthook pre-push hook does this itself.
 
+The linter, test runner and other tools are pinned in `tools.go.mod`, which
+Dependabot does not read. Bump them with `just update-tools`, fix any new lint
+findings in the same PR, and run `just tidy` after adding a dependency so CI's
+tidy check passes for both `go.mod` and `tools.go.mod`.
+
 ## Commit Messages
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/):

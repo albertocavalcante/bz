@@ -32,10 +32,24 @@ jobs:
             exit 1
           fi
 
+      # Full history, so the tagged commit can be checked against main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Check that the tag is on main
+        shell: bash
+        run: |
+          git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null || {
+            printf 'Cannot check tag %s: main was not fetched\n' "$GITHUB_REF_NAME" >&2
+            exit 1
+          }
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            printf 'Tag %s points to %s, which is not on main\n' "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" >&2
+            printf 'help: delete the tag and tag a commit that has landed on main\n' >&2
+            exit 1
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
