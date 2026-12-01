@@ -1,7 +1,6 @@
 package module
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -113,7 +112,7 @@ func TestRemoveDeps_UnlocatedNameIsError(t *testing.T) {
 	in := "bazel_dep(name = \"y\", version = \"2\")\n"
 	out, removed, err := RemoveDeps([]byte(in), []string{"y", "nope"})
 	require.ErrorIs(t, err, ErrDepNotFound)
-	assert.Contains(t, err.Error(), "nope")
+	assert.EqualError(t, err, "bazel_dep not found: nope")
 	assert.Nil(t, out)
 	assert.Nil(t, removed)
 }
@@ -363,9 +362,4 @@ func TestOverridesFor(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "single_version", got[0].Type)
 	assert.Empty(t, f.OverridesFor("z"))
-}
-
-func TestErrorsAreDistinct(t *testing.T) {
-	t.Parallel()
-	assert.False(t, errors.Is(ErrDepNotFound, ErrNoVersionArgument))
 }

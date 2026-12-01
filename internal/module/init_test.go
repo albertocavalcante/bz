@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -160,8 +159,8 @@ func TestInitInDirRejectsInvalidInput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(content), `version = "0.0.0"`) {
-			t.Fatalf("MODULE.bazel = %q, want version 0.0.0", content)
+		if want := "module(\n    name = \"app\",\n    version = \"0.0.0\",\n)\n"; string(content) != want {
+			t.Fatalf("MODULE.bazel = %q, want %q", content, want)
 		}
 	})
 
