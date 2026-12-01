@@ -259,10 +259,10 @@ func TestExec_EntryFileSymlinkToNonStarlarkFileIsRefused(t *testing.T) {
 
 	require.EqualError(t, err, "config file "+entry+" is a symlink to secret.env, which is not a .star or .bzl file\n  help: load() only reads Starlark files; point the symlink at a .star or .bzl file")
 
-	real := filepath.Join(dir, "real")
-	require.NoError(t, os.MkdirAll(real, 0o755))
-	writeStar(t, real, "myconfig.txt", "x = 1\n")
-	require.NoError(t, os.Symlink("real", filepath.Join(dir, "linked")))
+	realDir := filepath.Join(dir, "realDir")
+	require.NoError(t, os.MkdirAll(realDir, 0o755))
+	writeStar(t, realDir, "myconfig.txt", "x = 1\n")
+	require.NoError(t, os.Symlink("realDir", filepath.Join(dir, "linked")))
 	_, err = New().ExecFile(filepath.Join(dir, "linked", "myconfig.txt"))
 	require.NoError(t, err)
 }
