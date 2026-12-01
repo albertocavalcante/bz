@@ -565,3 +565,55 @@ func TestDownloadCmd_WithoutVersionUsesLatestStable(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	assert.Contains(t, stdout.String(), "rules_go@1.10.0")
 }
+
+func TestDownloadCmd_SkipsOverriddenDependencies(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"plain": {Versions: []string{"1.0.0"}},
+	})
+	cacheDir := t.TempDir()
+	write := func(content string) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(content), 0o644))
+		t.Chdir(dir)
+	}
+	run := func(extra ...string) (string, string, error) {
+		downloadAll = false
+		downloadJSON = false
+		cmd := resetDownloadCmd()
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir}, extra...))
+		err := cmd.Execute()
+		return stdout.String(), stderr.String(), err
+	}
+
+	write(`module(name = "m")
+bazel_dep(name = "forked")
+bazel_dep(name = "plain", version = "1.0.0")
+git_override(module_name = "forked", remote = "https://example.com/f.git", commit = "0123456789abcdef")
+`)
+
+	stdout, stderr, err := run()
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; Bazel does not take it from the registry\n"+
+		"  ✓ Downloaded plain@1.0.0\n\nDownloaded 1 module(s) to "+cacheDir+"\n", stdout)
+
+	stdout, _, err = run("--json")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"downloaded":1,"failed":0,"modules":["plain@1.0.0"],"cache_dir":`+quoteJSON(t, cacheDir)+`,"overridden":["forked (git)"]}`, stdout)
+
+	write(`module(name = "m")
+bazel_dep(name = "forked")
+local_path_override(module_name = "forked", path = "../forked")
+`)
+	stdout, _, err = run()
+	require.NoError(t, err)
+	assert.Equal(t, "Skipping forked: overridden (local_path) at MODULE.bazel:3:1; Bazel does not take it from the registry\n"+
+		"Nothing to download: the only dependency is overridden\n", stdout)
+
+	stdout, _, err = run("--json")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"downloaded":0,"failed":0,"modules":[],"cache_dir":`+quoteJSON(t, cacheDir)+`,"overridden":["forked (local_path)"]}`, stdout)
+}

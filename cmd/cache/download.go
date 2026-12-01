@@ -64,6 +64,10 @@ type downloadResult struct {
 	Modules    []string `json:"modules"`
 	Errors     []string `json:"errors,omitempty"`
 	CacheDir   string   `json:"cache_dir"`
+	// Overridden lists root dependencies that an override takes from
+	// somewhere other than the registry, as "name (kind)". They are neither
+	// downloaded nor counted as failures.
+	Overridden []string `json:"overridden,omitempty"`
 }
 
 //nolint:gocyclo // CLI handler coordinates registry resolution, dependency expansion, and download reporting.
@@ -104,6 +108,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 
 	// Determine what modules to download
 	var modulesToDownload []moduleVersion
+	var overridden []string
 
 	if downloadAll {
 		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
@@ -167,15 +172,28 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		}
 
 		for _, dep := range f.Deps {
-			modulesToDownload = append(modulesToDownload, moduleVersion{
-				name:    dep.Name.String(),
-				version: dep.Version.String(),
-			})
+			name := dep.Name.String()
+			if ov, ok := f.VersionOverride(name); ok {
+				overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Type))
+				if !downloadJSON {
+					fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Type, ov.Location(filepath.Base(f.Path)), ov.SkipReason())
+				}
+				continue
+			}
+			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: dep.Version.String()})
 		}
 
 		if len(modulesToDownload) == 0 {
 			if downloadJSON {
-				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir})
+				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir, Overridden: overridden})
+			}
+			if len(overridden) > 0 {
+				what := fmt.Sprintf("all %d dependencies are", len(overridden))
+				if len(overridden) == 1 {
+					what = "the only dependency is"
+				}
+				fmt.Fprintf(out, "Nothing to download: %s overridden\n", what)
+				return nil
 			}
 			fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
 			return nil
@@ -191,8 +209,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 
 	// Download modules
 	result := downloadResult{
-		Modules:  []string{},
-		CacheDir: cacheDir,
+		Modules:    []string{},
+		CacheDir:   cacheDir,
+		Overridden: overridden,
 	}
 
 	for _, mv := range modulesToDownload {

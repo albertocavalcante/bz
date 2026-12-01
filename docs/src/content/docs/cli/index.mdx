@@ -297,6 +297,10 @@ bz mod graph --depth=2           # limit depth
 | `--json` | Shortcut for `--format=json` |
 | `--depth` | Maximum depth to traverse (0 = unlimited) |
 
+A root dependency with an override that decides where it comes from is shown as
+`name [overridden (kind)]` (`"override"` in JSON) and has no children: bz does
+not look it up in the registry or invent edges for it.
+
 **Example ASCII output:**
 ```
 my_project
@@ -358,6 +362,11 @@ protobuf is required by:
   my_project -> rules_go@0.50.1 -> protobuf@25.3
   my_project -> protobuf@25.3
 ```
+
+Overridden root dependencies are found (they are direct dependencies) but not
+expanded, because their dependencies come from the override; they are listed in
+`overridden`, and if the module is not found the command cannot rule it out
+and exits 1 saying so.
 
 A module that is not a dependency is an error: the command prints a message
 with a "did you mean" suggestion from your declared dependencies and exits 1.
@@ -485,6 +494,11 @@ For air-gapped environments, bz provides cache management commands.
 ### `bz cache download`
 
 Download modules and their transitive dependencies to the local cache.
+Root dependencies with an override that decides where they come from (see
+`bz mod update`) are not downloaded: they are listed as skipped, in `overridden`
+(`"name (kind)"`) in `--json`, and counted neither as downloads nor as
+failures. Dependencies of the modules that are downloaded are still resolved
+through the registry.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
 `--json` modes. A `source.json` that is missing is skipped; any other
