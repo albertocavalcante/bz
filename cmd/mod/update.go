@@ -5,13 +5,21 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	ast "github.com/albertocavalcante/go-bzlmod-ast"
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/modulearg"
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/version"
 )
 
@@ -20,7 +28,7 @@ var (
 )
 
 var updateCmd = &cobra.Command{
-	Use:   "update [module...]",
+	Use:   "update [module[@version]...]",
 	Short: "Update dependencies to newer registry versions",
 	Long: `Update bazel_dep entries in MODULE.bazel to newer registry versions.
 
@@ -29,10 +37,13 @@ updates only those modules.
 
 Uses Bazel version order to choose the highest non-yanked stable version.
 If none is available, considers the highest non-yanked prerelease.
+<module>@<version> moves the module to exactly that version instead: it must
+be a registry version, not yanked, and newer than the one in MODULE.bazel.
 
 Examples:
   bz mod update                    # update all dependencies
   bz mod update rules_go           # update specific module
+  bz mod update rules_go@0.51.0    # update to a chosen version
   bz mod update rules_go gazelle   # update multiple modules
   bz mod update --dry-run          # preview changes without modifying
   bz mod update --registry=https://my-registry.example.com`,
@@ -84,10 +95,23 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	f := ws.File
 	deps := f.UniqueDeps()
 
+	// targets maps each named module to the version asked for, "" for the latest.
+	targets := make(map[string]string, len(args))
+	for _, arg := range args {
+		name, want, err := modulearg.ParseStrict(arg, false)
+		if err != nil {
+			return err
+		}
+		if _, dup := targets[name]; dup {
+			return fmt.Errorf("%s is named more than once in the arguments\nhelp: name each module once, with at most one @version", name)
+		}
+		targets[name] = want
+	}
+
 	// A module declared in several files must not be updated in just one.
 	for _, dep := range deps {
 		name := dep.Name.String()
-		if len(args) == 0 || slices.Contains(args, name) {
+		if _, named := targets[name]; len(args) == 0 || named {
 			if err := ws.CheckDeclaredOnce(name); err != nil {
 				return err
 			}
@@ -107,19 +131,13 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Build set of modules to update (empty means all)
-	targetModules := make(map[string]bool)
-	for _, arg := range args {
-		targetModules[arg] = true
-	}
-
 	// Warn about modules that don't exist in MODULE.bazel
-	if len(targetModules) > 0 {
+	if len(targets) > 0 {
 		existingDeps := make(map[string]bool)
 		for _, dep := range deps {
 			existingDeps[dep.Name.String()] = true
 		}
-		for name := range targetModules {
+		for name := range targets {
 			if !existingDeps[name] {
 				fmt.Fprintf(out, "Warning: %s not found in MODULE.bazel\n", name)
 			}
@@ -128,11 +146,15 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	for _, dep := range deps {
 		name := dep.Name.String()
-		if !slices.Contains(args, name) || dep.Version.String() == "" {
+		want, named := targets[name]
+		if !named || (dep.Version.String() == "" && want == "") {
 			continue
 		}
 		if ov, ok := f.VersionOverride(name); ok {
 			return overrideRefusal(name, ov, filepath.Base(modulePath))
+		}
+		if dep.Version.String() == "" {
+			return fmt.Errorf("cannot update %s to %s: its bazel_dep at %s has no version argument to change\nhelp: add version = %q to that bazel_dep by hand", name, want, depLocation(ws, f, dep), want)
 		}
 	}
 
@@ -155,7 +177,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		current := dep.Version.String()
 
 		// Skip if not in target list (when specific modules are requested)
-		if len(targetModules) > 0 && !targetModules[name] {
+		if _, named := targets[name]; len(targets) > 0 && !named {
 			continue
 		}
 
@@ -187,6 +209,13 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 			continue
 		}
 
+		if want := targets[name]; want != "" {
+			if info.latest, info.updateType, err = chosenUpgrade(name, current, want, depLocation(ws, f, dep), meta); err != nil {
+				return err
+			}
+			updates = append(updates, info)
+			continue
+		}
 		info.latest, info.updateType, err = version.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
 		if err != nil {
 			registryURL, resolveErr := resolvedRegistryURL()
@@ -262,6 +291,61 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// chosenUpgrade checks a version asked for as <module>@<version>: it must be a
+// non-yanked registry version that is newer than current, declared at where,
+// in Bazel order.
+func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (string, version.UpdateType, error) {
+	refuse := func(why, help string) error {
+		registryURL, err := resolvedRegistryURL()
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, httpclient.DisplayURL(registryURL), help)
+	}
+	if !slices.Contains(meta.Versions, want) {
+		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, current, want))
+	}
+	if reason, yanked := version.YankLookup(meta.YankedVersions)(want); yanked {
+		return "", version.None, refuse("the registry yanked it: "+display.Escape(reason), nearestVersions(meta, current, want))
+	}
+	if _, err := bazelversion.Parse(current); err == nil && bazelversion.Compare(want, current) < 0 {
+		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s, declared at %s, and bz mod update does not downgrade\nhelp: set the version at %s by hand", name, want, current, where, where)
+	}
+	// With want as the only candidate, RegistryUpgrade classifies the bump and
+	// checks that bz's MODULE.bazel parser accepts the version.
+	latest, kind, err := version.RegistryUpgrade(current, []string{want}, nil)
+	if err != nil {
+		return "", version.None, fmt.Errorf("cannot update %s to %s: %w", name, want, err)
+	}
+	return latest, kind, nil
+}
+
+// nearestVersions suggests up to two usable registry versions on each side of
+// want in Bazel order, among those newer than current: older ones would be
+// refused as downgrades.
+func nearestVersions(meta *registry.Metadata, current, want string) string {
+	yanked := version.YankLookup(meta.YankedVersions)
+	var usable []string
+	for _, v := range meta.Versions {
+		if _, y := yanked(v); !y && version.Check(v) == nil && bazelversion.Compare(v, current) > 0 {
+			usable = append(usable, v)
+		}
+	}
+	if len(usable) == 0 {
+		return "the registry has no usable version newer than " + current
+	}
+	slices.SortFunc(usable, bazelversion.Compare)
+	i, _ := slices.BinarySearchFunc(usable, want, bazelversion.Compare)
+	near := usable[max(0, i-2):min(len(usable), i+2)]
+	return "the nearest newer versions it has are " + strings.Join(near, ", ")
+}
+
+// depLocation renders where dep is declared as file:line:column.
+func depLocation(ws *module.Workspace, f *module.File, dep *ast.BazelDep) string {
+	o := f.OriginOf(dep)
+	return fmt.Sprintf("%s:%d:%d", ws.RelPath(o), o.Pos.Start.Line, o.Pos.Start.Column)
 }
 
 // registryUpgradeError explains why the chosen version cannot be applied.

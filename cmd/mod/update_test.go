@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 	"github.com/albertocavalcante/bz/internal/version"
 )
@@ -892,4 +895,145 @@ bazel_dep(name = "a", version = "%s", repo_name = "second_a")
 			}
 		})
 	}
+}
+
+func TestUpdateCmd_ChosenVersion(t *testing.T) {
+	tests := []struct {
+		name     string
+		versions []string
+		yanked   map[string]string
+		current  string
+		args     []string
+		want     string // rules_go version in MODULE.bazel afterwards
+		wantOut  string
+		wantErr  string // %s is the registry as the error quotes it
+	}{
+		{"moves to the chosen version", []string{"0.46.0", "0.49.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.49.0"}, "0.49.0", "Updated rules_go: 0.46.0 -> 0.49.0 (minor)\n", ""},
+		{"chosen and latest together", []string{"0.46.0", "0.49.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.49.0", "rules_python"}, "0.49.0",
+			"Updated rules_go: 0.46.0 -> 0.49.0 (minor)\nUpdated rules_python: 0.30.0 -> 1.0.0 (major)\n", ""},
+		{"same version", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.46.0"}, "0.46.0", "All dependencies are up to date!\n", ""},
+		{"not in the registry", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.48.0"}, "0.46.0", "",
+			"cannot update rules_go to 0.48.0: the registry has no such version\nnote: registry %s\nhelp: the nearest newer versions it has are 0.50.1"},
+		{"yanked", []string{"0.46.0", "0.49.0"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
+			[]string{"rules_go@0.49.0"}, "0.46.0", "",
+			"cannot update rules_go to 0.49.0: the registry yanked it: broken build\nnote: registry %s\nhelp: the registry has no usable version newer than 0.46.0"},
+		{"yanked under another build spelling", []string{"0.46.0", "0.49.0+bcr.1"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
+			[]string{"rules_go@0.49.0+bcr.1"}, "0.46.0", "",
+			"cannot update rules_go to 0.49.0+bcr.1: the registry yanked it: broken build\nnote: registry %s\nhelp: the registry has no usable version newer than 0.46.0"},
+		{"older than MODULE.bazel", []string{"0.46.0", "0.49.0"}, nil, "0.49.0",
+			[]string{"rules_go@0.46.0"}, "0.49.0", "",
+			"cannot update rules_go to 0.46.0: it is older than 0.49.0, declared at MODULE.bazel:3:1, and bz mod update does not downgrade\nhelp: set the version at MODULE.bazel:3:1 by hand"},
+		{"older in Bazel order, newer as a string", []string{"0.9.0", "0.10.0"}, nil, "0.10.0",
+			[]string{"rules_go@0.9.0"}, "0.10.0", "",
+			"cannot update rules_go to 0.9.0: it is older than 0.10.0, declared at MODULE.bazel:3:1, and bz mod update does not downgrade\nhelp: set the version at MODULE.bazel:3:1 by hand"},
+		{"prerelease of the current version", []string{"1.0.0-rc1", "1.0.0"}, nil, "1.0.0",
+			[]string{"rules_go@1.0.0-rc1"}, "1.0.0", "",
+			"cannot update rules_go to 1.0.0-rc1: it is older than 1.0.0, declared at MODULE.bazel:3:1, and bz mod update does not downgrade\nhelp: set the version at MODULE.bazel:3:1 by hand"},
+		{"named twice", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
+			[]string{"rules_go@0.50.1", "rules_go@0.46.0"}, "0.46.0", "",
+			"rules_go is named more than once in the arguments\nhelp: name each module once, with at most one @version"},
+		{"malformed argument", []string{"0.46.0"}, nil, "0.46.0",
+			[]string{"rules_go@"}, "0.46.0", "",
+			"invalid module argument \"rules_go@\": version is missing\nhelp: write <module> or <module>@<version>, for example rules_go@0.50.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+				"rules_go":     {Versions: tt.versions, YankedVersions: tt.yanked},
+				"rules_python": {Versions: []string{"0.30.0", "1.0.0"}},
+			})
+			modulePath := chosenVersionProject(t, `bazel_dep(name = "rules_go", version = "`+tt.current+`")
+bazel_dep(name = "rules_python", version = "0.30.0")
+`, registryDir)
+			var buf bytes.Buffer
+			updateCmd.SetOut(&buf)
+			t.Cleanup(func() { updateCmd.SetOut(nil) })
+
+			err := updateCmd.RunE(updateCmd, tt.args)
+
+			if tt.wantErr != "" {
+				registryURL, rerr := resolvedRegistryURL()
+				require.NoError(t, rerr)
+				require.EqualError(t, err, strings.ReplaceAll(tt.wantErr, "%s", strconv.Quote(registryURL)))
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantOut, buf.String())
+			rulesPython := "0.30.0"
+			if strings.Contains(tt.wantOut, "rules_python") {
+				rulesPython = "1.0.0"
+			}
+			content, err := os.ReadFile(modulePath)
+			require.NoError(t, err)
+			assert.Equal(t, `module(name = "test_module", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "`+tt.want+`")
+bazel_dep(name = "rules_python", version = "`+rulesPython+`")
+`, string(content))
+		})
+	}
+}
+
+// chosenVersionProject writes a MODULE.bazel with deps after the module line,
+// points the update command at registryDir and returns the file's path.
+func chosenVersionProject(t *testing.T, deps, registryDir string) string {
+	t.Helper()
+	tmpDir := t.TempDir()
+	modulePath := filepath.Join(tmpDir, "MODULE.bazel")
+	require.NoError(t, os.WriteFile(modulePath, []byte("module(name = \"test_module\", version = \"1.0.0\")\n\n"+deps), 0o644))
+	t.Chdir(tmpDir)
+	oldRegistry := registryFlag
+	registryFlag = registryDir
+	t.Cleanup(func() { registryFlag = oldRegistry })
+	updateDryRun = false
+	return modulePath
+}
+
+func TestUpdateCmd_ChosenVersionForVersionlessDep(t *testing.T) {
+	tests := []struct {
+		name, deps, wantErr string
+	}{
+		{"pinned by an override",
+			"bazel_dep(name = \"rules_go\")\n\nsingle_version_override(module_name = \"rules_go\", version = \"0.46.0\")\n",
+			"cannot update rules_go: it is pinned to 0.46.0 by single_version_override\n" +
+				"note: the override is at MODULE.bazel:5:1; Bazel ignores the bazel_dep version for a module pinned this way, so a bump would have no effect\n" +
+				"help: change `version` in the single_version_override at MODULE.bazel:5:1; bz does not edit overrides"},
+		{"no override",
+			"bazel_dep(name = \"rules_go\")\n",
+			"cannot update rules_go to 0.50.1: its bazel_dep at MODULE.bazel:3:1 has no version argument to change\n" +
+				"help: add version = \"0.50.1\" to that bazel_dep by hand"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"0.46.0", "0.50.1"}}})
+			modulePath := chosenVersionProject(t, tt.deps, registryDir)
+			before, err := os.ReadFile(modulePath)
+			require.NoError(t, err)
+
+			err = updateCmd.RunE(updateCmd, []string{"rules_go@0.50.1"})
+
+			require.EqualError(t, err, tt.wantErr)
+			after, err := os.ReadFile(modulePath)
+			require.NoError(t, err)
+			assert.Equal(t, string(before), string(after))
+		})
+	}
+}
+
+// The registry is named without credentials, query or fragment, which can
+// hold tokens.
+func TestChosenUpgrade_RegistryIsShownWithoutSecrets(t *testing.T) {
+	oldRegistry := registryFlag
+	registryFlag = "https://user:s3cret@registry.example/bcr?token=s3cret#frag"
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	_, _, err := chosenUpgrade("rules_go", "0.46.0", "0.48.0", "MODULE.bazel:3:1", &registry.Metadata{Versions: []string{"0.46.0", "0.50.1"}})
+
+	require.EqualError(t, err, "cannot update rules_go to 0.48.0: the registry has no such version\n"+
+		`note: registry "https://xxxxx@registry.example/bcr"`+"\n"+
+		"help: the nearest newer versions it has are 0.50.1")
 }
