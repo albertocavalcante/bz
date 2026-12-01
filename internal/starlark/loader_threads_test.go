@@ -187,9 +187,11 @@ func TestExec_LoadIsConfinedToTheConfigDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, filepath.Join(cfgDir, "escape.star")))
 	require.NoError(t, os.Symlink("inside.star", filepath.Join(cfgDir, "alias.star")))
 	require.NoError(t, os.Symlink("secret.env", filepath.Join(cfgDir, "disguised.star")))
+	writeStar(t, base, "data.env", "TOKEN = hunter2\n")
+	require.NoError(t, os.Symlink("../data.env", filepath.Join(cfgDir, "outside_data.star")))
 	require.NoError(t, os.Symlink(base, filepath.Join(cfgDir, "up")))
 
-	const absHelp = "load() paths are relative to the loading file; keep loaded files inside the config directory"
+	const absHelp = "load() paths in a project config are relative to the loading file; only the user-level config may use absolute paths"
 	const leaveHelp = "loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there"
 	tests := []struct {
 		name string
@@ -204,8 +206,10 @@ func TestExec_LoadIsConfinedToTheConfigDirectory(t *testing.T) {
 		{"parent through a bare name", `sub/../../outside.star`, `load path "sub/../../outside.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
 		{"symlink out of the tree", `escape.star`, `load path "escape.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
 		{"symlinked directory out of the tree", `up/outside.star`, `load path "up/outside.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"parent of a missing bare name", `sub/../../missing.star`, `load path "sub/../../missing.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"symlink out of the tree to a non-starlark file", `outside_data.star`, `load path "outside_data.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
 		{"parent of a missing file", `../missing.star`, `load path "../missing.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
-		{"symlink to a non-starlark file", `disguised.star`, `load path "disguised.star" is a symlink to secret.env, which is not a .star or .bzl file` + "\n  help: load() only reads Starlark files"},
+		{"symlink to a non-starlark file", `disguised.star`, `load path "disguised.star" is a symlink to secret.env, which is not a .star or .bzl file` + "\n  help: load() only reads Starlark files; point the symlink at a .star or .bzl file"},
 		{"not a starlark file", `./secret.env`, `load path "./secret.env" is not a .star or .bzl file` + "\n  help: load() only reads Starlark files; rename the file or use a .star extension"},
 	}
 	for _, tt := range tests {
@@ -236,7 +240,28 @@ func TestExec_TrustedConfigMayLoadOutsideItsDirectory(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = New().ExecFile(main)
-	require.Error(t, err)
+	require.EqualError(t, err, main+":1:1: cannot load ../shared.star: load path \"../shared.star\" leaves the config directory "+cfgDir+
+		"\n  help: loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there")
+
+	abs := writeStar(t, cfgDir, "abs.star", "load(\""+filepath.Join(base, "shared.star")+"\", \"y\")\n")
+	_, err = New(WithTrustedConfig()).ExecFile(abs)
+	require.NoError(t, err)
+}
+
+func TestExec_EntryFileSymlinkToNonStarlarkFileIsRefused(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeStar(t, dir, "secret.env", "TOKEN = hunter2\n")
+	entry := filepath.Join(dir, "bz.star")
+	require.NoError(t, os.Symlink("secret.env", entry))
+
+	_, err := New().ExecFile(entry)
+
+	require.EqualError(t, err, "config file "+entry+" is a symlink to secret.env, which is not a .star or .bzl file\n  help: point the symlink at a .star file")
+
+	plain := writeStar(t, dir, "myconfig.txt", "x = 1\n")
+	_, err = New().ExecFile(plain)
+	require.NoError(t, err)
 }
 
 func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {

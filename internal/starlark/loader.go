@@ -124,10 +124,10 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 	if currentFile == "" {
 		return "", fmt.Errorf("load(%q) with no current file", module)
 	}
-	if filepath.IsAbs(module) {
+	if filepath.IsAbs(module) && !l.trusted {
 		return "", WithHelp(
 			fmt.Errorf("load path %q is absolute", module),
-			"load() paths are relative to the loading file; keep loaded files inside the config directory",
+			"load() paths in a project config are relative to the loading file; only the user-level config may use absolute paths",
 		)
 	}
 	if !isStarlarkName(module) {
@@ -139,6 +139,9 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 
 	dir := filepath.Dir(currentFile)
 	abs, err := filepath.Abs(filepath.Join(dir, module))
+	if filepath.IsAbs(module) {
+		abs, err = filepath.Clean(module), nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -241,9 +244,11 @@ func (l *Loader) doLoad(thread *starlark.Thread, module, absPath string) (starla
 }
 
 // readFile reads a loaded file. A confined loader reads through the root, which
-// refuses any path that resolves outside it, and checks that a symlink does not
-// turn a .star name into some other kind of file, whose text would otherwise
-// show up in parse errors.
+// refuses any path that resolves outside it. It then checks that a symlink does
+// not turn a .star name into some other kind of file, whose text would show up
+// in parse errors. That check defends against repo-shipped content, not against
+// a concurrent writer: anyone who can write the config directory can rename a
+// file to x.star anyway.
 func (l *Loader) readFile(module, absPath string) ([]byte, error) {
 	if l.trusted {
 		return os.ReadFile(absPath)
@@ -252,20 +257,35 @@ func (l *Loader) readFile(module, absPath string) ([]byte, error) {
 	if err != nil {
 		return nil, l.leavesRoot(module)
 	}
-	if target, err := filepath.EvalSymlinks(absPath); err == nil && !isStarlarkName(target) {
-		return nil, WithHelp(
-			fmt.Errorf("load path %q is a symlink to %s, which is not a .star or .bzl file", module, filepath.Base(target)),
-			"load() only reads Starlark files",
-		)
-	}
 	src, err := l.root.ReadFile(rel)
 	if err != nil && isRootEscape(err) {
 		return nil, l.leavesRoot(module)
 	}
-	return src, err
+	if err != nil {
+		return nil, err
+	}
+	if err := symlinkTargetIsStarlark(absPath); err != nil {
+		return nil, WithHelp(
+			fmt.Errorf("load path %q %w", module, err),
+			"load() only reads Starlark files; point the symlink at a .star or .bzl file",
+		)
+	}
+	return src, nil
 }
 
-// isRootEscape reports whether err is os.Root refusing a path that leaves the root.
+// symlinkTargetIsStarlark returns an error when path is a symlink whose target
+// is not a .star or .bzl file.
+func symlinkTargetIsStarlark(path string) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil || target == path || isStarlarkName(target) {
+		return nil
+	}
+	return fmt.Errorf("is a symlink to %s, which is not a .star or .bzl file", filepath.Base(target))
+}
+
+// isRootEscape reports whether err is os.Root refusing a path that leaves the
+// root. The os package does not export that error (errPathEscapes), so match
+// its text.
 func isRootEscape(err error) bool {
 	return strings.Contains(err.Error(), "path escapes from parent")
 }
@@ -284,5 +304,17 @@ func (l *Loader) readEntry(absPath string) ([]byte, error) {
 			Help:    "keep the config file itself in its directory; symlinks must be relative and stay inside it",
 		}
 	}
-	return src, err
+	if err != nil {
+		return nil, err
+	}
+	// Only a symlinked entry is checked, so -c myconfig.txt keeps working.
+	if info, lerr := os.Lstat(absPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err := symlinkTargetIsStarlark(absPath); err != nil {
+			return nil, &Error{
+				Message: fmt.Sprintf("config file %s %s", absPath, err),
+				Help:    "point the symlink at a .star file",
+			}
+		}
+	}
+	return src, nil
 }

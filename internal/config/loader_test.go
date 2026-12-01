@@ -577,5 +577,5 @@ func TestLoader_OnlyTheUserConfigMayLoadOutsideItsDirectory(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "bz.star"), []byte(body), 0o644))
 	require.NoError(t, os.Symlink(filepath.Join(shared, "lib.star"), filepath.Join(repo, "lib.star")))
 	_, err = NewLoader().Load(filepath.Join(repo, "bz.star"))
-	require.ErrorContains(t, err, `load path "./lib.star" leaves the config directory`)
+	require.EqualError(t, err, "executing config file: "+filepath.Join(repo, "bz.star")+`:1:1: cannot load ./lib.star: load path "./lib.star" leaves the config directory `+repo+"\n  help: loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there")
 }
