@@ -97,7 +97,9 @@ func TestAudit_QueriesUpstreamTags(t *testing.T) {
 		"------  -------      --              --------  -------\n"+
 		"zlib    1.3.1.bcr.5  CVE-2026-22184  UNKNOWN   Example\n"+
 		"\n"+
-		"Queried 2 of 6 direct dependencies at their upstream GitHub tags.\n"+
+		"Queried 2 of 6 direct dependencies at their upstream GitHub tags:\n"+
+		"  - zlib@1.3.1.bcr.5: https://github.com/madler/zlib at v1.3.1\n"+
+		"  - abseil-cpp@20240722.0: https://github.com/abseil/abseil-cpp at 20240722.0\n"+
 		"Unmatchable (4):\n"+
 		"  - bzip2@1.0.8: the source is on sourceware.org, not on github.com\n"+
 		"  - boringssl@0.0.0-20240530-2db0eb3: the source is pinned to a commit, which bz cannot look up yet\n"+
@@ -312,7 +314,7 @@ func TestAudit_FixForModuleMatchedByTag(t *testing.T) {
 	auditProject(t, upstreamProject)
 	upstreamRegistry(t)
 	osvRecorder(t, func(body string) string {
-		if strings.Contains(body, "madler/zlib") {
+		if strings.Contains(body, "madler/zlib") || strings.Contains(body, "abseil/abseil-cpp") {
 			return `{"vulns":[{"id":"CVE-2026-22184","summary":"Example"}]}`
 		}
 		return `{}`
@@ -323,8 +325,12 @@ func TestAudit_FixForModuleMatchedByTag(t *testing.T) {
 	assert.Equal(t, 1, code)
 	var got AuditResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
-	assert.Equal(t, []AuditFix{{Module: "zlib", Version: "1.3.1.bcr.5",
-		Problem: "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"}}, got.Fixes)
+	const why = "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"
+	assert.Equal(t, []AuditFix{
+		{Module: "zlib", Version: "1.3.1.bcr.5", Problem: why},
+		{Module: "abseil-cpp", Version: "20240722.0",
+			Problem: why + "; to change it, edit the single_version_override at MODULE.bazel:11:1, which bz mod update leaves alone"},
+	}, got.Fixes)
 }
 
 // The stderr note explains an exit status of 0, so a failing run has none.
@@ -337,4 +343,32 @@ func TestAudit_NoEmptyAnswerNoteWhenTheRunFails(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Error: 4 of 6 direct dependencies were unmatchable (use --allow-unchecked to accept this)\n", stderr)
+}
+
+// An override that names a registry takes the module from a source bz does
+// not query, even when it pins a version; a multiple_version_override leaves
+// the module in bz's registry at the declared version.
+func TestAudit_OverridesDecideWhatIsQueried(t *testing.T) {
+	auditProject(t, `module(name = "app", version = "1.0.0")
+
+bazel_dep(name = "zlib", version = "1.2.11")
+bazel_dep(name = "abseil-cpp", version = "20240722.0")
+
+single_version_override(module_name = "zlib", version = "1.2.11", registry = "https://registry.example.invalid")
+multiple_version_override(module_name = "abseil-cpp", versions = ["20240116.2", "20240722.0"])
+`)
+	upstreamRegistry(t)
+	queries := osvRecorder(t, func(string) string { return `{}` })
+
+	stdout, _, code := runCLI(t, "audit", "--json", "--allow-unchecked")
+
+	assert.Equal(t, 0, code)
+	var got AuditResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
+	assert.Equal(t, []ModuleCoverage{
+		{Module: "zlib", Version: "1.2.11", Status: "unmatchable",
+			Reason: "overridden (single_version) at MODULE.bazel:6:1: Bazel fetches it from the override's registry, which bz does not query"},
+		{Module: "abseil-cpp", Version: "20240722.0", Status: "checked", Query: &Upstream{"GIT", "https://github.com/abseil/abseil-cpp", "20240722.0"}},
+	}, got.Modules)
+	assert.Len(t, queries(), 1)
 }

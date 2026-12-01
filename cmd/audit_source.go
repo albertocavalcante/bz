@@ -48,9 +48,10 @@ type ModuleCoverage struct {
 
 // planQuery decides the OSV query for one direct dependency of f. With an
 // ecosystem the module name is the package name; otherwise the registry's
-// source.json leads to the upstream repository and tag. A dependency pinned
-// by single_version_override is queried at the pinned version, the one Bazel
-// uses (Bazel 9.3.3, Discovery.applyOverrides).
+// source.json leads to the upstream repository and tag. An overridden module
+// is queried only where Override.LookupVersion says bz's registry describes
+// it, at the version Bazel uses: the pinned one for single_version_override
+// (Bazel 9.3.3, Discovery.applyOverrides).
 func planQuery(ctx context.Context, f *module.File, reg registry.Registry, ecosystem, name, version string) ModuleCoverage {
 	cov := ModuleCoverage{Module: name, Version: version}
 	unmatchable := func(reason string) ModuleCoverage {
@@ -58,10 +59,17 @@ func planQuery(ctx context.Context, f *module.File, reg registry.Registry, ecosy
 		return cov
 	}
 	if ov, ok := f.VersionOverride(name); ok {
-		if ov.Type != module.OverrideSingleVersion || !ov.Pins {
-			return unmatchable(fmt.Sprintf("overridden (%s) at %s: %s", ov.Kind(), ov.Location(filepath.Base(f.Path)), ov.SkipReason()))
+		looked, lookup := ov.LookupVersion(version)
+		switch {
+		case lookup:
+			cov.Version = looked
+		case !ov.FromDefaultRegistry():
+			reason := ov.SkipReason()
+			if ov.Registry != "" {
+				reason = "Bazel fetches it from the override's registry, which bz does not query"
+			}
+			return unmatchable(fmt.Sprintf("overridden (%s) at %s: %s", ov.Kind(), ov.Location(filepath.Base(f.Path)), reason))
 		}
-		cov.Version = ov.Detail
 	}
 	if cov.Version == "" {
 		return unmatchable("the bazel_dep has no version")
@@ -100,6 +108,11 @@ var (
 	gitHubName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 	commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
+
+// validGitHubName reports whether s can be a GitHub owner or repository name.
+func validGitHubName(s string) bool {
+	return gitHubName.MatchString(s) && s != "." && s != ".."
+}
 
 // errPinsCommit marks a source fetched by commit: OSV can be queried by
 // commit, but bz does not do that yet.
@@ -184,11 +197,14 @@ func splitGitHubURL(raw string) (string, []string, error) {
 	if err != nil || u.Host == "" {
 		return "", nil, errors.New("the source URL cannot be parsed")
 	}
-	if u.Scheme != "https" || !strings.EqualFold(u.Hostname(), "github.com") {
+	if !strings.EqualFold(u.Hostname(), "github.com") {
 		return "", nil, fmt.Errorf("the source is on %s, not on github.com", u.Hostname())
 	}
+	if u.Scheme != "https" {
+		return "", nil, fmt.Errorf("the source URL uses %s, not https", u.Scheme)
+	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 2 || !gitHubName.MatchString(parts[0]) || !gitHubName.MatchString(parts[1]) {
+	if len(parts) < 2 || !validGitHubName(parts[0]) || !validGitHubName(strings.TrimSuffix(parts[1], ".git")) {
 		return "", nil, errors.New("the source URL names no GitHub repository")
 	}
 	repo := "https://github.com/" + parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")

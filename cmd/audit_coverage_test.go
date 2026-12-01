@@ -299,7 +299,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	auditRegistry(t, "rules_go", `{"versions":["0.50.1"]}`)
 	stdout, stderr, code = runCLI(t, "audit")
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Queried 0 of 1 direct dependency at their upstream GitHub tags.\n"+
+	assert.Equal(t, "Queried 0 of 1 direct dependency at its upstream GitHub tag.\n"+
 		"Unmatchable (1):\n"+
 		"  - rules_go@0.50.1: the registry has no source.json for this version\n"+
 		"No direct dependency could be queried; no OSV data was obtained.\n", stdout)

@@ -338,5 +338,5 @@ single_version_override(module_name = "rules_go", version = "0.9.0")
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
 	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0",
-		Problem: "pinned by the single_version_override at MODULE.bazel:5:1, which bz mod update leaves alone; set its version there"}}, got.Fixes)
+		Problem: "to move to it, edit the single_version_override at MODULE.bazel:5:1, which bz mod update leaves alone"}}, got.Fixes)
 }

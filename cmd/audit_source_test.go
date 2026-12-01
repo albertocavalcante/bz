@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"encoding/json"
+	"regexp"
+	"strings"
 	"testing"
 
 	bzlmodregistry "github.com/albertocavalcante/go-bzlmod/registry"
@@ -40,6 +42,16 @@ func TestUpstreamOf(t *testing.T) {
 			Upstream{"GIT", "https://github.com/madler/zlib", "v1.3.1"}, ""},
 		{"git_repository commit", `{"type":"git_repository","remote":"https://github.com/madler/zlib.git","commit":"51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf"}`,
 			Upstream{}, "the source is pinned to a commit, which bz cannot look up yet"},
+		{"lookalike host", `{"url":"https://github.com.evil.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"}`,
+			Upstream{}, "the source is on github.com.evil.com, not on github.com"},
+		{"user info before another host", `{"url":"https://github.com@evil.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"}`,
+			Upstream{}, "the source is on evil.com, not on github.com"},
+		{"plain http", `{"url":"http://github.com/madler/zlib/archive/refs/tags/v1.2.11.zip"}`,
+			Upstream{}, "the source URL uses http, not https"},
+		{"dot-dot repository", `{"url":"https://github.com/madler/../releases/download/v1.3.1/zlib-1.3.1.tar.gz"}`,
+			Upstream{}, "the source URL names no GitHub repository"},
+		{".git as the whole repository name", `{"type":"git_repository","remote":"https://github.com/madler/.git","tag":"v1.3.1"}`,
+			Upstream{}, "the source URL names no GitHub repository"},
 		{"local_path", `{"type":"local_path","path":"modules/foo"}`,
 			Upstream{}, "a local_path source has no upstream repository bz can query"},
 	}
@@ -58,4 +70,38 @@ func TestUpstreamOf(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+var upstreamRepo = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// FuzzUpstreamOf checks that whatever URL a registry serves, a match names a
+// canonical https://github.com/<owner>/<repo> and a non-empty single-segment
+// tag. Seeds are the source.json URLs of TestUpstreamOf.
+func FuzzUpstreamOf(f *testing.F) {
+	for _, seed := range []string{
+		"https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz",
+		"https://github.com/madler/zlib/archive/refs/tags/v1.2.11.zip",
+		"https://github.com/google/boringssl/archive/2db0eb3f96a5756298dcd7f9319e56a98585bd10.tar.gz",
+		"https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+		"https://user:secret@github.com/madler/zlib/archive/refs/tags/v1.2.11.zip",
+		"https://github.com.evil.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz",
+		"https://github.com/madler/zlib.git",
+	} {
+		f.Add(seed, "v1.3.1")
+	}
+	f.Fuzz(func(t *testing.T, raw, tag string) {
+		for _, src := range []bzlmodregistry.Source{{URL: raw}, {Type: "git_repository", Remote: raw, Tag: tag}} {
+			up, err := upstreamOf(&src)
+			if err != nil {
+				continue
+			}
+			owner, repo, _ := strings.Cut(strings.TrimPrefix(up.Name, "https://github.com/"), "/")
+			if up.Ecosystem != osvGIT || !upstreamRepo.MatchString(up.Name) || !validGitHubName(owner) || !validGitHubName(repo) {
+				t.Fatalf("upstreamOf(%+v) = %+v: not a canonical GitHub repository", src, up)
+			}
+			if up.Version == "" || (src.Type == "" && strings.Contains(up.Version, "/")) {
+				t.Fatalf("upstreamOf(%+v) = %+v: not a single tag", src, up)
+			}
+		}
+	})
 }

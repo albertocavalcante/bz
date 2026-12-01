@@ -180,24 +180,31 @@ func fixedVersion(v *osv.Vulnerability, current string) (string, error) {
 	return best, nil
 }
 
-// moduleFix is the --fix suggestion for a module declared in f. planQuery
-// queries no overridden module except one pinned by single_version_override,
-// which bz mod update leaves alone: it gets the version to put in the
-// override instead of a command.
+// moduleFix is the --fix suggestion for a module declared in f. bz mod update
+// leaves overridden modules alone, so an overridden module that planQuery
+// queried (a single_version_override or multiple_version_override without a
+// registry) gets the override to edit instead of a command.
 func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, cov ModuleCoverage, vulns []*osv.Vulnerability, registrySetting string) AuditFix {
 	name, current := cov.Module, cov.Version
-	if cov.Query != nil && cov.Query.Ecosystem == osvGIT {
-		return AuditFix{Module: name, Version: current,
-			Problem: "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"}
+	ov, overridden := f.VersionOverride(name)
+	edit := ""
+	if overridden {
+		edit = fmt.Sprintf("edit the %s_override at %s, which bz mod update leaves alone", ov.Type, ov.Location(filepath.Base(f.Path)))
 	}
-	ov, pinned := f.VersionOverride(name)
-	if !pinned {
+	if cov.Query != nil && cov.Query.Ecosystem == osvGIT {
+		problem := "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"
+		if edit != "" {
+			problem += "; to change it, " + edit
+		}
+		return AuditFix{Module: name, Version: current, Problem: problem}
+	}
+	if !overridden {
 		return suggestFix(ctx, reg, name, current, vulns, registrySetting)
 	}
 	fix := suggestFix(ctx, reg, name, current, vulns, "")
 	fix.Latest, fix.Command, fix.Note = "", "", ""
 	if fix.Target != "" {
-		fix.Problem = "pinned by the single_version_override at " + ov.Location(filepath.Base(f.Path)) + ", which bz mod update leaves alone; set its version there"
+		fix.Problem = "to move to it, " + edit
 	}
 	return fix
 }

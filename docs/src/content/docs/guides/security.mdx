@@ -44,14 +44,16 @@ OSV files its records under upstream names, not Bazel module names. bz reads eac
 Every run states how many of your direct dependencies were queried, and lists each one that was not, with the reason. A real run against the BCR and OSV:
 
 ```
-Queried 2 of 3 direct dependencies at their upstream GitHub tags.
+Queried 2 of 3 direct dependencies at their upstream GitHub tags:
+  - protobuf@29.3: https://github.com/protocolbuffers/protobuf at v29.3
+  - rules_go@0.50.1: https://github.com/bazelbuild/rules_go at v0.50.1
 Unmatchable (1):
   - bzip2@1.0.8: the source is on sourceware.org, not on github.com
 No OSV records found for the 2 direct dependencies that could be queried, at their upstream tags; this does not show the modules are free of vulnerabilities.
 Error: 1 of 3 direct dependencies was unmatchable (use --allow-unchecked to accept this)
 ```
 
-A module is also unmatchable when the registry has no `source.json` for its version, when its `bazel_dep` has no version, or when it is overridden by `archive_override`, `git_override`, `local_path_override`, `multiple_version_override` or a `single_version_override` that names a registry. A module pinned by `single_version_override(version = ...)` is queried at the pinned version, the one Bazel uses. A module whose `source.json` lookup or OSV query fails is listed under `Failed`. bz reads `source.json` from the registry set by `--registry` or `BZ_REGISTRY`, or the BCR.
+A module is also unmatchable when the registry has no `source.json` for its version, when its `bazel_dep` has no version, or when it is overridden by `archive_override`, `git_override`, `local_path_override`, or any override that names a `registry`. A module pinned by `single_version_override(version = ...)` is queried at the pinned version, the one Bazel uses; one under `multiple_version_override` is queried at its `bazel_dep` version. Each queried module is listed with the repository and tag sent to OSV, which matches both exactly: check them when a module you expect findings for comes back empty. A module whose `source.json` lookup or OSV query fails is listed under `Failed`. bz reads `source.json` from the registry set by `--registry` or `BZ_REGISTRY`, or the BCR.
 
 Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 

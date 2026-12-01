@@ -52,7 +52,8 @@ Bazel module name as the package name. It only finds modules whose name equals
 the upstream package name; bz says so and prints a note on stderr.
 
 A module pinned by single_version_override is queried at the pinned version;
-other overridden modules are unmatchable. Transitive dependencies are not
+modules taken from elsewhere by an override (git, archive, local_path, or an
+override that names a registry) are unmatchable. Transitive dependencies are not
 audited. Every run reports how many direct dependencies were queried and lists
 each one that was not, with the reason.
 
@@ -366,7 +367,21 @@ func printAuditCoverage(w io.Writer, vulns []AuditVuln, modules []ModuleCoverage
 		}
 		fmt.Fprintf(w, "Queried %d of %s %s named after the module.\n", s.Checked, deps(s.Total), as)
 	} else {
-		fmt.Fprintf(w, "Queried %d of %s at their upstream GitHub tags.\n", s.Checked, deps(s.Total))
+		// OSV matches the repository and tag exactly, and an unknown tag gets
+		// the same empty answer as a clean one, so show what was asked.
+		at, end := "their upstream GitHub tags", "."
+		if s.Total == 1 {
+			at = "its upstream GitHub tag"
+		}
+		if s.Checked > 0 {
+			end = ":"
+		}
+		fmt.Fprintf(w, "Queried %d of %s at %s%s\n", s.Checked, deps(s.Total), at, end)
+		for _, m := range modules {
+			if m.Status == statusChecked {
+				fmt.Fprintf(w, "  - %s@%s: %s at %s\n", display.Escape(m.Module), display.Escape(m.Version), display.Escape(m.Query.Name), display.Escape(m.Query.Version))
+			}
+		}
 	}
 	for _, group := range []struct {
 		status, title string
@@ -483,7 +498,11 @@ func printNoRecords(w io.Writer, s AuditSummary, threshold osv.Severity) {
 	if s.Ecosystem == "" {
 		where := "for these repositories and tags"
 		if s.Checked < s.Total {
-			where = fmt.Sprintf("for the %s that could be queried, at their upstream tags", deps(s.Checked))
+			at := "at their upstream tags"
+			if s.Checked == 1 {
+				at = "at its upstream tag"
+			}
+			where = fmt.Sprintf("for the %s that could be queried, %s", deps(s.Checked), at)
 		}
 		fmt.Fprintf(w, "%s %s; this does not show the modules are free of vulnerabilities.\n", found, where)
 		return
