@@ -2,6 +2,7 @@ package publisher
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,8 @@ func TestNewHTTPPublisher_RejectsUnsafeBase(t *testing.T) {
 		"https:///nohost",
 		"https://u:s3cret@example.com/base?tok=1",
 		"https://u:s3cret@exa mple.com/base",
+		"https://s3cret@example.com/base?tok=1",
+		"ftp://s3cret@example.com/base",
 	} {
 		_, err := NewHTTPPublisher(base, nil)
 		if err == nil {
@@ -34,13 +37,23 @@ func TestNewHTTPPublisher_RejectsUnsafeBase(t *testing.T) {
 	}
 }
 
-// Errors from HEAD, PUT and MKCOL never contain the password from a base
-// URL with userinfo, whether the server answers with an error status or the
-// connection fails.
+// An opaque base URL is echoed as printable ASCII.
+func TestNewHTTPPublisher_EscapesOpaqueBase(t *testing.T) {
+	t.Parallel()
+	_, err := NewHTTPPublisher("mailto:\u009b\u202ex", nil)
+	want := "invalid base URL mailto:%C2%9B%E2%80%AEx: scheme must be http or https"
+	if err == nil || err.Error() != want {
+		t.Errorf("NewHTTPPublisher() error = %v, want %s", err, want)
+	}
+}
+
+// Errors from HEAD, PUT and MKCOL never contain the base URL's userinfo,
+// whether a password or a username-only token, and name the URL once.
 func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const secret = "s3cret-pw"
+	const file = "/registry/rules_go/1.0/MODULE.bazel"
 
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -50,28 +63,33 @@ func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 	closedURL := closed.URL
 	closed.Close()
 
-	for name, raw := range map[string]string{"status": failing.URL, "connection": closedURL} {
-		base := strings.Replace(raw, "://", "://user:"+secret+"@", 1) + "/registry"
-		pub, err := NewHTTPPublisher(base, nil)
-		if err != nil {
-			t.Fatalf("%s: NewHTTPPublisher: %v", name, err)
-		}
-
-		var errs []error
-		_, err = pub.Exists(ctx, "rules_go/1.0/MODULE.bazel")
-		errs = append(errs, err)
-		errs = append(errs, pub.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")))
-		if name == "connection" {
-			// MKCOL failures are ignored by Put; check them directly.
-			errs = append(errs, pub.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"))
-		}
-		for i, e := range errs {
-			if e == nil {
-				t.Errorf("%s: call %d returned no error", name, i)
-				continue
+	for _, userinfo := range []string{"user:" + secret, secret} {
+		withUserinfo := func(raw string) *HTTPPublisher {
+			pub, err := NewHTTPPublisher(strings.Replace(raw, "://", "://"+userinfo+"@", 1)+"/registry", nil)
+			if err != nil {
+				t.Fatalf("NewHTTPPublisher: %v", err)
 			}
-			if strings.Contains(e.Error(), secret) {
-				t.Errorf("%s: call %d leaks the password: %v", name, i, e)
+			return pub
+		}
+		status, conn := withUserinfo(failing.URL), withUserinfo(closedURL)
+		_, headStatus := status.Exists(ctx, "rules_go/1.0/MODULE.bazel")
+		_, headConn := conn.Exists(ctx, "rules_go/1.0/MODULE.bazel")
+
+		// Connection errors end with OS text, so those cases check a prefix.
+		for _, c := range []struct {
+			err   error
+			want  string
+			exact bool
+		}{
+			{headStatus, "HEAD " + failing.URL + file + ": HTTP 500", true},
+			{status.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + failing.URL + file + ": HTTP 500", true},
+			{headConn, "HEAD " + closedURL + file + ": dial tcp ", false},
+			{conn.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + closedURL + file + ": dial tcp ", false},
+			{conn.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"), "MKCOL " + closedURL + "/registry/rules_go: dial tcp ", false},
+		} {
+			got := fmt.Sprint(c.err)
+			if c.err == nil || !strings.HasPrefix(got, c.want) || (c.exact && got != c.want) || strings.Contains(got, secret) {
+				t.Errorf("userinfo %q:\n got: %v\nwant: %s (exact: %v)", userinfo, c.err, c.want, c.exact)
 			}
 		}
 	}

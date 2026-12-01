@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // TestHTTPPublisher_OwnsItsTransport pins the root cause of an intermittent
@@ -29,15 +30,8 @@ func TestHTTPPublisher_OwnsItsTransport(t *testing.T) {
 	defer b.Close()
 
 	for name, p := range map[string]*HTTPPublisher{"a": a, "b": b} {
-		tr, ok := p.httpClient.Transport.(*http.Transport)
-		if !ok {
-			t.Fatalf("publisher %s transport is %T, want *http.Transport", name, p.httpClient.Transport)
-		}
-		if tr == http.DefaultTransport {
+		if p.transport == http.DefaultTransport {
 			t.Fatalf("publisher %s uses the process-wide http.DefaultTransport", name)
-		}
-		if tr != p.transport {
-			t.Fatalf("publisher %s: Close would release a different transport than the client uses", name)
 		}
 	}
 	if a.transport == b.transport {
@@ -48,11 +42,33 @@ func TestHTTPPublisher_OwnsItsTransport(t *testing.T) {
 	if a.transport.Proxy == nil && def.Proxy != nil {
 		t.Error("cloned transport lost the default proxy settings")
 	}
-	if a.httpClient.Timeout != httpTimeout {
-		t.Errorf("client timeout = %v, want %v", a.httpClient.Timeout, httpTimeout)
+}
+
+// A server that never answers fails the request after the publisher's
+// timeout instead of hanging the sync.
+func TestHTTPPublisher_Timeout(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	defer srv.Close()
+
+	pub, err := NewHTTPPublisher(srv.URL, nil)
+	if err != nil {
+		t.Fatalf("NewHTTPPublisher() error = %v", err)
 	}
-	if a.httpClient.CheckRedirect != nil {
-		t.Error("redirect policy changed; it must stay the net/http default")
+	defer pub.Close()
+	if pub.timeout != httpTimeout {
+		t.Fatalf("timeout = %v, want %v", pub.timeout, httpTimeout)
+	}
+	pub.timeout = 50 * time.Millisecond
+
+	_, err = pub.Exists(context.Background(), "m/a.json")
+	if want := "HEAD " + srv.URL + "/m/a.json: no response within 50ms"; err == nil || err.Error() != want {
+		t.Errorf("Exists() error = %v, want %s", err, want)
 	}
 }
 
