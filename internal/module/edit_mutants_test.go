@@ -26,9 +26,9 @@ func TestEdits_IgnoreCallsThatAreNotBazelDep(t *testing.T) {
 		assert.Equal(t, []string{"x"}, removed)
 		assert.Equal(t, "module(name = \"x\", version = \"1\")\nhttp_archive(name = \"x\", url = \"u\")\n", string(got))
 	})
-	t.Run("SetDepVersion changes only the bazel_dep", func(t *testing.T) {
+	t.Run("setDepVersion changes only the bazel_dep", func(t *testing.T) {
 		t.Parallel()
-		got, changed, err := SetDepVersion([]byte(src), "x", "2")
+		got, changed, err := setDepVersion([]byte(src), VersionEdit{Name: "x", Version: "2"})
 		require.NoError(t, err)
 		assert.True(t, changed)
 		assert.Equal(t, "module(name = \"x\", version = \"1\")\nhttp_archive(name = \"x\", url = \"u\")\nbazel_dep(name = \"x\", version = \"2\")\n", string(got))
@@ -38,7 +38,7 @@ func TestEdits_IgnoreCallsThatAreNotBazelDep(t *testing.T) {
 		const only = "module(name = \"x\", version = \"1\")\nhttp_archive(name = \"y\", url = \"u\")\n"
 		_, _, err := RemoveDeps([]byte(only), []string{"y"})
 		assert.ErrorIs(t, err, ErrDepNotFound)
-		_, _, err = SetDepVersion([]byte(only), "y", "2")
+		_, _, err = setDepVersion([]byte(only), VersionEdit{Name: "y", Version: "2"})
 		assert.ErrorIs(t, err, ErrDepNotFound)
 	})
 }
@@ -49,7 +49,7 @@ func TestEdits_NonLiteralVersion(t *testing.T) {
 	t.Parallel()
 	const src = "bazel_dep(name = \"a\", version = VERSION)\nbazel_dep(name = \"b\", version = \"1\")\n"
 
-	_, _, err := SetDepVersion([]byte(src), "a", "2")
+	_, _, err := setDepVersion([]byte(src), VersionEdit{Name: "a", Version: "2"})
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrNoVersionArgument), "got %v", err)
 
