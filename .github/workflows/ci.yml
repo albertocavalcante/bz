@@ -80,6 +80,16 @@ jobs:
             go.sum
             tools.go.sum
 
+      - name: Check that go.mod and tools.go.mod are tidy
+        run: |
+          status=0
+          go mod tidy -diff || status=1
+          go mod tidy -diff -modfile=tools.go.mod || status=1
+          if [ "$status" -ne 0 ]; then
+            echo "help: run 'just tidy' and commit go.mod, go.sum, tools.go.mod and tools.go.sum" >&2
+            exit 1
+          fi
+
       # Same pinned linter as `just lint` (version lives in tools.go.mod).
       - name: Run golangci-lint
         run: go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.toml

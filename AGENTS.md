@@ -84,6 +84,9 @@ Run tests before committing:
 go test ./...
 ```
 
+Run the pinned linter as `.github/CONTRIBUTING.md` describes: with a Go newer
+than the `toolchain` line of `go.mod`, set `GOTOOLCHAIN` to that line.
+
 ## Dependencies
 
 - Use `go mod tidy` after adding/removing dependencies

@@ -94,10 +94,10 @@ verify:
 sync-tools:
     go mod tidy -modfile=tools.go.mod
 
-# Update tools to latest versions
+# Update every tool in tools.go.mod to its latest version (Dependabot does not
+# read tools.go.mod)
 update-tools:
-    go get -modfile=tools.go.mod -tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-    go get -modfile=tools.go.mod -tool gotest.tools/gotestsum@latest
+    go get -modfile=tools.go.mod tool
     go mod tidy -modfile=tools.go.mod
 
 # Setup development environment
