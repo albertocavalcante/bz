@@ -167,6 +167,18 @@ func TestLoad_DiagnosticsNameFilesAndIncludeChains(t *testing.T) {
 			asInc: true,
 		},
 		{
+			name: "bidirectional character in a cycle",
+			files: map[string]string{
+				"MODULE.bazel":               "include(\"//deps:a\u202eb.MODULE.bazel\")\n",
+				"deps/a\u202eb.MODULE.bazel": "include(\"//deps:c.MODULE.bazel\")\n",
+				"deps/c.MODULE.bazel":        "include(\"//deps:a\u202eb.MODULE.bazel\")\n",
+			},
+			want: `deps/c.MODULE.bazel:1:1 (included at "deps/a\u202eb.MODULE.bazel":1:1, included at MODULE.bazel:1:1): include() cycle: "//deps:a\u202eb.MODULE.bazel" ("deps/a\u202eb.MODULE.bazel"): ` +
+				`//deps:a\u202eb.MODULE.bazel -> //deps:c.MODULE.bazel -> //deps:a\u202eb.MODULE.bazel`,
+			is:    ast.ErrIncludeCycle,
+			asInc: true,
+		},
+		{
 			name: "bidirectional character in a duplicate repo name's file",
 			files: map[string]string{
 				"MODULE.bazel":               "include(\"//deps:a\u202eb.MODULE.bazel\")\n",
