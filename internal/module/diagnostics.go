@@ -3,10 +3,14 @@ package module
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
 	"github.com/albertocavalcante/go-bzlmod-ast/third_party/buildtools/build"
+
+	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // Every MODULE.bazel diagnostic names its file the same way: relative to the
@@ -24,9 +28,9 @@ type includeStep struct {
 
 // includeSteps converts an include chain, outermost first, to the call sites
 // it names.
-func includeSteps(chain []ast.IncludeSite) []includeStep {
+func includeSteps(root string, chain []ast.IncludeSite) []includeStep {
 	steps := make([]includeStep, len(chain))
-	includer := moduleFileName
+	includer := root
 	for i, site := range chain {
 		steps[i] = includeStep{file: includer, line: site.Pos.Start.Line, col: site.Pos.Start.Column}
 		includer = site.Path
@@ -37,13 +41,13 @@ func includeSteps(chain []ast.IncludeSite) []includeStep {
 // position renders file:line:col followed by the include chain.
 func position(file string, line, col int, steps []includeStep) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s:%d:%d", file, line, col)
+	fmt.Fprintf(&b, "%s:%d:%d", bzconfig.DisplayPath(file), line, col)
 	for i := len(steps) - 1; i >= 0; i-- {
 		sep := " ("
 		if i < len(steps)-1 {
 			sep = ", "
 		}
-		fmt.Fprintf(&b, "%sincluded at %s:%d:%d", sep, steps[i].file, steps[i].line, steps[i].col)
+		fmt.Fprintf(&b, "%sincluded at %s:%d:%d", sep, bzconfig.DisplayPath(steps[i].file), steps[i].line, steps[i].col)
 	}
 	if len(steps) > 0 {
 		b.WriteByte(')')
@@ -89,11 +93,11 @@ func (d diagnostics) parseError(e *ast.ParseError, steps []includeStep) error {
 
 // stepsTo returns the include chain that reaches file, found among the
 // statements of the expanded module.
-func stepsTo(x *ast.ExpandedFile, file string) []includeStep {
+func (d diagnostics) stepsTo(x *ast.ExpandedFile, file string) []includeStep {
 	for _, es := range x.Statements {
 		for i, site := range es.Chain {
 			if site.Path == file {
-				return includeSteps(es.Chain[:i+1])
+				return includeSteps(d.shown, es.Chain[:i+1])
 			}
 		}
 	}
@@ -108,11 +112,11 @@ func (d diagnostics) includeError(err error) error {
 	if !errors.As(err, &ie) {
 		return err
 	}
-	steps := includeSteps(ie.Chain)
+	steps := includeSteps(d.shown, ie.Chain)
 
 	var pe *ast.ParseError
 	if errors.As(ie.Err, &pe) {
-		includer := moduleFileName
+		includer := d.shown
 		if n := len(ie.Chain); n > 0 {
 			includer = ie.Chain[n-1].Path
 		}
@@ -120,12 +124,7 @@ func (d diagnostics) includeError(err error) error {
 		return &diagnostic{msg: perr.Error(), err: ie}
 	}
 
-	msg := ie.Error()
-	if ie.Pos.Line > 0 {
-		msg = strings.TrimPrefix(msg, fmt.Sprintf("%s:%d:%d: ", ie.Pos.Filename, ie.Pos.Line, ie.Pos.Column))
-	} else {
-		msg = strings.TrimPrefix(msg, ie.Pos.Filename+": ")
-	}
+	msg := includeMessage(ie)
 	return &diagnostic{msg: fmt.Sprintf("%s: %s%s", position(d.file(ie.Pos.Filename), ie.Pos.Line, ie.Pos.Column, steps), msg, includeHelp(ie)), err: ie}
 }
 
@@ -139,4 +138,35 @@ func includeHelp(ie *ast.IncludeError) string {
 			ast.DefaultIncludeMaxFiles, ast.DefaultIncludeMaxDepth, ast.DefaultIncludeFileBytes>>10, ast.DefaultIncludeTotalBytes>>20)
 	}
 	return ""
+}
+
+// includeMessage is the error's own text without its position, with every
+// path shown through bzconfig.DisplayPath. A missing file is not followed by
+// the file system's error, which repeats the path and names an internal call.
+func includeMessage(ie *ast.IncludeError) string {
+	var b strings.Builder
+	b.WriteString(ie.Kind.Error())
+	if ie.Label != "" {
+		fmt.Fprintf(&b, ": %q", ie.Label)
+	}
+	if ie.Path != "" {
+		fmt.Fprintf(&b, " (%s)", bzconfig.DisplayPath(ie.Path))
+	}
+	if ie.Detail != "" {
+		b.WriteString(": " + display.Escape(ie.Detail))
+	}
+	if ie.Err != nil && !errors.Is(ie.Err, fs.ErrNotExist) {
+		b.WriteString(": " + display.Escape(ie.Err.Error()))
+	}
+	return b.String()
+}
+
+// cleanReadError drops the raw path that a file system error embeds; the
+// caller names the file through bzconfig.DisplayPath.
+func cleanReadError(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return &diagnostic{msg: display.Escape(err.Error()), err: err}
 }

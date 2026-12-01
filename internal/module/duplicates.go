@@ -13,11 +13,12 @@ type depSite struct {
 	dep   *ast.BazelDep
 	src   *ast.ModuleFile // the file that declares dep
 	file  string
+	root  string // name shown for the root file
 	chain []ast.IncludeSite
 }
 
 func (s depSite) String() string {
-	return position(s.file, s.dep.Pos.Start.Line, s.dep.Pos.Start.Column, includeSteps(s.chain))
+	return position(s.file, s.dep.Pos.Start.Line, s.dep.Pos.Start.Column, includeSteps(s.root, s.chain))
 }
 
 // repoName is the name the dependency is visible under. It is "" when the

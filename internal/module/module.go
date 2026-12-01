@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
+
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 )
 
 const moduleFileName = "MODULE.bazel"
@@ -146,16 +148,16 @@ func expandIncludes(path string, root *ast.ParseResult) (*File, error) {
 }
 
 func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
-	d := diagnostics{root: path, shown: moduleFileName}
+	d := diagnostics{root: path, shown: filepath.Base(path)}
 	if err != nil {
 		return nil, d.includeError(err)
 	}
 	if x.HasErrors() {
 		e := x.Errors[0]
-		return nil, d.parseError(e, stepsTo(x, e.Pos.Filename))
+		return nil, d.parseError(e, d.stepsTo(x, e.Pos.Filename))
 	}
 	f := fromExpanded(path, x)
-	f.depSites = expandedDepSites(x)
+	f.depSites = expandedDepSites(x, d.shown)
 	if err := checkDuplicateDeps(f.depSites); err != nil {
 		return nil, err
 	}
@@ -166,13 +168,14 @@ func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
 // name that two of its own bazel_dep calls use. Includes are checked once
 // they are expanded.
 func loadWorkspaceRoot(path string, result *ast.ParseResult, err error) (*File, error) {
-	f, err := loadParsed(path, moduleFileName, result, err)
+	shown := filepath.Base(path)
+	f, err := loadParsed(path, shown, result, err)
 	if err != nil {
 		return nil, err
 	}
 	f.depSites = make([]depSite, len(f.Deps))
 	for i, d := range f.Deps {
-		f.depSites[i] = depSite{dep: d, src: f.raw, file: moduleFileName}
+		f.depSites[i] = depSite{dep: d, src: f.raw, file: shown, root: shown}
 	}
 	if err := checkDuplicateDeps(f.depSites); err != nil {
 		return nil, err
@@ -180,15 +183,15 @@ func loadWorkspaceRoot(path string, result *ast.ParseResult, err error) (*File, 
 	return f, nil
 }
 
-func expandedDepSites(x *ast.ExpandedFile) []depSite {
+func expandedDepSites(x *ast.ExpandedFile, root string) []depSite {
 	var sites []depSite
 	for _, es := range x.Statements {
 		if dep, ok := es.Statement.(*ast.BazelDep); ok {
-			file := moduleFileName
+			file := root
 			if len(es.Chain) > 0 {
 				file = es.File.Path
 			}
-			sites = append(sites, depSite{dep: dep, src: es.File, file: file, chain: es.Chain})
+			sites = append(sites, depSite{dep: dep, src: es.File, file: file, root: root, chain: es.Chain})
 		}
 	}
 	return sites
@@ -209,7 +212,7 @@ func loadParsed(path, shown string, result *ast.ParseResult, err error) (*File, 
 		if errors.As(err, &pe) {
 			return nil, d.parseError(pe, nil)
 		}
-		return nil, fmt.Errorf("parse error: %w", err)
+		return nil, fmt.Errorf("cannot read %s: %w", bzconfig.DisplayPath(shown), cleanReadError(err))
 	}
 
 	if result.HasErrors() {
