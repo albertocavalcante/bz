@@ -87,6 +87,24 @@ func NewOfflineCacheMissError(module, registryURL string) *NetworkError {
 	}
 }
 
+// ErrOfflineListing reports that a registry's modules cannot be listed without
+// the network.
+var ErrOfflineListing = errors.New("module listing needs the network")
+
+// NewOfflineListingError creates a NetworkError for listing a registry's
+// modules (bz mod search) in offline mode, where no cache holds a listing.
+func NewOfflineListingError(registryURL string) *NetworkError {
+	return &NetworkError{
+		Operation: "You are in offline mode and listing a registry's modules needs the network.",
+		URL:       registryURL,
+		Err:       ErrOfflineListing,
+		Suggestions: []string{
+			"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+			"Disable offline mode:\n       bz --prefer-offline mod search <query>",
+		},
+	}
+}
+
 // NewOfflineVersionMissError creates a NetworkError for when a specific
 // version is not found in cache during offline mode.
 func NewOfflineVersionMissError(module, version, registryURL string) *NetworkError {
@@ -237,15 +255,7 @@ func (r *NetworkAwareRegistry) ListModules(ctx context.Context) ([]string, error
 		r,
 		func() ([]string, error) {
 			if r.cache == nil {
-				return nil, &NetworkError{
-					Operation: "You are in offline mode but no cache is available.",
-					URL:       r.inner.String(),
-					Err:       ErrListingNotSupported,
-					Suggestions: []string{
-						"Configure a cache directory in your bz.star config",
-						"Use --prefer-offline to allow network fallback",
-					},
-				}
+				return nil, NewOfflineListingError(r.inner.String())
 			}
 			return r.cache.ListModules(ctx)
 		},
