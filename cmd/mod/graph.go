@@ -21,7 +21,7 @@ var (
 	graphFormat       string
 	graphJSON         bool
 	graphDepth        int
-	graphIncludeDev   bool
+	graphIgnoreDev    bool
 	graphBazelVersion string
 )
 
@@ -44,8 +44,8 @@ selection raised shows the version its parent asked for as "(was X)"; a
 module expanded elsewhere is marked "(*)" and an edge back up the tree
 "(cycle)". The modules Bazel's built-in bazel_tools requires take part only when
 bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
-.bazelversion). Your module's dev_dependency modules are left out unless
---include-dev is set.
+.bazelversion). Your module's dev_dependency modules take part, as in Bazel;
+--ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
 
 Output formats:
   - ascii (default): ASCII art tree
@@ -60,7 +60,7 @@ Examples:
   bz mod graph --json
   bz mod graph --depth=2
   bz mod graph --format=mermaid
-  bz mod graph --include-dev
+  bz mod graph --ignore-dev-dependency
   bz mod graph --bazel-version=8.4.0`,
 	RunE: runGraph,
 }
@@ -69,7 +69,10 @@ func configureGraphCmd() {
 	graphCmd.Flags().StringVar(&graphFormat, "format", graphFormatASCII, "Output format (ascii, dot, json, mermaid)")
 	graphCmd.Flags().BoolVar(&graphJSON, "json", false, "Output as JSON (shortcut for --format=json)")
 	graphCmd.Flags().IntVar(&graphDepth, "depth", 0, "Maximum depth to traverse (0 = unlimited)")
-	graphCmd.Flags().BoolVar(&graphIncludeDev, "include-dev", false, "Include the root module's dev_dependency modules")
+	// Bazel's --ignore_dev_dependency (RepositoryOptions, Bazel 9.3.3): dev
+	// dependencies take part unless it is set.
+	graphCmd.Flags().BoolVar(&graphIgnoreDev, "ignore-dev-dependency", false,
+		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
 	graphCmd.Flags().StringVar(&graphBazelVersion, "bazel-version", "",
 		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
 	Cmd.AddCommand(graphCmd)
@@ -135,7 +138,7 @@ func runGraph(cmd *cobra.Command, args []string) error {
 			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
 			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
 				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-			IncludeDev:       graphIncludeDev,
+			IncludeDev:       !graphIgnoreDev,
 			BazelVersion:     graphBazelVersion,
 			BazelVersionFlag: "--bazel-version",
 		})

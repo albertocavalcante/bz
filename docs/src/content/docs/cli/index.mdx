@@ -323,7 +323,7 @@ bz mod graph --format=mermaid      # Mermaid diagram
 bz mod graph --format=json         # JSON structure
 bz mod graph --json                # shortcut for --format=json
 bz mod graph --depth=2             # limit depth
-bz mod graph --include-dev         # also your dev_dependency modules
+bz mod graph --ignore-dev-dependency  # without your dev_dependency modules
 bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencies
 ```
 
@@ -332,14 +332,19 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 | `--format` | Output format: `ascii` (default), `dot`, `json`, `mermaid` |
 | `--json` | Shortcut for `--format=json` |
 | `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
-| `--include-dev` | Include your module's `dev_dependency` modules, marked `(dev)` |
+| `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
 Every module is shown at its selected version. When selection or an override
 chose a version other than the one a module's `bazel_dep` asks for, the edge
-shows it as `name@2.0.0 (was 1.0.0)` (`"requested_version"` in JSON). A
-module that only your `dev_dependency` modules require is marked `(dev)`
-(`"dev_dependency"`).
+shows it as `name@2.0.0 (was 1.0.0)` (`"requested_version"` in JSON).
+
+Your module's `dev_dependency` modules take part in selection, as they do in
+`bazel mod graph`, so they can raise the versions shown; a module that only
+they require is marked `(dev)` (`"dev_dependency"`). `--ignore-dev-dependency`
+leaves them out, as Bazel's `--ignore_dev_dependency` does. `bz sbom` is the
+other way round: it leaves them out unless `--include-dev` is set, because an
+SBOM describes what ships.
 
 The tree has the layout of `bazel mod graph`. A module's dependencies are
 listed once, under its alphabetically first parent on a shortest path from
@@ -598,7 +603,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--format` | Output format: `spdx` (default), `cyclonedx` |
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
-| `--include-dev` | Include the root module's `dev_dependency` modules (default: false) |
+| `--include-dev` | Include the root module's `dev_dependency` modules (default: false: an SBOM describes what ships, so unlike `bz mod graph` it leaves them out) |
 | `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 | `--registry` | Registry URL |
 

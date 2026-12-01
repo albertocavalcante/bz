@@ -21,9 +21,9 @@ func runGraphOn(t *testing.T, mods map[string]testutil.TestModule, files map[str
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	graphFormat, graphJSON, graphDepth, graphIncludeDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
+	graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
 	t.Cleanup(func() {
-		graphFormat, graphJSON, graphDepth, graphIncludeDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
+		graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
 		graphCmd.SetOut(os.Stdout)
 		graphCmd.SetErr(os.Stderr)
 	})
@@ -81,10 +81,29 @@ bazel_dep(name = "a", version = "1.0.0")
 bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
 `}
 	out, _ := runGraphOn(t, mods, files, nil)
-	assert.Equal(t, "m\n└── a@1.0.0\n", out)
-
-	out, _ = runGraphOn(t, mods, files, func() { graphIncludeDev = true })
 	assert.Equal(t, "m\n├── a@1.0.0\n└── tool@1.0.0 (dev)\n    └── helper@1.0.0 (dev)\n", out)
+
+	out, _ = runGraphOn(t, mods, files, func() { graphIgnoreDev = true })
+	assert.Equal(t, "m\n└── a@1.0.0\n", out)
+}
+
+// Dev dependencies take part in selection by default, as in bazel mod graph,
+// so one can raise a version; --ignore-dev-dependency leaves them out, as
+// Bazel's --ignore_dev_dependency does.
+func TestGraph_DevDependenciesTakePartInSelection(t *testing.T) {
+	mods := map[string]testutil.TestModule{
+		"vv": {Versions: []string{"1.0", "2.0"}},
+		"dd": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"vv@2.0"}}},
+	}
+	files := map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "vv", version = "1.0")
+bazel_dep(name = "dd", version = "1.0", dev_dependency = True)
+`}
+	out, _ := runGraphOn(t, mods, files, nil)
+	assert.Equal(t, "m\n├── dd@1.0 (dev)\n│   └── vv@2.0 (*)\n└── vv@2.0 (was 1.0)\n", out)
+
+	out, _ = runGraphOn(t, mods, files, func() { graphIgnoreDev = true })
+	assert.Equal(t, "m\n└── vv@1.0\n", out)
 }
 
 func TestGraph_FollowsIncludes(t *testing.T) {
@@ -108,7 +127,7 @@ func TestGraph_JSONMarksSelectionRepeatsAndDev(t *testing.T) {
 bazel_dep(name = "a", version = "1.0.0")
 bazel_dep(name = "b", version = "1.0.0")
 bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
-`}, func() { graphJSON, graphIncludeDev = true, true })
+`}, func() { graphJSON = true })
 	assert.JSONEq(t, `{"root": {"name": "m", "dependencies": [
 		{"name": "a", "version": "2.0.0", "requested_version": "1.0.0", "dependencies": [{"name": "leaf", "version": "1.0.0"}]},
 		{"name": "b", "version": "1.0.0", "dependencies": [{"name": "a", "version": "2.0.0", "repeated": true}]},
@@ -121,7 +140,7 @@ bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
 func TestGraph_UnknownBazelVersionFlag(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\n"})
-	graphFormat, graphJSON, graphDepth, graphIncludeDev, graphBazelVersion = graphFormatASCII, false, 0, false, "1.0.0"
+	graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, "1.0.0"
 	t.Cleanup(func() { graphBazelVersion = "" })
 
 	err := graphCmd.RunE(graphCmd, nil)
