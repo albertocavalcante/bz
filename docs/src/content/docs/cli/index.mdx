@@ -158,12 +158,12 @@ bz mod list --json
 
 ### `bz mod info`
 
-Show information about a module from the registry.
+Show information about a module from the registry. Without a version it shows the module's metadata, how many versions the registry lists and the five newest, with yank reasons; `--json` includes every version. Text from the registry is printed with control and invisible formatting characters escaped.
 
 ```bash
-bz mod info rules_go            # show metadata and all versions
+bz mod info rules_go            # show metadata and the five newest versions
 bz mod info rules_go@0.50.1     # show specific version details
-bz mod info rules_go --json
+bz mod info rules_go --json     # include every version
 ```
 
 | Flag | Description |

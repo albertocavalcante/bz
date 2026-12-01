@@ -255,3 +255,46 @@ func TestInfoCmd_RecentVersionsFollowBazelOrder(t *testing.T) {
 	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
 	assert.Contains(t, out.String(), "Recent versions:\n  1.11.0 (yanked: bad)\n  1.10.0\n  1.9.0\n  1.4.0\n  1.3.0\n")
 }
+
+// Registry metadata is untrusted: no control or invisible formatting
+// character reaches the terminal.
+func TestInfoCmd_EscapesRegistryText(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "modules", "rules_go")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{
+  "homepage": "https://example.com/\u001b[2J",
+  "repository": ["github:a/b\u0007"],
+  "versions": ["1.0.0", "1.1.0"],
+  "yanked_versions": {"1.1.0": "bad \u001b]8;;https://evil.example\u0007link"},
+  "maintainers": [{"name": "Eve\u202e", "email": "e@example.com\u001b[0m"}, {"github": "mal\u001b[2Jory"}]
+}`), 0o644))
+	oldRegistry, oldJSON := registryFlag, infoJSON
+	registryFlag, infoJSON = root, false
+	t.Cleanup(func() { registryFlag, infoJSON = oldRegistry, oldJSON })
+	var out bytes.Buffer
+	infoCmd.SetOut(&out)
+	t.Cleanup(func() { infoCmd.SetOut(nil) })
+
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
+
+	assert.Equal(t, "Name:        rules_go\n"+
+		`Homepage:    https://example.com/\x1b[2J`+"\n"+
+		`Repository:  github:a/b\x07`+"\n"+
+		"Latest:      1.0.0\n"+
+		"Versions:    2 available\n"+
+		"\n"+
+		"Recent versions:\n"+
+		`  1.1.0 (yanked: bad \x1b]8;;https://evil.example\x07link)`+"\n"+
+		"  1.0.0\n"+
+		"\n"+
+		"Maintainers:\n"+
+		`  Eve\u202e <e@example.com\x1b[0m>`+"\n"+
+		`  @mal\x1b[2Jory`+"\n", out.String())
+
+	out.Reset()
+	infoJSON = true
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
+	assert.Contains(t, out.String(), `"name": "Eve\u202e"`)
+	assert.NotContains(t, out.String(), "\u202e")
+}

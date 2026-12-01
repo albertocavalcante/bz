@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -25,8 +27,9 @@ var infoCmd = &cobra.Command{
 	Short: "Show information about a module from the registry",
 	Long: `Display detailed information about a Bazel module from the registry.
 
-If no version is specified, shows metadata including all available versions.
-If a version is specified, shows the MODULE.bazel content for that version.
+If no version is specified, shows the module's metadata, how many versions the
+registry lists and the five newest; --json includes every version. If a version
+is specified, shows the MODULE.bazel content for that version.
 
 Examples:
   bz mod info rules_go                   # Show metadata and versions
@@ -103,21 +106,23 @@ func runInfo(cmd *cobra.Command, args []string) error {
 	return printModuleTable(out, name, version, modFile)
 }
 
+// printMetadataTable shows registry metadata; every value from the registry
+// goes through display.Escape.
 func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 
 	fmt.Fprintf(tw, "Name:\t%s\n", name)
 	if meta.Homepage != "" {
-		fmt.Fprintf(tw, "Homepage:\t%s\n", meta.Homepage)
+		fmt.Fprintf(tw, "Homepage:\t%s\n", display.Escape(meta.Homepage))
 	}
 
 	if len(meta.Repository) > 0 {
-		fmt.Fprintf(tw, "Repository:\t%s\n", meta.Repository[0])
+		fmt.Fprintf(tw, "Repository:\t%s\n", display.Escape(meta.Repository[0]))
 	}
 
 	latest := bzversion.Latest(meta.Versions, meta.YankedVersions)
 	if latest != "" {
-		fmt.Fprintf(tw, "Latest:\t%s\n", latest)
+		fmt.Fprintf(tw, "Latest:\t%s\n", display.Escape(latest))
 	}
 
 	fmt.Fprintf(tw, "Versions:\t%d available\n", len(meta.Versions))
@@ -130,9 +135,9 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 		for _, v := range bzversion.Newest(meta.Versions, 5) {
 			yanked := ""
 			if reason, ok := yankReason(v); ok {
-				yanked = fmt.Sprintf(" (yanked: %s)", reason)
+				yanked = fmt.Sprintf(" (yanked: %s)", display.Escape(reason))
 			}
-			fmt.Fprintf(tw, "  %s%s\n", v, yanked)
+			fmt.Fprintf(tw, "  %s%s\n", display.Escape(v), yanked)
 		}
 	}
 
@@ -141,12 +146,12 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 		fmt.Fprintln(tw, "Maintainers:")
 		for _, m := range meta.Maintainers {
 			if m.GitHub != "" {
-				fmt.Fprintf(tw, "  @%s", m.GitHub)
+				fmt.Fprintf(tw, "  @%s", display.Escape(m.GitHub))
 			} else if m.Name != "" {
-				fmt.Fprintf(tw, "  %s", m.Name)
+				fmt.Fprintf(tw, "  %s", display.Escape(m.Name))
 			}
 			if m.Email != "" {
-				fmt.Fprintf(tw, " <%s>", m.Email)
+				fmt.Fprintf(tw, " <%s>", display.Escape(m.Email))
 			}
 			fmt.Fprintln(tw)
 		}
@@ -163,7 +168,12 @@ func printMetadataJSON(w io.Writer, name string, meta *registry.Metadata) error 
 		Name:     name,
 		Metadata: meta,
 	}
-	return cmdutil.WriteJSON(w, output)
+	var buf bytes.Buffer
+	if err := cmdutil.WriteJSON(&buf, output); err != nil {
+		return err
+	}
+	_, err := w.Write(display.EscapeJSON(buf.Bytes()))
+	return err
 }
 
 func printModuleTable(w io.Writer, name, version string, mod *module.File) error {
