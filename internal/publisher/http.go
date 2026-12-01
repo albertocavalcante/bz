@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/config/modules"
 	"github.com/albertocavalcante/bz/internal/coord"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 // HTTP client configuration.
@@ -51,10 +51,10 @@ type Auth struct {
 
 // HTTPPublisher writes module files via HTTP PUT requests.
 type HTTPPublisher struct {
-	base      *neturl.URL      // parsed once; no userinfo, query or fragment
-	basePath  string           // base.EscapedPath() without trailing slashes
-	userinfo  *neturl.Userinfo // from the base URL; sent as basic auth
-	transport *http.Transport  // owned by this publisher; released by Close
+	base      *neturl.URL       // parsed once; no userinfo, query or fragment
+	basePath  string            // base.EscapedPath() without trailing slashes
+	userinfo  *neturl.Userinfo  // from the base URL; sent as basic auth
+	transport http.RoundTripper // private to this publisher unless the process default was replaced; see Close
 	timeout   time.Duration
 	auth      *Auth
 }
@@ -89,12 +89,8 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 	userinfo := u.User
 	u.User = nil
 
-	// Each publisher owns its transport. The process-wide
-	// http.DefaultTransport can be flushed by anything in the process with
-	// CloseIdleConnections (httptest.Server.Close does), failing in-flight
-	// requests with "http: CloseIdleConnections called". Cloning keeps the
-	// default dialer, proxy and TLS settings.
-	transport := newTransport()
+	// Each publisher owns its transport; see httpclient.Transport.
+	transport := httpclient.Transport()
 
 	return &HTTPPublisher{
 		base:      u,
@@ -104,28 +100,6 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 		timeout:   httpTimeout,
 		auth:      auth,
 	}, nil
-}
-
-// newTransport returns a private transport configured like
-// http.DefaultTransport. If the default was replaced by another RoundTripper
-// (instrumentation, a test double) it cannot be cloned, so build one with the
-// same settings net/http uses for its default.
-func newTransport() *http.Transport {
-	if t, ok := http.DefaultTransport.(*http.Transport); ok {
-		return t.Clone()
-	}
-	return &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-	}
 }
 
 // Put sends an HTTP PUT request to write content.
@@ -255,9 +229,13 @@ func (p *HTTPPublisher) Type() string {
 }
 
 // Close releases this publisher's idle connections. It never touches the
-// process-wide default transport or other publishers.
+// process-wide default transport or other publishers: a transport that is not
+// the publisher's own clone (a replaced default, see httpclient.Transport) is
+// left alone.
 func (p *HTTPPublisher) Close() error {
-	p.transport.CloseIdleConnections()
+	if t, ok := p.transport.(*http.Transport); ok {
+		t.CloseIdleConnections()
+	}
 	return nil
 }
 
@@ -295,22 +273,13 @@ func (p *HTTPPublisher) joinURL(rel string) (*neturl.URL, error) {
 	return &u, nil
 }
 
-// displayURL renders u for messages as printable ASCII, without userinfo,
-// query or fragment, any of which can carry a credential.
+// displayURL renders u for messages through httpclient.DisplayURL, after
+// dropping the userinfo: the base URL's userinfo is sent as basic auth and
+// must never appear, not even redacted.
 func displayURL(u *neturl.URL) string {
 	c := *u
 	c.User = nil
-	c.RawQuery, c.ForceQuery, c.Fragment, c.RawFragment = "", false, "", ""
-	s := c.String()
-	var b strings.Builder
-	for i := range len(s) {
-		if s[i] > ' ' && s[i] < 0x7f {
-			b.WriteByte(s[i])
-		} else {
-			fmt.Fprintf(&b, "%%%02X", s[i])
-		}
-	}
-	return b.String()
+	return httpclient.DisplayURL(c.String())
 }
 
 // addAuth adds authentication headers to a request.

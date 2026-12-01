@@ -103,25 +103,39 @@ func origin(u *url.URL) string {
 	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
-// displayURL redacts credentials and drops the query and fragment, which may
-// hold signed-URL secrets. A string that does not parse is cut at the first
-// '?' or '#' instead of being shown whole.
-func displayURL(raw string) string {
+// DisplayURL renders raw for messages: credentials redacted, query and
+// fragment dropped (they may hold signed-URL secrets), and every byte outside
+// printable ASCII percent-encoded so no control or bidirectional character
+// reaches a terminal. A string that does not parse is cut at the first '?' or
+// '#' instead of being shown whole.
+func DisplayURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		if i := strings.IndexAny(raw, "?#"); i >= 0 {
 			raw = raw[:i]
 		}
-		return bzconfig.RedactURL(raw)
+		return asciiOnly(bzconfig.RedactURL(raw))
 	}
 	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
-	return bzconfig.RedactURL(u.String())
+	return asciiOnly(bzconfig.RedactURL(u.String()))
 }
 
-// quoteURL is displayURL, quoted: %q escapes the control and bidirectional
+func asciiOnly(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		if s[i] > ' ' && s[i] < 0x7f {
+			b.WriteByte(s[i])
+		} else {
+			fmt.Fprintf(&b, "%%%02X", s[i])
+		}
+	}
+	return b.String()
+}
+
+// quoteURL is DisplayURL, quoted: %q escapes the control and bidirectional
 // characters a Location header from the network may carry.
 func quoteURL(raw string) string {
-	return fmt.Sprintf("%q", displayURL(raw))
+	return fmt.Sprintf("%q", DisplayURL(raw))
 }
 
 // RedactError copies URL errors with display-safe URLs while preserving the
@@ -131,5 +145,5 @@ func RedactError(err error) error {
 	if !errors.As(err, &urlErr) {
 		return err
 	}
-	return &url.Error{Op: urlErr.Op, URL: displayURL(urlErr.URL), Err: RedactError(urlErr.Err)}
+	return &url.Error{Op: urlErr.Op, URL: DisplayURL(urlErr.URL), Err: RedactError(urlErr.Err)}
 }
