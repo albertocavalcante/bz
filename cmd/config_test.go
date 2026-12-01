@@ -76,6 +76,18 @@ func TestRun_ConfigFilesAreRead(t *testing.T) {
 	})
 }
 
+func TestRun_UnknownConfigKeyWarns(t *testing.T) {
+	ws, _ := configWorkspace(t, "[network]\nregistery = \"https://typo.example\"\n", "")
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+
+	_, stderr, code := runCLI(t, "version")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "Warning: project config "+filepath.Join(ws, ".bz.toml")+`: unknown key "network.registery" ignored`+"\n"+
+		`help: did you mean "network.registry"?`+"\n", stderr)
+}
+
 func TestRun_BothProjectFileNamesIsAnError(t *testing.T) {
 	ws, _ := configWorkspace(t, "[network]\nmode = \"offline\"\n", "")
 	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bzconfig.toml"), []byte(""), 0o644))
