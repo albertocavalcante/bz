@@ -408,3 +408,32 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 		})
 	}
 }
+
+func TestVerifyCmd_RootOverrideDoesNotSkipTransitiveDeps(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "loc", version = "")
+local_path_override(module_name = "loc", path = "../loc")
+`), 0o644))
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
+	createMockCacheEntry(t, cacheDir, "loc", "1.0", 100)
+	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "loc", version = "1.0")
+bazel_dep(name = "ghost", version = "")
+`), 0o644))
+	t.Chdir(projectDir)
+
+	verifyJSON = false
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
+	var result verifyResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.Equal(t, []string{"loc"}, result.SkippedModules)
+	assert.Equal(t, []string{"rules_go@0.50.1", "loc@1.0"}, result.CachedModules)
+	assert.Equal(t, []string{"ghost"}, result.MissingModules)
+}

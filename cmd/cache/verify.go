@@ -101,7 +101,10 @@ func runVerify(cmd *cobra.Command, args []string) error {
 			result.SkippedModules = append(result.SkippedModules, s.name)
 			continue
 		}
-		modVer := fmt.Sprintf("%s@%s", s.name, s.version)
+		modVer := s.name
+		if s.version != "" {
+			modVer += "@" + s.version
+		}
 		if s.cached {
 			result.Cached++
 			result.CachedModules = append(result.CachedModules, modVer)
@@ -143,35 +146,32 @@ func runVerify(cmd *cobra.Command, args []string) error {
 // verifyCachedClosure walks the same declared dependency closure that cache
 // download follows. A module is cached only when its MODULE.bazel can be read
 // safely and parsed, because otherwise its children cannot be determined.
-// A root dependency with no version and an override is skipped; Bazel ignores
-// overrides in non-root modules, so transitive dependencies never are.
+// A root dependency with no version and an override is skipped. Bazel ignores
+// overrides in non-root modules, so the skip is keyed on name@ (empty version):
+// a transitive dependency on the same module at a real version is still
+// checked against the cache, and one with no version is reported missing.
 func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
 	initial := depgraph.FromModuleFileDeps(root)
 	overridden := make(map[string]bool)
 	for _, ref := range initial {
 		if ref.Version == "" && len(root.OverridesFor(ref.Name)) > 0 {
-			overridden[ref.Name] = true
+			overridden[ref.Key()] = true
 		}
 	}
 	seen := make(map[string]bool)
 	queue := append([]depgraph.ModuleRef(nil), initial...)
 	statuses := make([]moduleStatus, 0, len(initial))
-	rootRefs := len(initial)
 	cache := registry.NewCacheRegistry(cacheDir)
 
 	for len(queue) > 0 {
 		ref := queue[0]
 		queue = queue[1:]
-		isRoot := rootRefs > 0
-		if isRoot {
-			rootRefs--
-		}
 		if seen[ref.Key()] {
 			continue
 		}
 		seen[ref.Key()] = true
 
-		if isRoot && overridden[ref.Name] {
+		if overridden[ref.Key()] {
 			statuses = append(statuses, moduleStatus{name: ref.Name, skipped: true})
 			continue
 		}
