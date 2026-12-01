@@ -418,6 +418,8 @@ func TestRun_OfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
 	env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
 	env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(env.SystemConfigPath, []byte("[network]\nmode = \"offline\"\n"), 0o644))
+	// The test's system file is not root's, so its directory is trusted explicitly.
+	env = env.WithEnv(map[string]string{"BZ_TRUSTED_CONFIG_DIRS": filepath.Dir(env.SystemConfigPath)})
 	t.Cleanup(cli.SetEnvironment(env))
 
 	_, stderr, code := runCLI(t, "registry", "ping", "https://example.invalid")
@@ -426,6 +428,28 @@ func TestRun_OfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
 		"note: offline mode is set by system config "+env.SystemConfigPath+"\n"+
 		`help: set [network] mode = "online" in your user config `+userFile+", which overrides the system file, "+
 		"or pass --prefer-offline to allow network access for this run\n", stderr)
+}
+
+// TestRun_UnsafeUserConfigIsRefused: a user file others can write is
+// refused like an unsafe project file.
+func TestRun_UnsafeUserConfigIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no ownership rules on Windows")
+	}
+	_, userFile := configWorkspace(t, "", "[network]\nmode = \"offline\"\n")
+	require.NoError(t, os.Chmod(userFile, 0o664))
+	target, err := filepath.EvalSymlinks(userFile)
+	require.NoError(t, err)
+	where := userFile
+	if target != userFile {
+		where += " (resolved to " + target + ")"
+	}
+
+	stdout, stderr, code := runCLI(t, "mod", "list")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: untrusted user config "+where+": writable by group or others (mode -rw-rw-r--)\n"+
+		"help: chmod go-w -- '"+target+"', or list "+filepath.Dir(target)+" in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended\n", stderr)
 }
 
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one

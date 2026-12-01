@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // EnvTrustedConfigDirs lists directories (separated like PATH) whose
-// project config files are trusted without the ownership and permission
-// checks, for legitimate shared setups such as a group-writable checkout.
+// config files, of every layer, are trusted without the ownership and
+// permission checks, for legitimate shared setups such as a group-writable
+// checkout.
 // A workspace marker in a listed directory counts regardless of its owner.
 //
 // Trust applies to exactly the listed directories, compared by file
@@ -25,13 +27,14 @@ const EnvTrustedConfigDirs = "BZ_TRUSTED_CONFIG_DIRS"
 // UntrustedReason is the stable reason code of an [*UntrustedConfigError].
 type UntrustedReason int
 
-// Reasons a project config file is refused.
+// Reasons a config file is refused.
 const (
 	// ReasonNotRegular: the file (or its symlink target) is not a regular file.
 	ReasonNotRegular UntrustedReason = iota + 1
 	// ReasonOwnerUnknown: the platform does not expose the file's owner.
 	ReasonOwnerUnknown
-	// ReasonFileOwner: the file is owned by another user (not root).
+	// ReasonFileOwner: the file has an owner its layer does not accept
+	// (another user; for the system file, anyone but root).
 	ReasonFileOwner
 	// ReasonFileWritable: the file is writable by group or others.
 	ReasonFileWritable
@@ -62,15 +65,17 @@ func (r UntrustedReason) String() string {
 }
 
 // ErrUntrustedConfig matches every [*UntrustedConfigError] with errors.Is.
-var ErrUntrustedConfig = errors.New("untrusted project config")
+var ErrUntrustedConfig = errors.New("untrusted config file")
 
-// UntrustedConfigError reports a project config file that fails the trust
-// rules. Match it with errors.As, or with errors.Is(err, ErrUntrustedConfig).
+// UntrustedConfigError reports a config file that fails the trust rules of
+// its layer. Match it with errors.As, or with errors.Is(err, ErrUntrustedConfig).
 type UntrustedConfigError struct {
 	// Path is the file as found; Target is its resolved path (equal to
 	// Path unless Path is a symbolic link); Dir is Target's directory.
 	Path, Target, Dir string
-	Reason            UntrustedReason
+	// Layer is the file's layer: LayerSystem, LayerUser or LayerProject.
+	Layer  LayerKind
+	Reason UntrustedReason
 	// Detail describes the problem and Fix the concrete remedy.
 	Detail, Fix string
 }
@@ -82,10 +87,10 @@ func (e *UntrustedConfigError) Error() string {
 	}
 	if e.Reason == ReasonNotRegular {
 		// BZ_TRUSTED_CONFIG_DIRS does not lift this rule, so it is not offered.
-		return fmt.Sprintf("%s %s is %s, not a regular file\nhelp: %s", LayerProject, where, e.Detail, e.Fix)
+		return fmt.Sprintf("%s %s is %s, not a regular file\nhelp: %s", e.Layer, where, e.Detail, e.Fix)
 	}
-	return fmt.Sprintf("untrusted project config %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
-		where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
+	return fmt.Sprintf("untrusted %s %s: %s\nhelp: %s, or list %s in %s if the shared setup is intended",
+		e.Layer, where, e.Detail, e.Fix, DisplayPath(e.Dir), EnvTrustedConfigDirs)
 }
 
 // Is makes errors.Is(err, ErrUntrustedConfig) match.
@@ -101,7 +106,8 @@ func (e *UntrustedConfigError) Is(target error) bool { return target == ErrUntru
 // The checks apply to the resolved target when path is a symbolic link:
 //
 //   - it must be a regular file;
-//   - it must be owned by the current user or root;
+//   - it must be owned by the current user or root (as root under sudo,
+//     the sudo user counts as the current user; see [Environment.ownedByUser]);
 //   - it must not be writable by group or others;
 //   - its directory must be owned by the current user or root, always;
 //   - its directory must not be writable by group or others, unless it
@@ -124,7 +130,9 @@ func (e *UntrustedConfigError) Is(target error) bool { return target == ErrUntru
 // Every refusal suggests a fix. Commands are suggested only for files the
 // current user owns, with each path shell-quoted after "--"; anything else
 // is described (who owns it, and that an administrator must change it, or
-// to keep the project in a directory you own).
+// to keep the project in a directory you own). As root, another user's
+// file gets "run it as the file's owner (sudo -u '#uid' …)" instead of
+// "recreate it as yourself", which would leave it owned by root.
 func CheckProjectConfigTrust(e Environment, path string) ([]string, error) {
 	if err := e.requireSearchFuncs(); err != nil {
 		return nil, err
@@ -163,7 +171,7 @@ func (e Environment) checkTrust(path string, trusted []fs.FileInfo) error {
 // the file.
 func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
 	if !fi.Mode().IsRegular() {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Reason: ReasonNotRegular,
+		return &UntrustedConfigError{Path: path, Target: target, Dir: filepath.Dir(target), Layer: LayerProject, Reason: ReasonNotRegular,
 			Detail: describeType(fi.Mode()), Fix: "replace it with a regular file"}
 	}
 	if e.GOOS == goosWindows {
@@ -190,7 +198,7 @@ func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted
 func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted []fs.FileInfo) error {
 	dir := filepath.Dir(target)
 	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Reason: reason, Detail: detail, Fix: fix}
+		return &UntrustedConfigError{Path: path, Target: target, Dir: dir, Layer: LayerProject, Reason: reason, Detail: detail, Fix: fix}
 	}
 	dfi, ok, err := e.stat(dir)
 	if err != nil {
@@ -209,22 +217,24 @@ func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted
 	if !known {
 		return refuse(ReasonOwnerUnknown, "its owner cannot be determined", "check its ownership")
 	}
-	if owner != uid && owner != 0 {
-		return refuse(ReasonFileOwner,
-			fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid),
-			fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner))
+	if !e.acceptedOwner(owner, uid) {
+		fix := fmt.Sprintf("recreate it as yourself, or have an administrator change its owner (it belongs to uid %d)", owner)
+		if uid == 0 {
+			fix = fmt.Sprintf("bz is running as root: run it as the file's owner (sudo -u '#%d', or --user in a container)", owner)
+		}
+		return refuse(ReasonFileOwner, fmt.Sprintf("owned by uid %d, not you (uid %d) or root", owner, uid), fix)
 	}
 	dirOwner, known := e.FileOwner(dfi)
 	if !known {
 		return refuse(ReasonOwnerUnknown, fmt.Sprintf("the owner of its directory %s cannot be determined", DisplayPath(dir)), "check the directory's ownership")
 	}
-	if dirOwner != uid && dirOwner != 0 {
+	if !e.acceptedOwner(dirOwner, uid) {
 		return refuse(ReasonDirOwner,
 			fmt.Sprintf("its directory %s is owned by uid %d, not you (uid %d) or root, so that user can replace the file", DisplayPath(dir), dirOwner, uid),
 			"keep the project in a directory you own")
 	}
 
-	return writableRefusal(refuse, fi, dfi, target, dir, uid, owner, dirOwner)
+	return writableRefusal(refuse, fi, dfi, target, dir, e.ownedByUser(owner, uid), e.ownedByUser(dirOwner, uid))
 }
 
 // checkLinkDirTrust applies the directory rules to linkDir, the directory
@@ -232,7 +242,7 @@ func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted
 // link's own owner, since that is who can replace it there.
 func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.FileInfo, trusted []fs.FileInfo) error {
 	refuse := func(reason UntrustedReason, detail, fix string) error {
-		return &UntrustedConfigError{Path: path, Target: target, Dir: linkDir, Reason: reason, Detail: detail, Fix: fix}
+		return &UntrustedConfigError{Path: path, Target: target, Dir: linkDir, Layer: LayerProject, Reason: reason, Detail: detail, Fix: fix}
 	}
 	dfi, ok, err := e.stat(linkDir)
 	if err != nil {
@@ -250,18 +260,18 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 	if !known {
 		return refuse(ReasonOwnerUnknown, fmt.Sprintf("the owner of the link's directory %s cannot be determined", DisplayPath(linkDir)), "check the directory's ownership")
 	}
-	if dirOwner != uid && dirOwner != 0 {
+	if !e.acceptedOwner(dirOwner, uid) {
 		return refuse(ReasonDirOwner,
 			fmt.Sprintf("it is a symbolic link in %s, which is owned by uid %d, not you (uid %d) or root, so that user can replace the link", DisplayPath(linkDir), dirOwner, uid),
 			"keep the project in a directory you own")
 	}
 	linkOwner, known := e.FileOwner(link)
-	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && known && linkOwner == uid
+	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && known && e.ownedByUser(linkOwner, uid)
 	if dfi.Mode().Perm()&0o022 == 0 || stickyOwn {
 		return nil
 	}
 	fix := "the directory is owned by root: keep the project in a directory you own"
-	if dirOwner == uid {
+	if e.ownedByUser(dirOwner, uid) {
 		fix = "chmod go-w -- " + shellQuote(linkDir)
 		if !display.Printable(linkDir) {
 			fix = "rename the directory to remove control or non-printable characters from its path, then fix its permissions"
@@ -272,26 +282,28 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 		fix)
 }
 
-// writableRefusal applies the group/other-writable rules. It suggests
-// chmod only for what the user owns and describes the rest.
+// writableRefusal applies the group/other-writable rules. The owners have
+// passed acceptedOwner, so a file or directory that is not the user's
+// (fileMine, dirMine) is root's. It suggests chmod only for what the user
+// owns and describes the rest.
 func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi fs.FileInfo,
-	target, dir string, uid, owner, dirOwner int,
+	target, dir string, fileMine, dirMine bool,
 ) error {
 	fileWritable := fi.Mode().Perm()&0o022 != 0
-	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && owner == uid
+	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && fileMine
 	dirWritable := dfi.Mode().Perm()&0o022 != 0 && !stickyOwn
 
 	// Suggest chmod only for what the user owns; describe the rest.
 	var chmod, other []string
 	if fileWritable {
-		if owner == uid {
+		if fileMine {
 			chmod = append(chmod, target)
 		} else {
 			other = append(other, "the file is owned by root: have an administrator run chmod go-w on it, or recreate it as yourself")
 		}
 	}
 	if dirWritable {
-		if dirOwner == uid {
+		if dirMine {
 			chmod = append(chmod, dir)
 		} else {
 			other = append(other, "its directory is owned by root: keep the project in a directory you own")
@@ -328,6 +340,29 @@ func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi
 			fix)
 	}
 	return nil
+}
+
+// acceptedOwner reports whether a file owned by owner may configure bz run
+// by uid: root's, or the user's own (see [Environment.ownedByUser]).
+func (e Environment) acceptedOwner(owner, uid int) bool {
+	return owner == 0 || e.ownedByUser(owner, uid)
+}
+
+// ownedByUser reports whether owner is the user running bz: uid itself, or,
+// when the real uid is root and SUDO_UID is set, the user who ran sudo. Git
+// does the same in is_path_owned_by_current_uid (git-compat-util.h, since
+// v2.35.4: ae9abbb, 6b11e3d). This assumes the sudoer can already run
+// anything as root; a sudoers entry that allows only bz breaks that
+// assumption.
+func (e Environment) ownedByUser(owner, uid int) bool {
+	if owner == uid {
+		return true
+	}
+	if uid != 0 {
+		return false
+	}
+	sudoUID, err := strconv.Atoi(e.getenv("SUDO_UID"))
+	return err == nil && sudoUID > 0 && owner == sudoUID
 }
 
 // shellQuote quotes s for a POSIX shell with single quotes, so a suggested

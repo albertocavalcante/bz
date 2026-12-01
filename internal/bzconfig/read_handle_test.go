@@ -160,6 +160,8 @@ func TestReadConfigFile_IncompleteEnvironmentFailsClosed(t *testing.T) {
 		{"no Open", func(e *Environment) { e.Open = nil }, "cannot read configuration: the environment does not provide Open"},
 		{"no EvalSymlinks", func(e *Environment) { e.EvalSymlinks = nil }, "cannot read configuration: the environment does not provide EvalSymlinks"},
 		{"no Lstat", func(e *Environment) { e.Lstat = nil }, "cannot read configuration: the environment does not provide Lstat"},
+		{"no Getuid", func(e *Environment) { e.Getuid = nil }, "cannot read configuration: the environment does not provide Getuid"},
+		{"no FileOwner", func(e *Environment) { e.FileOwner = nil }, "cannot read configuration: the environment does not provide FileOwner"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
