@@ -347,3 +347,52 @@ func TestParseEcosystem(t *testing.T) {
 		})
 	}
 }
+
+// OSV may cut an answer into pages, even after an empty first page.
+func TestHTTPClient_Query_FollowsPages(t *testing.T) {
+	t.Parallel()
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		switch {
+		case !strings.Contains(string(b), "page_token"):
+			fmt.Fprint(w, `{"next_page_token":"p2"}`)
+		case strings.Contains(string(b), `"page_token":"p2"`):
+			fmt.Fprint(w, `{"vulns":[{"id":"A"}],"next_page_token":"p3"}`)
+		default:
+			fmt.Fprint(w, `{"vulns":[{"id":"B"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	vulns, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.NoError(t, err)
+	ids := make([]string, 0, len(vulns))
+	for _, v := range vulns {
+		ids = append(ids, v.ID)
+	}
+	assert.Equal(t, []string{"A", "B"}, ids)
+	assert.Equal(t, []string{
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0"}`,
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0","page_token":"p2"}`,
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0","page_token":"p3"}`,
+	}, bodies)
+}
+
+func TestHTTPClient_Query_StopsAfterMaxPages(t *testing.T) {
+	t.Parallel()
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprint(w, `{"vulns":[{"id":"A"}],"next_page_token":"again"}`)
+	}))
+	defer server.Close()
+
+	vulns, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answered with more than 100 pages; the results would be incomplete")
+	assert.Nil(t, vulns)
+	assert.Equal(t, 100, hits)
+}
