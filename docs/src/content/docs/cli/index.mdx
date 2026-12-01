@@ -456,6 +456,7 @@ bz mod licenses --check --allow=MIT,Apache-2.0
 | `--allow` | Comma-separated list of allowed licenses |
 | `--deny` | Comma-separated list of denied licenses |
 | `--allow-unknown` | With `--check`, accept modules whose license is `Unknown` |
+| `--allow-overridden` | With `--check`, accept modules whose override takes them from outside the registry |
 
 Licenses come from a `license` key in each registry `source.json`. That key is
 specific to bz: the Bazel Central Registry does not provide license data, so
@@ -488,14 +489,17 @@ table, `"override"` in JSON, counted in the top-level `overridden`), is neither
 checked nor unchecked, and does not make a plain listing fail. `--check` fails
 on it with `overridden: source not from the registry`, even with
 `--allow-unknown`, because its license cannot be verified from the registry.
+`--allow-overridden` accepts such modules unchecked; the pass message and
+`overridden_accepted` say how many were let through.
 A `single_version_override` that sets `version` is looked up at that version.
 
 In `--json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
 
 `--json` combines with `--summary` and `--check`. Every document has
-`summary` and `unchecked`. `--summary --json` omits `modules`. `--check --json`
+`summary`, `unchecked` and `overridden`. `--summary --json` omits `modules`. `--check --json`
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
-through by `--allow-unknown`) and `violations`. A failed check still prints the
+through by `--allow-unknown`), `overridden_accepted` (overridden modules let
+through by `--allow-overridden`) and `violations`. A failed check still prints the
 document and exits 1 with the error on stderr. In text mode `--check` prints
 only the verdict.
 
@@ -563,10 +567,9 @@ so is one whose override names its own `registry`, which bz does not query; they
 are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
 counted neither as downloads nor as failures. If every dependency is skipped the
 command prints `Nothing to download: ...` instead of "No dependencies found".
-A dependency with no `bazel_dep` version is skipped even when a
-`single_version_override` pins one, as `cache verify` also does not check it;
-`graph` and `why`, which only read the graph, do use the pinned version. A
-dependency that has a version and an override is downloaded: at the pinned
+A dependency with no `bazel_dep` version is downloaded at the pinned version
+when a `single_version_override` pins one, and skipped otherwise. A dependency
+that has a version and an override is downloaded: at the pinned
 version for a `single_version_override` that sets `version`, otherwise at the
 `bazel_dep` version. A dependency with no version and no override still fails.
 Dependencies of the downloaded modules are resolved through the registry, as

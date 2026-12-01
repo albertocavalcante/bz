@@ -123,12 +123,17 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 
 	// Add direct deps to all modules set
 	var roots []depgraph.ModuleRef
+	seenOverridden := make(map[string]bool)
 	for _, dep := range f.Deps {
 		name, version := dep.Name.String(), dep.Version.String()
 		if ov, ok := f.VersionOverride(name); ok {
 			resolved, lookup := ov.LookupVersion(version)
 			if !lookup {
-				stats.Overridden = append(stats.Overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
+				label := fmt.Sprintf("%s (%s)", name, ov.Kind())
+				if !seenOverridden[label] {
+					seenOverridden[label] = true
+					stats.Overridden = append(stats.Overridden, label)
+				}
 				continue
 			}
 			version = resolved

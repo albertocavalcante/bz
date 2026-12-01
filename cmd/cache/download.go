@@ -181,14 +181,17 @@ func runDownload(cmd *cobra.Command, args []string) error {
 				}
 			}
 			if hasOverride {
-				if skip := downloadSkipReason(ov, version); skip != "" {
+				resolved, lookup := ov.LookupVersion(version)
+				if skip := downloadSkipReason(ov, version, lookup); skip != "" {
 					overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
 					if !downloadJSON {
 						fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), skip)
 					}
 					continue
 				}
-				version = ov.ResolvedVersion(version)
+				if lookup {
+					version = resolved
+				}
 			}
 			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: version})
 		}
@@ -262,12 +265,14 @@ func runDownload(cmd *cobra.Command, args []string) error {
 }
 
 // downloadSkipReason returns why a root dependency with an override is not
-// downloaded, or "" when it is. A dependency without a version has nothing to
-// fetch. One whose override names its own registry cannot be fetched from bz's
-// registry. Otherwise it is downloaded at the version Bazel selects, which is
-// what cache verify checks too.
-func downloadSkipReason(ov module.Override, version string) string {
+// downloaded, or "" when it is. module.Override.LookupVersion decides whether
+// the registry describes the module at all; beyond it, a dependency that has a
+// version is still downloaded at that version unless its override names its own
+// registry, because cache verify checks such a dependency against the cache.
+func downloadSkipReason(ov module.Override, version string, lookup bool) string {
 	switch {
+	case lookup:
+		return ""
 	case version == "":
 		return "it has no bazel_dep version and the override supplies the module"
 	case ov.Registry != "":

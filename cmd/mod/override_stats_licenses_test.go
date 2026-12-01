@@ -101,7 +101,78 @@ func TestLicenses_CheckFailsOnOverriddenModulesEvenWithAllowUnknown(t *testing.T
 
 	err := licensesCmd.RunE(licensesCmd, nil)
 	require.EqualError(t, err, "license policy violation: 2 of 5 modules failed the check\n"+
-		"  - forked@: overridden: source not from the registry\n"+
+		"  - forked: overridden: source not from the registry\n"+
 		"  - viareg@1.0.0: overridden: source not from the registry\n"+
-		"help: licenses are read from registry source.json; an overridden module's source is elsewhere, so bz cannot check it")
+		"help: licenses are read from registry source.json; an overridden module's source is elsewhere, so bz cannot check it; pass --allow-overridden to accept them unchecked")
+}
+
+func TestLicenses_AllowOverriddenAcceptsThemAndSaysHowMany(t *testing.T) {
+	setupStatsLicensesOverrides(t)
+	var buf bytes.Buffer
+	licensesCmd.SetOut(&buf)
+	licensesCheck, licensesAllow, licensesAllowOverridden = true, "MIT,Apache-2.0,BSD-3-Clause", true
+	t.Cleanup(func() {
+		licensesCmd.SetOut(os.Stdout)
+		licensesCheck, licensesAllow, licensesAllowOverridden, licensesJSON = false, "", false, false
+	})
+
+	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
+	assert.Equal(t, "\u2713 3 of 5 module licenses satisfy the policy; 2 overridden accepted by --allow-overridden\n", buf.String())
+
+	buf.Reset()
+	licensesJSON = true
+	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
+	assert.Contains(t, buf.String(), `"check": {`)
+	assert.Contains(t, buf.String(), `"overridden_accepted": 2`)
+	assert.Contains(t, buf.String(), `"unknown_accepted": 0`)
+}
+
+func TestStatsAndLicenses_VersionlessOverridesFollowTheLookupRule(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{
+		"multi":  {Versions: []string{"1.0.0"}, License: "MIT"},
+		"pinned": {Versions: []string{"2.0.0"}, License: "Apache-2.0", Deps: map[string][]string{"2.0.0": {"leaf@1.0.0"}}},
+		"leaf":   {Versions: []string{"1.0.0"}},
+	})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "multi")
+bazel_dep(name = "pinned")
+multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+single_version_override(module_name = "pinned", version = "2.0.0")
+`})
+	var buf bytes.Buffer
+	statsCmd.SetOut(&buf)
+	licensesCmd.SetOut(&buf)
+	statsJSON = true
+	t.Cleanup(func() {
+		statsCmd.SetOut(os.Stdout)
+		licensesCmd.SetOut(os.Stdout)
+		statsJSON, licensesJSON = false, false
+	})
+
+	require.NoError(t, statsCmd.RunE(statsCmd, nil))
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":1,"total_modules":2,"max_depth":2,"dev_dependencies":0,"overridden":["multi (multiple_version)"]}`, buf.String())
+
+	buf.Reset()
+	licensesJSON = true
+	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
+	assert.JSONEq(t, `{"modules":[
+		{"name":"multi","version":"","license":"","override":"multiple_version"},
+		{"name":"pinned","version":"","license":"Apache-2.0"}],
+		"summary":{"Apache-2.0":1},"unchecked":0,"overridden":1}`, buf.String())
+}
+
+func TestStats_OverriddenModuleUnderTwoRepoNamesIsListedOnce(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "forked", repo_name = "one")
+bazel_dep(name = "forked", repo_name = "two")
+git_override(module_name = "forked", remote = "https://example.com/f.git", commit = "0123456789abcdef")
+`})
+	var buf bytes.Buffer
+	statsCmd.SetOut(&buf)
+	statsJSON = true
+	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsJSON = false })
+
+	require.NoError(t, statsCmd.RunE(statsCmd, nil))
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":0,"max_depth":0,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
 }

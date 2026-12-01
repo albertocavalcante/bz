@@ -190,12 +190,12 @@ func TestLicensesCmd_JSONComposesWithSummaryAndCheck(t *testing.T) {
 		"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],
 		"summary":{"MIT":1,"GPL-3.0":1},
 		"unchecked":0,"overridden":0,
-		"check":{"passed":false,"total":2,"unknown_accepted":0,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
+		"check":{"passed":false,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
 	}`, stdout)
 
 	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, summary: true, allow: "MIT,GPL-3.0"})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"violations":[]}}`, stdout)
+	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
 }
 
 func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
@@ -208,7 +208,7 @@ func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
 		require.NoError(t, err)
 		switch {
 		case o.check:
-			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0,"check":{"passed":true,"total":0,"unknown_accepted":0,"violations":[]}}`, stdout)
+			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0,"check":{"passed":true,"total":0,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
 		case o.summary:
 			assert.JSONEq(t, `{"summary":{},"unchecked":0,"overridden":0}`, stdout)
 		default:
