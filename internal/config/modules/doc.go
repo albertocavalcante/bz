@@ -20,7 +20,7 @@
 //	    description = "Mirror essential modules to internal registry",
 //	    origin = bcr,
 //	    destination = internal,
-//	    modules = glob(["rules_*", "bazel_skylib"]),
+//	    modules = ["rules_go", "bazel_skylib"],
 //	    versions = sync.latest(count = 3),
 //	    transformations = [
 //	        sync.rewrite_source_urls(

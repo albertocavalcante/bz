@@ -542,3 +542,13 @@ func TestLoader_RemovedConfigDefaultsHasHelp(t *testing.T) {
 
 	require.EqualError(t, err, "executing config file: "+configPath+":2:1: undefined: config\n  help: config.defaults() was removed; set defaults in .bzconfig.toml")
 }
+
+func TestLoader_GlobIsNotAvailable(t *testing.T) {
+	t.Parallel()
+	configPath := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(configPath, []byte("mods = glob([\"rules_*\"])\n"), 0o644))
+
+	_, err := NewLoader().Load(configPath)
+
+	require.EqualError(t, err, "executing config file: "+configPath+":1:8: undefined: glob")
+}
