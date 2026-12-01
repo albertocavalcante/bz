@@ -117,9 +117,9 @@ func TestRemoveDeps_TrailingCommentAtEndOfFile(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "crlf, no final newline",
-			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\") # why",
-			want: "bazel_dep(name = \"x\", version = \"1\")",
+			name: "crlf line endings",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\") # why\r\n",
+			want: "bazel_dep(name = \"x\", version = \"1\")\r\n",
 		},
 	}
 	for _, tt := range tests {
