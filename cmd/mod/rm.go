@@ -133,37 +133,41 @@ func runRm(cmd *cobra.Command, args []string) error {
 // for the module the user meant.
 func missingModulesError(declared, args []string, found map[string]bool, file string) error {
 	var missing, hints []string
+	unsuggested := false
 	for _, arg := range args {
 		if found[arg] || slices.Contains(missing, arg) {
 			continue
 		}
 		missing = append(missing, arg)
-		base, _, _ := strings.Cut(arg, "@")
-		candidates := registry.FindSuggestions(base, declared, 1)
-		if slices.Contains(declared, base) {
-			candidates = []string{base}
+		base, _, hasVersion := strings.Cut(arg, "@")
+		match := ""
+		if i := slices.IndexFunc(declared, func(d string) bool { return strings.EqualFold(d, base) }); i >= 0 {
+			match = declared[i]
+		} else if s := registry.FindSuggestions(base, declared, 1); len(s) > 0 {
+			match = s[0]
 		}
-		for _, c := range candidates {
-			if !slices.Contains(hints, c) {
-				hints = append(hints, c)
-			}
+		if match == "" {
+			unsuggested = true
+			continue
 		}
+		hint := fmt.Sprintf("did you mean %q instead of %q?", match, arg)
+		if hasVersion {
+			hint += " Name the module without a version"
+		}
+		hints = append(hints, hint)
 	}
 	if len(missing) == 0 {
 		return nil
 	}
-	quote := func(names []string) string {
-		q := make([]string, len(names))
-		for i, n := range names {
-			q[i] = fmt.Sprintf("%q", n)
-		}
-		return strings.Join(q, ", ")
+	if unsuggested || len(hints) == 0 {
+		hints = append(hints, "run `bz mod list` to see declared dependencies")
 	}
-	help := "run `bz mod list` to see declared dependencies"
-	if len(hints) > 0 {
-		help = "did you mean " + quote(hints) + "? Name the module without a version"
+	quoted := make([]string, len(missing))
+	for i, n := range missing {
+		quoted[i] = fmt.Sprintf("%q", n)
 	}
-	return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nnote: nothing was removed\nhelp: %s", quote(missing), file, help)
+	return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nnote: nothing was removed\nhelp: %s",
+		strings.Join(quoted, ", "), file, strings.Join(hints, "; "))
 }
 
 // depInfo is a bazel_dep to remove and where it is declared.
