@@ -38,12 +38,6 @@ type DepsListedMsg struct {
 	MissingModule bool
 }
 
-// DepAddedMsg is sent when a dependency is successfully added
-type DepAddedMsg struct {
-	Name    string
-	Version string
-}
-
 // ModuleInitializedMsg is sent when MODULE.bazel is initialized.
 type ModuleInitializedMsg struct {
 	Name    string

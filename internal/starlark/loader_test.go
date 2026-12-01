@@ -2,6 +2,7 @@ package starlark
 
 import (
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -19,35 +20,10 @@ func TestNewLoader_Defaults(t *testing.T) {
 	assert.NotNil(t, l.loading)
 	assert.NotNil(t, l.predeclared)
 	assert.Equal(t, defaultFileOptions, l.fileOptions)
-	assert.Empty(t, l.searchPaths)
-	assert.Nil(t, l.fsys)
 }
 
 func TestNewLoader_WithOptions(t *testing.T) {
 	t.Parallel()
-
-	t.Run("WithSearchPaths", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(WithSearchPaths("/a", "/b"))
-		assert.Equal(t, []string{"/a", "/b"}, l.searchPaths)
-	})
-
-	t.Run("WithSearchPaths appends", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(
-			WithSearchPaths("/a"),
-			WithSearchPaths("/b", "/c"),
-		)
-		assert.Equal(t, []string{"/a", "/b", "/c"}, l.searchPaths)
-	})
-
-	t.Run("WithFS", func(t *testing.T) {
-		t.Parallel()
-		fsys := fstest.MapFS{}
-		l := NewLoader(WithFS(fsys, "/root"))
-		assert.NotNil(t, l.fsys)
-		assert.Equal(t, "/root", l.fsysRoot)
-	})
 
 	t.Run("WithLoaderPredeclared", func(t *testing.T) {
 		t.Parallel()
@@ -79,9 +55,9 @@ tags = ["go", "starlark"]
 		},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
-	globals, err := l.loadFile(&starlark.Thread{}, "/config.star")
+	globals, err := l.loadFile(&starlark.Thread{}, root+"/config.star")
 	require.NoError(t, err)
 
 	name, ok := globals["name"].(starlark.String)
@@ -111,12 +87,9 @@ func TestLoader_LoadFile_WithPredeclared(t *testing.T) {
 		"BASE": starlark.MakeInt(100),
 	}
 
-	l := NewLoader(
-		WithFS(fsys, "/"),
-		WithLoaderPredeclared(predeclared),
-	)
+	l, root := treeLoader(t, fsys, WithLoaderPredeclared(predeclared))
 
-	globals, err := l.loadFile(&starlark.Thread{}, "/use_predeclared.star")
+	globals, err := l.loadFile(&starlark.Thread{}, root+"/use_predeclared.star")
 	require.NoError(t, err)
 
 	result, ok := globals["result"].(starlark.Int)
@@ -134,9 +107,9 @@ func TestLoader_LoadFile_SyntaxError(t *testing.T) {
 		},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
-	_, err := l.loadFile(&starlark.Thread{}, "/bad.star")
+	_, err := l.loadFile(&starlark.Thread{}, root+"/bad.star")
 	require.Error(t, err)
 
 	// Should be wrapped as our Error type
@@ -153,9 +126,9 @@ func TestLoader_LoadFile_RuntimeError(t *testing.T) {
 		},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
-	_, err := l.loadFile(&starlark.Thread{}, "/runtime.star")
+	_, err := l.loadFile(&starlark.Thread{}, root+"/runtime.star")
 	require.Error(t, err)
 }
 
@@ -163,9 +136,9 @@ func TestLoader_LoadFile_FileNotFound(t *testing.T) {
 	t.Parallel()
 
 	fsys := fstest.MapFS{}
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
-	_, err := l.loadFile(&starlark.Thread{}, "/nonexistent.star")
+	_, err := l.loadFile(&starlark.Thread{}, root+"/nonexistent.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nonexistent.star")
 }
@@ -180,15 +153,15 @@ func TestLoader_Cache_SameFileLoadedOnce(t *testing.T) {
 		},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
 	// First load
-	globals1, err := l.loadFile(&starlark.Thread{}, "/cached.star")
+	globals1, err := l.loadFile(&starlark.Thread{}, root+"/cached.star")
 	require.NoError(t, err)
 	loadCount++
 
 	// Second load should return cached result
-	globals2, err := l.loadFile(&starlark.Thread{}, "/cached.star")
+	globals2, err := l.loadFile(&starlark.Thread{}, root+"/cached.star")
 	require.NoError(t, err)
 
 	// Same globals object should be returned
@@ -210,41 +183,16 @@ func TestLoader_Cache_ErrorIsCached(t *testing.T) {
 		},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
 	// First load fails
-	_, err1 := l.loadFile(&starlark.Thread{}, "/err.star")
+	_, err1 := l.loadFile(&starlark.Thread{}, root+"/err.star")
 	require.Error(t, err1)
 
 	// Second load should return the same cached error
-	_, err2 := l.loadFile(&starlark.Thread{}, "/err.star")
+	_, err2 := l.loadFile(&starlark.Thread{}, root+"/err.star")
 	require.Error(t, err2)
 	assert.Equal(t, err1.Error(), err2.Error())
-}
-
-func TestLoader_ClearCache_WithLoadedFile(t *testing.T) {
-	t.Parallel()
-
-	fsys := fstest.MapFS{
-		"clear.star": &fstest.MapFile{
-			Data: []byte(`x = 1`),
-		},
-	}
-
-	l := NewLoader(WithFS(fsys, "/"))
-
-	_, err := l.loadFile(&starlark.Thread{}, "/clear.star")
-	require.NoError(t, err)
-
-	l.mu.Lock()
-	assert.Len(t, l.cache, 1)
-	l.mu.Unlock()
-
-	l.ClearCache()
-
-	l.mu.Lock()
-	assert.Len(t, l.cache, 0)
-	l.mu.Unlock()
 }
 
 func TestLoader_CycleDetection_SimulatedCycle(t *testing.T) {
@@ -273,11 +221,11 @@ func TestLoader_ThreadSafety(t *testing.T) {
 		"d.star": &fstest.MapFile{Data: []byte(`d = 4`)},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
 	var wg sync.WaitGroup
 	errs := make([]error, 4)
-	files := []string{"/a.star", "/b.star", "/c.star", "/d.star"}
+	files := []string{root + "/a.star", root + "/b.star", root + "/c.star", root + "/d.star"}
 
 	for i, f := range files {
 		wg.Add(1)
@@ -306,11 +254,11 @@ func TestLoader_Cache_SequentialSameFile(t *testing.T) {
 		"shared.star": &fstest.MapFile{Data: []byte(`x = 42`)},
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
 	// Load the same file multiple times sequentially
 	for i := 0; i < 5; i++ {
-		globals, err := l.loadFile(&starlark.Thread{}, "/shared.star")
+		globals, err := l.loadFile(&starlark.Thread{}, root+"/shared.star")
 		require.NoError(t, err, "load attempt %d failed", i)
 
 		x, ok := globals["x"].(starlark.Int)
@@ -340,14 +288,14 @@ func TestLoader_ConcurrentLoadDifferentFiles_NoRace(t *testing.T) {
 		}
 	}
 
-	l := NewLoader(WithFS(fsys, "/"))
+	l, root := treeLoader(t, fsys)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			name := "/file" + string(rune('a'+idx)) + ".star"
+			name := root + "/file" + string(rune('a'+idx)) + ".star"
 			_, _ = l.loadFile(&starlark.Thread{}, name)
 		}(i)
 	}
@@ -373,27 +321,12 @@ def helper():
 	}
 
 	interp := New()
-	globals, err := interp.ExecFileWithFS(fsys, "main.star")
+	globals, err := execFS(t, interp, fsys, "main.star")
 	require.NoError(t, err)
 
 	result, ok := globals["result"].(starlark.String)
 	require.True(t, ok)
 	assert.Equal(t, "helped", string(result))
-}
-
-func TestLoader_ReadFile_FromFS(t *testing.T) {
-	t.Parallel()
-
-	content := []byte("x = 1\n")
-	fsys := fstest.MapFS{
-		"test.star": &fstest.MapFile{Data: content},
-	}
-
-	l := NewLoader(WithFS(fsys, "/"))
-
-	data, err := l.readFile("/test.star")
-	require.NoError(t, err)
-	assert.Equal(t, content, data)
 }
 
 func TestLoader_ReadFile_FromRealFS(t *testing.T) {
@@ -422,19 +355,6 @@ func TestLoader_ReadFile_NotFound(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestLoader_FileExists_WithFS(t *testing.T) {
-	t.Parallel()
-
-	fsys := fstest.MapFS{
-		"exists.star": &fstest.MapFile{Data: []byte("x = 1")},
-	}
-
-	l := NewLoader(WithFS(fsys, "/"))
-
-	assert.True(t, l.fileExists("/exists.star"))
-	assert.False(t, l.fileExists("/missing.star"))
-}
-
 func TestLoader_FileExists_RealFS(t *testing.T) {
 	t.Parallel()
 
@@ -446,59 +366,6 @@ func TestLoader_FileExists_RealFS(t *testing.T) {
 
 	assert.True(t, l.fileExists(filePath))
 	assert.False(t, l.fileExists(dir+"/missing.star"))
-}
-
-func TestLoader_ToFSPath(t *testing.T) {
-	t.Parallel()
-
-	t.Run("with root", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(WithFS(fstest.MapFS{}, "/home/user/project"))
-		path, err := l.toFSPath("/home/user/project/config.star")
-		require.NoError(t, err)
-		assert.Equal(t, "config.star", path)
-	})
-
-	t.Run("with nested path", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(WithFS(fstest.MapFS{}, "/home/user/project"))
-		path, err := l.toFSPath("/home/user/project/lib/utils.star")
-		require.NoError(t, err)
-		assert.Equal(t, "lib/utils.star", path)
-	})
-
-	t.Run("without root", func(t *testing.T) {
-		t.Parallel()
-		l := NewLoader(WithFS(fstest.MapFS{}, ""))
-		path, err := l.toFSPath("/config.star")
-		require.NoError(t, err)
-		assert.Equal(t, "config.star", path)
-	})
-}
-
-func TestLoader_SearchPaths(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	libDir := dir + "/libs"
-	require.NoError(t, mkdirAll(libDir))
-	require.NoError(t, writeTestFile(libDir+"/utils.star", []byte(`
-def add(a, b):
-    return a + b
-`)))
-	require.NoError(t, writeTestFile(dir+"/main.star", []byte(`
-load("utils.star", "add")
-result = add(1, 2)
-`)))
-
-	interp := New(WithSearchPath(libDir))
-	globals, err := interp.ExecFile(dir + "/main.star")
-	require.NoError(t, err)
-
-	result, ok := globals["result"].(starlark.Int)
-	require.True(t, ok)
-	v, _ := result.Int64()
-	assert.Equal(t, int64(3), v)
 }
 
 func TestLoader_Load_ModuleNotFound(t *testing.T) {
@@ -514,7 +381,7 @@ func TestLoader_Load_ModuleNotFound(t *testing.T) {
 	}
 
 	interp := New()
-	_, err := interp.ExecFileWithFS(fsys, "missing_dep.star")
+	_, err := execFS(t, interp, fsys, "missing_dep.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nonexistent.star")
 }
@@ -539,7 +406,7 @@ def greet(name):
 	}
 
 	interp := New()
-	globals, err := interp.ExecFileWithFS(fsys, "main.star")
+	globals, err := execFS(t, interp, fsys, "main.star")
 	require.NoError(t, err)
 
 	msg, ok := globals["msg"].(starlark.String)
@@ -552,7 +419,15 @@ func writeTestFile(path string, content []byte) error {
 	return os.WriteFile(path, content, 0o644)
 }
 
-// mkdirAll is a helper to create directories.
-func mkdirAll(path string) error {
-	return os.MkdirAll(path, 0o755)
+// treeLoader writes fsys to a temporary directory and returns a loader plus
+// that directory, so tests use the production file system path.
+func treeLoader(t *testing.T, fsys fstest.MapFS, opts ...LoaderOption) (*Loader, string) {
+	t.Helper()
+	root := t.TempDir()
+	for path, file := range fsys {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, file.Data, 0o644))
+	}
+	return NewLoader(opts...), root
 }

@@ -33,7 +33,7 @@ func TestSetDepVersion_RefusesInvalidVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in := []byte(src)
-			got, changed, err := SetDepVersion(in, "a", tc.version)
+			got, changed, err := setDepVersion(in, VersionEdit{Name: "a", Version: tc.version})
 			require.EqualError(t, err, tc.want)
 			assert.False(t, changed)
 			var invalid *InvalidDepError

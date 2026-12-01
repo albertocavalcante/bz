@@ -22,11 +22,6 @@ func TestPathBuilders(t *testing.T) {
 			expected: "modules/rules_go/metadata.json",
 		},
 		{
-			name:     "VersionPath",
-			fn:       func() string { return VersionPath("rules_go", "0.50.0") },
-			expected: "modules/rules_go/0.50.0",
-		},
-		{
 			name:     "ModuleBazelPath",
 			fn:       func() string { return ModuleBazelPath("rules_go", "0.50.0") },
 			expected: "modules/rules_go/0.50.0/MODULE.bazel",

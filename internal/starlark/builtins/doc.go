@@ -6,7 +6,6 @@
 //   - env: Access to environment variables with optional defaults
 //   - print: Output function (customizable per interpreter)
 //   - fail: Error raising function for validation failures
-//   - struct: Helper functions for creating Starlark structs
 //
 // Usage:
 //

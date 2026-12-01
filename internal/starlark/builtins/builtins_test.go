@@ -27,7 +27,6 @@ func TestEnv(t *testing.T) {
 	tests := []struct {
 		name     string
 		code     string
-		prefixes []string
 		expected string
 		wantErr  string
 	}{
@@ -56,27 +55,11 @@ func TestEnv(t *testing.T) {
 			code:     `env("BZ_TEST_EMPTY")`,
 			expected: "",
 		},
-		{
-			name:     "prefix restriction allowed",
-			code:     `env("BZ_TEST_VAR")`,
-			prefixes: []string{"BZ_"},
-			expected: "test_value",
-		},
-		{
-			name:     "prefix restriction denied",
-			code:     `env("HOME")`,
-			prefixes: []string{"BZ_"},
-			wantErr:  "not allowed",
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
-
-			if len(tt.prefixes) > 0 {
-				SetEnvAllowedPrefixes(thread, tt.prefixes)
-			}
 
 			globals := starlark.StringDict{"env": Env}
 
@@ -95,26 +78,6 @@ func TestEnv(t *testing.T) {
 			assert.Equal(t, tt.expected, s)
 		})
 	}
-}
-
-func TestEnvAllowedPrefixes(t *testing.T) {
-	t.Parallel()
-	t.Run("set and get prefixes", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		prefixes := []string{"BZ_", "BAZEL_"}
-
-		SetEnvAllowedPrefixes(thread, prefixes)
-		retrieved := GetEnvAllowedPrefixes(thread)
-
-		assert.Equal(t, prefixes, retrieved)
-	})
-
-	t.Run("get prefixes when not set", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		assert.Nil(t, GetEnvAllowedPrefixes(thread))
-	})
 }
 
 func TestPrint(t *testing.T) {
@@ -152,9 +115,9 @@ func TestPrint(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
 
 			var captured string
-			SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+			thread.Print = func(_ *starlark.Thread, msg string) {
 				captured = msg
-			})
+			}
 
 			globals := starlark.StringDict{"print": Print}
 
@@ -165,47 +128,22 @@ func TestPrint(t *testing.T) {
 	}
 }
 
-func TestPrintFunc(t *testing.T) {
-	t.Run("set and get print func", func(t *testing.T) {
-		thread := &starlark.Thread{Name: "test"}
+func TestPrint_DefaultsToStdout(t *testing.T) {
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w
+	t.Cleanup(func() { os.Stdout = oldStdout })
 
-		called := false
-		fn := func(_ *starlark.Thread, _ string) {
-			called = true
-		}
+	thread := &starlark.Thread{Name: "test"}
+	_, err = starlark.Eval(thread, "test.star", `print("stdout test")`, starlark.StringDict{"print": Print})
+	require.NoError(t, err)
 
-		SetPrintFunc(thread, fn)
-		retrieved := GetPrintFunc(thread)
-
-		require.NotNil(t, retrieved)
-		retrieved(thread, "test")
-		assert.True(t, called)
-	})
-
-	t.Run("get print func when not set", func(t *testing.T) {
-		thread := &starlark.Thread{Name: "test"}
-		assert.Nil(t, GetPrintFunc(thread))
-	})
-
-	t.Run("default print to stdout", func(t *testing.T) {
-		// Capture stdout
-		oldStdout := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		thread := &starlark.Thread{Name: "test"}
-		globals := starlark.StringDict{"print": Print}
-
-		_, err := starlark.Eval(thread, "test.star", `print("stdout test")`, globals)
-		require.NoError(t, err)
-
-		w.Close()
-		os.Stdout = oldStdout
-
-		buf := make([]byte, 1024)
-		n, _ := r.Read(buf)
-		assert.Contains(t, string(buf[:n]), "stdout test")
-	})
+	require.NoError(t, w.Close())
+	os.Stdout = oldStdout
+	buf := make([]byte, 1024)
+	n, _ := r.Read(buf)
+	assert.Equal(t, "stdout test\n", string(buf[:n]))
 }
 
 func TestFail(t *testing.T) {
@@ -255,183 +193,6 @@ func TestFail(t *testing.T) {
 	}
 }
 
-func TestIsFailError(t *testing.T) {
-	t.Parallel()
-	t.Run("is fail error", func(t *testing.T) {
-		t.Parallel()
-		err := &FailError{Message: "test"}
-		assert.True(t, IsFailError(err))
-	})
-
-	t.Run("is not fail error", func(t *testing.T) {
-		t.Parallel()
-		err := errors.New("regular error")
-		assert.False(t, IsFailError(err))
-	})
-}
-
-func TestStruct(t *testing.T) {
-	t.Parallel()
-	t.Run("NewStruct", func(t *testing.T) {
-		t.Parallel()
-		s := NewStruct("module", map[string]starlark.Value{
-			"name":    starlark.String("rules_go"),
-			"version": starlark.String("0.50.0"),
-		})
-
-		name, err := s.Attr("name")
-		require.NoError(t, err)
-		assert.Equal(t, starlark.String("rules_go"), name)
-
-		version, err := s.Attr("version")
-		require.NoError(t, err)
-		assert.Equal(t, starlark.String("0.50.0"), version)
-	})
-
-	t.Run("StructBuilder", func(t *testing.T) {
-		t.Parallel()
-		s := NewStructBuilder("config").
-			Set("name", "test").
-			Set("count", 42).
-			Set("enabled", true).
-			Set("tags", []string{"a", "b"}).
-			Build()
-
-		name, _ := s.Attr("name")
-		assert.Equal(t, starlark.String("test"), name)
-
-		count, _ := s.Attr("count")
-		countInt, _ := count.(starlark.Int).Int64()
-		assert.Equal(t, int64(42), countInt)
-
-		enabled, _ := s.Attr("enabled")
-		assert.Equal(t, starlark.Bool(true), enabled)
-
-		tags, _ := s.Attr("tags")
-		tagsList := tags.(*starlark.List)
-		assert.Equal(t, 2, tagsList.Len())
-	})
-
-	t.Run("StructBuilder SetValue", func(t *testing.T) {
-		t.Parallel()
-		nested := NewStruct("inner", map[string]starlark.Value{
-			"x": starlark.MakeInt(1),
-		})
-
-		s := NewStructBuilder("outer").
-			SetValue("inner", nested).
-			Build()
-
-		inner, _ := s.Attr("inner")
-		assert.NotNil(t, inner)
-	})
-}
-
-func TestToStarlarkValue(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		input    any
-		expected starlark.Value
-	}{
-		{"nil", nil, starlark.None},
-		{"bool true", true, starlark.Bool(true)},
-		{"bool false", false, starlark.Bool(false)},
-		{"int", 42, starlark.MakeInt(42)},
-		{"int64", int64(42), starlark.MakeInt64(42)},
-		{"float64", 3.14, starlark.Float(3.14)},
-		{"string", "hello", starlark.String("hello")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := ToStarlarkValue(tt.input)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-
-	t.Run("string slice", func(t *testing.T) {
-		t.Parallel()
-		result := ToStarlarkValue([]string{"a", "b"})
-		list := result.(*starlark.List)
-		assert.Equal(t, 2, list.Len())
-		s0, _ := starlark.AsString(list.Index(0))
-		assert.Equal(t, "a", s0)
-	})
-
-	t.Run("interface slice", func(t *testing.T) {
-		t.Parallel()
-		result := ToStarlarkValue([]any{"a", 1, true})
-		list := result.(*starlark.List)
-		assert.Equal(t, 3, list.Len())
-	})
-
-	t.Run("map", func(t *testing.T) {
-		t.Parallel()
-		result := ToStarlarkValue(map[string]any{
-			"key": "value",
-		})
-		dict := result.(*starlark.Dict)
-		val, found, _ := dict.Get(starlark.String("key"))
-		assert.True(t, found)
-		assert.Equal(t, starlark.String("value"), val)
-	})
-
-	t.Run("starlark value passthrough", func(t *testing.T) {
-		t.Parallel()
-		original := starlark.String("test")
-		result := ToStarlarkValue(original)
-		assert.Equal(t, original, result)
-	})
-}
-
-func TestFromStarlarkValue(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		input    starlark.Value
-		expected any
-	}{
-		{"none", starlark.None, nil},
-		{"bool true", starlark.Bool(true), true},
-		{"bool false", starlark.Bool(false), false},
-		{"int", starlark.MakeInt(42), int64(42)},
-		{"float", starlark.Float(3.14), 3.14},
-		{"string", starlark.String("hello"), "hello"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := FromStarlarkValue(tt.input)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-
-	t.Run("list", func(t *testing.T) {
-		t.Parallel()
-		list := starlark.NewList([]starlark.Value{
-			starlark.String("a"),
-			starlark.MakeInt(1),
-		})
-		result := FromStarlarkValue(list)
-		slice := result.([]any)
-		assert.Equal(t, "a", slice[0])
-		assert.Equal(t, int64(1), slice[1])
-	})
-
-	t.Run("dict", func(t *testing.T) {
-		t.Parallel()
-		dict := starlark.NewDict(1)
-		_ = dict.SetKey(starlark.String("key"), starlark.String("value"))
-
-		result := FromStarlarkValue(dict)
-		m := result.(map[string]any)
-		assert.Equal(t, "value", m["key"])
-	})
-}
-
 // --- Additional edge case tests ---
 
 func TestEnv_MissingNameArg(t *testing.T) {
@@ -469,22 +230,6 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	require.True(t, ok)
 	v, _ := i.Int64()
 	assert.Equal(t, int64(42), v)
-}
-
-func TestEnv_MultiplePrefixesAllowed(t *testing.T) {
-	t.Setenv("BAZEL_TEST_KEY", "bazel_val")
-
-	thread := &starlark.Thread{Name: "test"}
-	SetEnvAllowedPrefixes(thread, []string{"BZ_", "BAZEL_"})
-
-	globals := starlark.StringDict{"env": Env}
-
-	result, err := starlark.Eval(thread, "test.star", `env("BAZEL_TEST_KEY")`, globals)
-	require.NoError(t, err)
-
-	s, ok := starlark.AsString(result)
-	require.True(t, ok)
-	assert.Equal(t, "bazel_val", s)
 }
 
 func TestEnv_NoPrefixes_AllowsAll(t *testing.T) {
@@ -562,9 +307,9 @@ func TestPrint_WithKwargs(t *testing.T) {
 	thread := &starlark.Thread{Name: "test"}
 
 	var captured string
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+	thread.Print = func(_ *starlark.Thread, msg string) {
 		captured = msg
-	})
+	}
 
 	globals := starlark.StringDict{"print": Print}
 
@@ -580,9 +325,9 @@ func TestPrint_WithList(t *testing.T) {
 	thread := &starlark.Thread{Name: "test"}
 
 	var captured string
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+	thread.Print = func(_ *starlark.Thread, msg string) {
 		captured = msg
-	})
+	}
 
 	globals := starlark.StringDict{"print": Print}
 
@@ -595,7 +340,7 @@ func TestPrint_ReturnsNone(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	SetPrintFunc(thread, func(_ *starlark.Thread, _ string) {})
+	thread.Print = func(_ *starlark.Thread, _ string) {}
 
 	globals := starlark.StringDict{"print": Print}
 
@@ -604,131 +349,12 @@ func TestPrint_ReturnsNone(t *testing.T) {
 	assert.Equal(t, starlark.None, result)
 }
 
-func TestStruct_EmptyFields(t *testing.T) {
-	t.Parallel()
-
-	s := NewStruct("empty", map[string]starlark.Value{})
-	assert.NotNil(t, s)
-	names := s.AttrNames()
-	assert.Empty(t, names)
-}
-
-func TestStructBuilder_ChainedSets(t *testing.T) {
-	t.Parallel()
-
-	s := NewStructBuilder("person").
-		Set("name", "Alice").
-		Set("age", 30).
-		Set("active", true).
-		Build()
-
-	name, err := s.Attr("name")
-	require.NoError(t, err)
-	assert.Equal(t, starlark.String("Alice"), name)
-
-	age, err := s.Attr("age")
-	require.NoError(t, err)
-	ageInt, _ := age.(starlark.Int).Int64()
-	assert.Equal(t, int64(30), ageInt)
-
-	active, err := s.Attr("active")
-	require.NoError(t, err)
-	assert.Equal(t, starlark.Bool(true), active)
-}
-
-func TestStructBuilder_SetNil(t *testing.T) {
-	t.Parallel()
-
-	s := NewStructBuilder("test").
-		Set("null_field", nil).
-		Build()
-
-	val, err := s.Attr("null_field")
-	require.NoError(t, err)
-	assert.Equal(t, starlark.None, val)
-}
-
-func TestStructBuilder_OverwriteField(t *testing.T) {
-	t.Parallel()
-
-	s := NewStructBuilder("test").
-		Set("x", 1).
-		Set("x", 2). // overwrite
-		Build()
-
-	val, err := s.Attr("x")
-	require.NoError(t, err)
-	i, _ := val.(starlark.Int).Int64()
-	assert.Equal(t, int64(2), i)
-}
-
-func TestToStarlarkValue_FallbackToString(t *testing.T) {
-	t.Parallel()
-
-	// Unsupported type falls back to string representation
-	type custom struct{ X int }
-	result := ToStarlarkValue(custom{X: 42})
-	s, ok := result.(starlark.String)
-	require.True(t, ok)
-	assert.Contains(t, string(s), "42")
-}
-
-func TestFromStarlarkValue_UnknownType(t *testing.T) {
-	t.Parallel()
-
-	// A custom starlark value type should be returned as-is
-	type customValue struct{ starlark.Value }
-	cv := &customValue{Value: starlark.String("inner")}
-	result := FromStarlarkValue(cv)
-	assert.Equal(t, cv, result)
-}
-
-func TestFromStarlarkValue_DictWithNonStringKey(t *testing.T) {
-	t.Parallel()
-
-	dict := starlark.NewDict(1)
-	_ = dict.SetKey(starlark.MakeInt(1), starlark.String("value"))
-
-	result := FromStarlarkValue(dict)
-	// Non-string keys are silently skipped in FromStarlarkValue
-	m, ok := result.(map[string]any)
-	require.True(t, ok)
-	assert.Empty(t, m)
-}
-
 func TestAll_NoNilValues(t *testing.T) {
 	t.Parallel()
 
 	all := All()
 	for name, val := range all {
 		assert.NotNil(t, val, "builtin %q should not be nil", name)
-	}
-}
-
-func TestIsAllowedEnvVar(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		varName  string
-		prefixes []string
-		expected bool
-	}{
-		{"empty prefixes allows all", "HOME", nil, true},
-		{"matching prefix", "BZ_TOKEN", []string{"BZ_"}, true},
-		{"no matching prefix", "HOME", []string{"BZ_"}, false},
-		{"multiple prefixes match first", "BZ_X", []string{"BZ_", "BAZEL_"}, true},
-		{"multiple prefixes match second", "BAZEL_X", []string{"BZ_", "BAZEL_"}, true},
-		{"empty var name", "", []string{"BZ_"}, false},
-		{"exact prefix match", "BZ_", []string{"BZ_"}, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := isAllowedEnvVar(tt.varName, tt.prefixes)
-			assert.Equal(t, tt.expected, result)
-		})
 	}
 }
 
@@ -742,7 +368,7 @@ func TestPrint_EscapesControlCharactersKeepingLayout(t *testing.T) {
 	t.Parallel()
 	var got string
 	thread := &starlark.Thread{Name: "test"}
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) { got = msg })
+	thread.Print = func(_ *starlark.Thread, msg string) { got = msg }
 
 	_, err := starlark.Eval(thread, "test.star", `print("a\x1b[2Jb\nc\td")`, starlark.StringDict{"print": Print})
 

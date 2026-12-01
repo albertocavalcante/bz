@@ -66,12 +66,6 @@ func configureCompletionCmd() {
 	rootCmd.AddCommand(completionCmd)
 }
 
-// GetRootCmd returns the root command for completion generation.
-// This is exported for use by subpackages that need to set up completions.
-func GetRootCmd() *cobra.Command {
-	return rootCmd
-}
-
 // SetupCompletionOptions configures global completion behavior.
 func configureCompletionOptions() {
 	// Enable descriptions in completions where supported

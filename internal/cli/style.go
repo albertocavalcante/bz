@@ -22,9 +22,6 @@ var (
 
 	// StyleMuted is used for less important text (gray).
 	StyleMuted = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-
-	// StyleBold is used for emphasized text.
-	StyleBold = lipgloss.NewStyle().Bold(true)
 )
 
 // Success returns a green-colored string if colors are enabled.
@@ -52,11 +49,6 @@ func Muted(s string) string {
 	return StyleMuted.Render(s)
 }
 
-// Bold returns a bold string if styling is enabled.
-func Bold(s string) string {
-	return StyleBold.Render(s)
-}
-
 // SuccessIcon returns a green checkmark.
 func SuccessIcon() string {
 	return StyleSuccess.Render("\u2713")
@@ -65,14 +57,4 @@ func SuccessIcon() string {
 // ErrorIcon returns a red X mark.
 func ErrorIcon() string {
 	return StyleError.Render("\u2717")
-}
-
-// WarningIcon returns a yellow warning symbol.
-func WarningIcon() string {
-	return StyleWarning.Render("!")
-}
-
-// InfoIcon returns a blue info symbol.
-func InfoIcon() string {
-	return StyleInfo.Render("i")
 }

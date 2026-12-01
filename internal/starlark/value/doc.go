@@ -12,12 +12,6 @@
 //   - Unpacker: A helper for unpacking Starlark function arguments to Go types,
 //     with support for required and optional arguments.
 //
-//   - Type conversion utilities: Functions for converting between Go and Starlark
-//     types, including ToStarlark, FromStarlark, and various MustX extractors.
-//
-//   - WrapFunc: A helper for creating Starlark builtin functions from Go functions
-//     using struct tags for argument parsing.
-//
 // # Example Usage
 //
 // Creating a custom Starlark value:
@@ -37,15 +31,4 @@
 //	    v.Set("data", starlark.String(data))
 //	    return v
 //	}
-//
-// Creating a builtin function:
-//
-//	type FetchArgs struct {
-//	    URL  string `starlark:"url,required"`
-//	    Auth string `starlark:"auth"`
-//	}
-//
-//	builtin := value.WrapFunc("fetch", func(thread *starlark.Thread, args FetchArgs) (starlark.Value, error) {
-//	    // Implementation
-//	})
 package value

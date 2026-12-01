@@ -9,13 +9,13 @@ import (
 	"github.com/albertocavalcante/bz/internal/coord"
 )
 
-// FuzzSetDepVersion checks that SetDepVersion either refuses and leaves the
+// FuzzSetDepVersion checks that setDepVersion either refuses and leaves the
 // input alone, or changes only the contents of the named dependency's
 // version literal.
 func FuzzSetDepVersion(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src []byte, name, version string) {
 		orig := bytes.Clone(src)
-		res, _, err := SetDepVersion(src, name, version)
+		res, _, err := setDepVersion(src, VersionEdit{Name: name, Version: version})
 		if !bytes.Equal(src, orig) {
 			t.Fatal("input was modified")
 		}

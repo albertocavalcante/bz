@@ -4,7 +4,6 @@
 //   - A configurable interpreter with module and builtin registration
 //   - File loading with support for Starlark's load() statement
 //   - Cycle detection and caching for loaded modules
-//   - Go <-> Starlark type conversion utilities
 //   - Rich error formatting with source context
 //
 // # Basic Usage

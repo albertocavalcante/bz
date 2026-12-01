@@ -79,7 +79,7 @@ func TestDocsConfigExamples(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, "bz.star"), []byte(withPrelude(s.code)), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := NewLoader().WithWorkingDir(dir).Load("bz.star"); err != nil {
+				if _, err := (&Loader{workingDir: dir}).Load("bz.star"); err != nil {
 					t.Fatalf("%v\n%s", err, s.code)
 				}
 			})

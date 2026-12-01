@@ -1,7 +1,6 @@
 package builtins
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -29,12 +28,6 @@ type FailError struct {
 // which is untrusted input.
 func (e *FailError) Error() string {
 	return display.Escape(e.Message)
-}
-
-// IsFailError checks if an error was caused by the fail() builtin.
-func IsFailError(err error) bool {
-	var failErr *FailError
-	return errors.As(err, &failErr)
 }
 
 func failImpl(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {

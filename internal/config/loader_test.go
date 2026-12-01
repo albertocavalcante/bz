@@ -341,7 +341,7 @@ sync.workflow(
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader().WithWorkingDir(tmpDir)
+		loader := &Loader{workingDir: tmpDir}
 		cfg, err := loader.LoadDefault()
 		require.NoError(t, err)
 		require.Len(t, cfg.Workflows, 1)
@@ -370,7 +370,7 @@ sync.workflow(
 		err = os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader().WithWorkingDir(tmpDir)
+		loader := &Loader{workingDir: tmpDir}
 		cfg, err := loader.LoadDefault()
 		require.NoError(t, err)
 		require.Len(t, cfg.Workflows, 1)
@@ -417,7 +417,7 @@ sync.workflow(
 		err = os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader().WithWorkingDir(tmpDir)
+		loader := &Loader{workingDir: tmpDir}
 		cfg, err := loader.LoadDefault()
 		require.NoError(t, err)
 		require.Len(t, cfg.Workflows, 1)
@@ -427,7 +427,7 @@ sync.workflow(
 	t.Run("no config found", func(t *testing.T) {
 		t.Parallel()
 		tmpDir := t.TempDir()
-		loader := NewLoader().WithWorkingDir(tmpDir)
+		loader := &Loader{workingDir: tmpDir}
 		_, err := loader.LoadDefault()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no config file found")
@@ -499,14 +499,8 @@ func TestConvertFunctions(t *testing.T) {
 	})
 }
 
-func TestLoaderWithWorkingDir(t *testing.T) {
+func TestLoaderLoadDefaultResolvesFromWorkingDir(t *testing.T) {
 	t.Parallel()
-	t.Run("sets working directory", func(t *testing.T) {
-		t.Parallel()
-		loader := NewLoader().WithWorkingDir("/custom/path")
-		assert.Equal(t, "/custom/path", loader.workingDir)
-	})
-
 	t.Run("resolves relative paths from working dir", func(t *testing.T) {
 		t.Parallel()
 		tmpDir := t.TempDir()
@@ -526,7 +520,7 @@ sync.workflow(
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader().WithWorkingDir(tmpDir)
+		loader := &Loader{workingDir: tmpDir}
 		cfg, err := loader.Load("bz.star")
 		require.NoError(t, err)
 		require.Len(t, cfg.Workflows, 1)

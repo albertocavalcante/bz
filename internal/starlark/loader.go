@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -25,15 +24,6 @@ type Loader struct {
 	// loading tracks modules currently being loaded (for cycle detection)
 	loading map[string]bool
 
-	// searchPaths are directories to search for imports
-	searchPaths []string
-
-	// fsys is an optional filesystem for loading files (useful for testing)
-	fsys fs.FS
-
-	// fsysRoot is the root path that fsys is mounted at
-	fsysRoot string
-
 	// predeclared are globals available to all loaded files
 	predeclared starlark.StringDict
 
@@ -49,21 +39,6 @@ type cacheEntry struct {
 
 // LoaderOption configures a Loader.
 type LoaderOption func(*Loader)
-
-// WithSearchPaths adds directories to search for imports.
-func WithSearchPaths(paths ...string) LoaderOption {
-	return func(l *Loader) {
-		l.searchPaths = append(l.searchPaths, paths...)
-	}
-}
-
-// WithFS sets a filesystem for loading files.
-func WithFS(fsys fs.FS, root string) LoaderOption {
-	return func(l *Loader) {
-		l.fsys = fsys
-		l.fsysRoot = root
-	}
-}
 
 // WithLoaderPredeclared sets predeclared globals for loaded files.
 func WithLoaderPredeclared(predeclared starlark.StringDict) LoaderOption {
@@ -126,7 +101,7 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 		return filepath.Abs(filepath.Join(baseDir, module))
 	}
 
-	dirs := slices.Clone(l.searchPaths)
+	var dirs []string
 	if currentFile != "" {
 		dirs = append(dirs, filepath.Dir(currentFile))
 	}
@@ -154,31 +129,8 @@ const moduleNotFoundHelp = "the working directory is not searched; put the file 
 
 // fileExists checks if a file exists.
 func (l *Loader) fileExists(path string) bool {
-	if l.fsys != nil {
-		// Convert absolute path to relative for fs.FS
-		relPath, err := l.toFSPath(path)
-		if err != nil {
-			return false
-		}
-		_, err = fs.Stat(l.fsys, relPath)
-		return err == nil
-	}
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// toFSPath converts an absolute path to a path relative to the fsys root.
-func (l *Loader) toFSPath(absPath string) (string, error) {
-	if l.fsysRoot == "" {
-		// Assume the path is already relative or use as-is
-		return strings.TrimPrefix(absPath, "/"), nil
-	}
-	rel, err := filepath.Rel(l.fsysRoot, absPath)
-	if err != nil {
-		return "", err
-	}
-	// fs.FS uses forward slashes
-	return filepath.ToSlash(rel), nil
 }
 
 // loadFile loads a file by absolute path, using cache and cycle detection.
@@ -239,19 +191,5 @@ func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.Strin
 
 // readFile reads a file's content.
 func (l *Loader) readFile(absPath string) ([]byte, error) {
-	if l.fsys != nil {
-		relPath, err := l.toFSPath(absPath)
-		if err != nil {
-			return nil, err
-		}
-		return fs.ReadFile(l.fsys, relPath)
-	}
 	return os.ReadFile(absPath)
-}
-
-// ClearCache clears the module cache.
-func (l *Loader) ClearCache() {
-	l.mu.Lock()
-	l.cache = make(map[string]*cacheEntry)
-	l.mu.Unlock()
 }

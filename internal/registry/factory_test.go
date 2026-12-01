@@ -104,62 +104,6 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestDefaultRegistry(t *testing.T) {
-	t.Parallel()
-	reg := Default()
-	if reg.Type() != TypeHTTPS {
-		t.Errorf("Default().Type() = %q, want %q", reg.Type(), TypeHTTPS)
-	}
-	if reg.String() != DefaultBCR {
-		t.Errorf("Default().String() = %q, want %q", reg.String(), DefaultBCR)
-	}
-}
-
-func TestNewWithOptions(t *testing.T) {
-	t.Parallel()
-	t.Run("https with cache", func(t *testing.T) {
-		t.Parallel()
-		cacheDir := t.TempDir()
-		reg, err := NewWithOptions("https://bcr.bazel.build", WithCacheDir(cacheDir))
-		if err != nil {
-			t.Fatalf("NewWithOptions() error = %v", err)
-		}
-		if got := reg.Type(); got != TypeHTTPS {
-			t.Errorf("Type() = %q, want %q", got, TypeHTTPS)
-		}
-	})
-
-	t.Run("file registry", func(t *testing.T) {
-		t.Parallel()
-		reg, err := NewWithOptions("file:///path/to/registry")
-		if err != nil {
-			t.Fatalf("NewWithOptions() error = %v", err)
-		}
-		if got := reg.Type(); got != TypeFile {
-			t.Errorf("Type() = %q, want %q", got, TypeFile)
-		}
-	})
-
-	t.Run("windows path", func(t *testing.T) {
-		t.Parallel()
-		reg, err := NewWithOptions(`C:\path\to\registry`)
-		if err != nil {
-			t.Fatalf("NewWithOptions() error = %v", err)
-		}
-		if got := reg.Type(); got != TypeFile {
-			t.Errorf("Type() = %q, want %q", got, TypeFile)
-		}
-	})
-
-	t.Run("invalid url", func(t *testing.T) {
-		t.Parallel()
-		_, err := NewWithOptions("invalid://url")
-		if err == nil {
-			t.Error("expected error for invalid URL")
-		}
-	})
-}
-
 func TestIsWindowsAbsolutePath(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

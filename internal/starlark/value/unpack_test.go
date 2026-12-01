@@ -279,41 +279,6 @@ func TestUnpacker_Validate(t *testing.T) {
 	})
 }
 
-func TestUnpacker_RemainingArgs(t *testing.T) {
-	t.Parallel()
-	t.Run("returns remaining positional args", func(t *testing.T) {
-		t.Parallel()
-		args := starlark.Tuple{
-			starlark.String("first"),
-			starlark.String("second"),
-			starlark.String("third"),
-		}
-		u := NewUnpacker("test_fn", args, nil)
-
-		var first string
-		_ = u.Required("first", &first)
-
-		remaining := u.RemainingArgs()
-		if len(remaining) != 2 {
-			t.Fatalf("expected 2 remaining args, got %d", len(remaining))
-		}
-	})
-
-	t.Run("returns nil when no remaining args", func(t *testing.T) {
-		t.Parallel()
-		args := starlark.Tuple{starlark.String("only")}
-		u := NewUnpacker("test_fn", args, nil)
-
-		var only string
-		_ = u.Required("only", &only)
-
-		remaining := u.RemainingArgs()
-		if remaining != nil {
-			t.Errorf("expected nil, got %v", remaining)
-		}
-	})
-}
-
 func TestUnpacker_MixedArgs(t *testing.T) {
 	t.Parallel()
 	t.Run("handles positional and keyword args together", func(t *testing.T) {

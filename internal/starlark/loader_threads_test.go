@@ -3,6 +3,8 @@ package starlark
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,10 +35,8 @@ func TestLoad_LoadedFileSeesThreadLocalsAndPrint(t *testing.T) {
 		*sink = append(*sink, string(args[0].(starlark.String)))
 		return starlark.None, nil
 	})
-	interp := New(
-		WithBuiltin("record", record),
-		WithPrint(func(_ *starlark.Thread, msg string) { printed = append(printed, msg) }),
-	)
+	interp := New(WithBuiltin("record", record))
+	interp.Thread().Print = func(_ *starlark.Thread, msg string) { printed = append(printed, msg) }
 	interp.Thread().SetLocal("sink", &recorded)
 
 	_, err := interp.ExecFile(main)
@@ -48,9 +48,10 @@ func TestLoad_LoadedFileSeesThreadLocalsAndPrint(t *testing.T) {
 func TestExec_StepLimitReportsLocationAndHelp(t *testing.T) {
 	t.Parallel()
 	interp := New(WithMaxSteps(1000))
-	_, err := interp.ExecSource("/cfg/bz.star", []byte("def spin():\n    pass\n\nwhile True:\n    spin()\n"))
+	path := writeSrc(t, "def spin():\n    pass\n\nwhile True:\n    spin()\n")
+	_, err := interp.ExecFile(path)
 	require.Error(t, err)
-	assert.Equal(t, "/cfg/bz.star:1:1: Starlark computation cancelled: too many steps\n"+
+	assert.Equal(t, path+":1:1: Starlark computation cancelled: too many steps\n"+
 		"  help: the script ran past the execution step limit; look for an unbounded loop or runaway recursion near this location",
 		err.Error())
 }
@@ -108,9 +109,10 @@ func TestExec_ErrorsHaveLocationAndHelp(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := New().ExecSource("/cfg/bz.star", []byte(tt.src))
+			path := writeSrc(t, tt.src)
+			_, err := New().ExecFile(path)
 			require.Error(t, err)
-			assert.Equal(t, tt.want, err.Error())
+			assert.Equal(t, strings.ReplaceAll(tt.want, "/cfg/bz.star", path), err.Error())
 		})
 	}
 }
@@ -152,17 +154,24 @@ func TestExec_LoadErrorsHaveLocationAndHelp(t *testing.T) {
 }
 
 func TestExec_ErrorTextIsEscaped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ESC and BEL cannot appear in Windows file names")
+	}
 	t.Parallel()
-	_, err := New().ExecSource("dir/\x1b]0;x\x07.star", []byte("y = z\n"))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "\x1b]0;x\x07.star")
+	require.NoError(t, os.WriteFile(path, []byte("y = z\n"), 0o644))
+	_, err := New().ExecFile(path)
 
 	require.Error(t, err)
-	assert.Equal(t, `dir/\x1b]0;x\x07.star:1:5: undefined: z`, err.Error())
+	assert.Equal(t, filepath.Join(dir, `\x1b]0;x\x07.star`)+":1:5: undefined: z", err.Error())
 }
 
 func TestExec_EvaluationErrorTextIsEscaped(t *testing.T) {
 	t.Parallel()
-	_, err := New().ExecSource("/cfg/bz.star", []byte("x = \"%\\x1b\" % 1\n"))
+	path := writeSrc(t, "x = \"%\\x1b\" % 1\n")
+	_, err := New().ExecFile(path)
 
 	require.Error(t, err)
-	assert.Equal(t, `/cfg/bz.star:1:13: unknown conversion %\x1b`, err.Error())
+	assert.Equal(t, path+`:1:13: unknown conversion %\x1b`, err.Error())
 }
