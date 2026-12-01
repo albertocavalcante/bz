@@ -3,7 +3,6 @@ package cli
 import (
 	"io"
 	"os"
-	"sync/atomic"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -121,12 +120,4 @@ func isTerminal(f *os.File) bool {
 		return false
 	}
 	return (fi.Mode() & os.ModeCharDevice) != 0
-}
-
-// SimpleSpinner provides a simple non-TUI spinner for testing and simple cases.
-type SimpleSpinner struct {
-	message string
-	writer  io.Writer
-	done    chan struct{}
-	running atomic.Bool
 }
