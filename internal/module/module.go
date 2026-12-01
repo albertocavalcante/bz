@@ -146,11 +146,13 @@ func expandIncludes(path string, root *ast.ParseResult) (*File, error) {
 }
 
 func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
+	d := diagnostics{root: path, shown: moduleFileName}
 	if err != nil {
-		return nil, includeError(err)
+		return nil, d.includeError(err)
 	}
 	if x.HasErrors() {
-		return nil, parseErrorf(x.Errors[0])
+		e := x.Errors[0]
+		return nil, d.parseError(e, stepsTo(x, e.Pos.Filename))
 	}
 	f := fromExpanded(path, x)
 	f.depSites = expandedDepSites(x)
@@ -164,7 +166,7 @@ func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
 // name that two of its own bazel_dep calls use. Includes are checked once
 // they are expanded.
 func loadWorkspaceRoot(path string, result *ast.ParseResult, err error) (*File, error) {
-	f, err := loadParsed(path, result, err)
+	f, err := loadParsed(path, moduleFileName, result, err)
 	if err != nil {
 		return nil, err
 	}
@@ -192,35 +194,26 @@ func expandedDepSites(x *ast.ExpandedFile) []depSite {
 	return sites
 }
 
-// includeError names the include() call when the error is positioned elsewhere,
-// as for a statement that is not allowed in an included file.
-func includeError(err error) error {
-	var ie *ast.IncludeError
-	if errors.As(err, &ie) && errors.Is(err, ast.ErrIncludeForbiddenStatement) && len(ie.Chain) > 0 {
-		site := ie.Chain[len(ie.Chain)-1]
-		return fmt.Errorf("%w (included at %s:%d:%d)", err, site.Pos.Start.Filename, site.Pos.Start.Line, site.Pos.Start.Column)
-	}
-	return err
-}
-
-func parseErrorf(e *ast.ParseError) error {
-	return fmt.Errorf("%s:%d:%d: %s", e.Pos.Filename, e.Pos.Line, e.Pos.Column, e.Message)
-}
-
 // LoadContent parses MODULE.bazel content from bytes. It does not follow
 // include(): there is no file system to read included files from.
 func LoadContent(filename string, content []byte) (*File, error) {
 	result, err := ast.ParseContent(filename, content)
-	return loadParsed(filename, result, err)
+	return loadParsed(filename, filename, result, err)
 }
 
-func loadParsed(path string, result *ast.ParseResult, err error) (*File, error) {
+// loadParsed turns a parsed file into a File. Errors name the file shown.
+func loadParsed(path, shown string, result *ast.ParseResult, err error) (*File, error) {
+	d := diagnostics{root: path, shown: shown}
 	if err != nil {
+		var pe *ast.ParseError
+		if errors.As(err, &pe) {
+			return nil, d.parseError(pe, nil)
+		}
 		return nil, fmt.Errorf("parse error: %w", err)
 	}
 
 	if result.HasErrors() {
-		return nil, parseErrorf(result.Errors[0])
+		return nil, d.parseError(result.Errors[0], nil)
 	}
 
 	return fromAST(path, result.File), nil

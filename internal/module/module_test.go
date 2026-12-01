@@ -169,7 +169,7 @@ func TestLoadContent_ParseErrorIncludesPosition(t *testing.T) {
 		t.Fatal("expected parse error, got nil")
 	}
 
-	if want := "parse error: syntax error: MODULE.bazel:2:1: syntax error"; err.Error() != want {
+	if want := "MODULE.bazel:2:1: syntax error"; err.Error() != want {
 		t.Fatalf("error = %q, want %q", err.Error(), want)
 	}
 }

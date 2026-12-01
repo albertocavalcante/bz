@@ -51,7 +51,7 @@ func TestLoad_RejectsRepoNameUsedTwice(t *testing.T) {
 				"d/y.MODULE.bazel": "include(\"//d:z.MODULE.bazel\")\n",
 				"d/z.MODULE.bazel": "bazel_dep(name = \"a\", version = \"1\")\n",
 			},
-			want: "d/z.MODULE.bazel:1:1 (included at d/y.MODULE.bazel:1:1): the repo name \"a\" is already used by the bazel_dep at d/z.MODULE.bazel:1:1 (included at d/x.MODULE.bazel:1:1)" +
+			want: "d/z.MODULE.bazel:1:1 (included at d/y.MODULE.bazel:1:1, included at MODULE.bazel:2:1): the repo name \"a\" is already used by the bazel_dep at d/z.MODULE.bazel:1:1 (included at d/x.MODULE.bazel:1:1, included at MODULE.bazel:1:1)" +
 				dupHelp + "include the file only once",
 		},
 		{
