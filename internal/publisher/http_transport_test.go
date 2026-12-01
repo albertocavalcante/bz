@@ -18,12 +18,12 @@ import (
 // transport's settings.
 func TestHTTPPublisher_OwnsItsTransport(t *testing.T) {
 	t.Parallel()
-	a, err := NewHTTPPublisher("https://example.com", nil)
+	a, err := NewHTTPPublisher("https://registry.invalid", nil)
 	if err != nil {
 		t.Fatalf("NewHTTPPublisher(a) error = %v", err)
 	}
 	defer a.Close()
-	b, err := NewHTTPPublisher("https://example.com", nil)
+	b, err := NewHTTPPublisher("https://registry.invalid", nil)
 	if err != nil {
 		t.Fatalf("NewHTTPPublisher(b) error = %v", err)
 	}
@@ -72,12 +72,15 @@ func TestHTTPPublisher_Timeout(t *testing.T) {
 	}
 }
 
-// failingRoundTripper stands in for an instrumented default transport.
-type failingRoundTripper struct{}
+// failingRoundTripper stands in for an instrumented default transport and
+// counts CloseIdleConnections calls.
+type failingRoundTripper struct{ closes *int }
 
 func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("the replaced default transport was used")
 }
+
+func (f failingRoundTripper) CloseIdleConnections() { *f.closes++ }
 
 // TestHTTPPublisher_ReplacedDefaultTransport checks the shared rule of
 // httpclient.Transport: a replaced http.DefaultTransport (instrumentation, a
@@ -89,18 +92,22 @@ func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 // other test in this package can observe the swap.
 func TestHTTPPublisher_ReplacedDefaultTransport(t *testing.T) {
 	orig := http.DefaultTransport
-	http.DefaultTransport = failingRoundTripper{}
+	closes := 0
+	http.DefaultTransport = failingRoundTripper{closes: &closes}
 	t.Cleanup(func() { http.DefaultTransport = orig })
 
-	pub, err := NewHTTPPublisher("https://example.com", nil)
+	pub, err := NewHTTPPublisher("https://registry.invalid", nil)
 	if err != nil {
 		t.Fatalf("NewHTTPPublisher() error = %v", err)
 	}
 	err = pub.Put(context.Background(), "m/a.json", []byte("x"))
-	if want := "PUT https://example.com/m/a.json: the replaced default transport was used"; err == nil || err.Error() != want {
+	if want := "PUT https://registry.invalid/m/a.json: the replaced default transport was used"; err == nil || err.Error() != want {
 		t.Errorf("Put() error = %v, want %s", err, want)
 	}
 	if err := pub.Close(); err != nil {
 		t.Errorf("Close() error = %v", err)
+	}
+	if closes != 0 {
+		t.Errorf("Close() flushed the replaced default transport %d times", closes)
 	}
 }

@@ -94,6 +94,7 @@ func TestDisplayURL(t *testing.T) {
 		{"unparseable URL cut at fragment", "https://h/%zz#secret", "https://h/%zz"},
 		{"relative location", "/modules/a?sig=secret", "/modules/a"},
 		{"control and bidirectional characters", "https://ex\u009bample.com/p\u202e", "https://ex%C2%9Bample.com/p%E2%80%AE"},
+		{"unparseable URL with bidirectional character", "https://h/%zz\u202e?x", "https://h/%zz%E2%80%AE"},
 		{"opaque URL", "mailto:\u009b\u202ex", "mailto:%C2%9B%E2%80%AEx"},
 	}
 	for _, tt := range tests {
