@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
@@ -252,7 +252,7 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 }
 
 // statusError describes a non-200 response. The body is untrusted text of
-// unbounded size, so at most maxErrorBodyShown bytes of it are shown, escaped by DisplayPath, cut at a character boundary.
+// unbounded size, so at most maxErrorBodyShown bytes of it are shown, escaped by display.Escape, cut at a character boundary.
 func statusError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyShown+1))
 	note := ""
@@ -267,7 +267,7 @@ func statusError(resp *http.Response) error {
 		note = fmt.Sprintf(" (body truncated to %d bytes)", cut)
 	}
 	body = bytes.TrimRight(body, " \t\r\n")
-	return fmt.Errorf("OSV API returned status %d: %s%s", resp.StatusCode, bzconfig.DisplayPath(string(body)), note)
+	return fmt.Errorf("OSV API returned status %d: %s%s", resp.StatusCode, display.Escape(string(body)), note)
 }
 
 // convertVulns transforms OSV API vulnerabilities, found for pkg, to our internal format.

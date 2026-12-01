@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,12 +42,12 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 		{
 			"invalid UTF-8 is cut in place, not emptied",
 			strings.Repeat("\x80", 600),
-			"OSV API returned status 500: " + strconv.Quote(strings.Repeat("\x80", 509)) + " (body truncated to 509 bytes)",
+			"OSV API returned status 500: " + strings.Repeat(`\x80`, 509) + " (body truncated to 509 bytes)",
 		},
 		{
 			"a valid character before invalid bytes is kept",
 			strings.Repeat("a", 500) + strings.Repeat("\x80", 100),
-			"OSV API returned status 500: " + strconv.Quote(strings.Repeat("a", 500)+strings.Repeat("\x80", 9)) + " (body truncated to 509 bytes)",
+			"OSV API returned status 500: " + strings.Repeat("a", 500) + strings.Repeat(`\x80`, 9) + " (body truncated to 509 bytes)",
 		},
 		{"trailing newline is not shown", "boom\n", "OSV API returned status 500: boom"},
 		{
@@ -59,7 +58,7 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 		{
 			"escapes terminal control and bidi characters",
 			"\x1b[31mred\u009b\u202e",
-			`OSV API returned status 500: "\x1b[31mred\u009b\u202e"`,
+			`OSV API returned status 500: \x1b[31mred\x9b\u202e`,
 		},
 		{
 			"exactly at the limit is not truncated",
