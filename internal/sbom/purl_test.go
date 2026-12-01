@@ -24,6 +24,7 @@ func TestPURL(t *testing.T) {
 			curl + "?repository_url=https:%2F%2Fexample.org%2Fbazel-registry",
 		},
 		{"plain HTTP registry", "http://10.0.0.5:8080", curl + "?repository_url=http:%2F%2F10.0.0.5:8080"},
+		{"escaped path", "https://example.org/a%2Fb/c%3Bd;key=1", curl + "?repository_url=https:%2F%2Fexample.org%2Fa%252Fb%2Fc%253Bd"},
 		{"file URL registry", "file:///srv/registry", ""},
 		{"absolute path registry", "/home/me/registry/", ""},
 		{"Windows path registry", `C:\registry`, ""},

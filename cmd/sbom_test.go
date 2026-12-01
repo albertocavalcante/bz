@@ -736,10 +736,16 @@ bazel_dep(name = "lib", version = "1.0")
 bazel_dep(name = "gitmod", version = "2.0")
 git_override(module_name = "gitmod", remote = "https://example.com/gitmod.git", commit = "0123abcd")
 `)
+	// The registry also serves the overridden gitmod and an old my_module,
+	// each with a dependency, to show that neither is fetched.
 	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
 		"lib": {versions: []string{"1.0"}, deps: map[string][]sbomDepInfo{
 			"1.0": {{name: "nothere", version: "9.9"}, {name: "my_module", version: "0.9"}},
 		}},
+		"gitmod":    {versions: []string{"2.0"}, deps: map[string][]sbomDepInfo{"2.0": {{name: "fromgit", version: "1.0"}}}},
+		"my_module": {versions: []string{"0.9"}, deps: map[string][]sbomDepInfo{"0.9": {{name: "fromold", version: "1.0"}}}},
+		"fromgit":   {versions: []string{"1.0"}},
+		"fromold":   {versions: []string{"1.0"}},
 	})
 	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
 	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })

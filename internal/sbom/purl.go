@@ -40,10 +40,15 @@ func repositoryURL(registryURL string) (repo string, ok bool) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return "", false
 	}
+	escaped, _, _ := strings.Cut(u.EscapedPath(), ";")
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		return "", false
+	}
 	u.User = nil
 	u.Host = strings.ToLower(u.Host)
-	u.Path, _, _ = strings.Cut(u.Path, ";")
-	u.RawPath, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", "", false, "", ""
+	u.Path, u.RawPath = path, escaped
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
 	if u.Scheme == "https" && u.Hostname() == "bcr.bazel.build" && (u.Port() == "" || u.Port() == "443") && strings.Trim(u.Path, "/") == "" {
 		return "", true
 	}
