@@ -3,6 +3,8 @@ package mod
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
@@ -159,4 +161,25 @@ func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.
 	err := whyCmd.RunE(whyCmd, []string{"leaf"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1 overridden dependency was not expanded (multi (multiple_version))")
+}
+
+func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	old := registryFlag
+	registryFlag = srv.URL
+	t.Cleanup(func() { registryFlag = old })
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
+	graphFormat, graphJSON, graphDepth = graphFormatASCII, false, 0
+	var buf bytes.Buffer
+	graphCmd.SetOut(&buf)
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, graphCmd.RunE(graphCmd, nil))
+	assert.Equal(t, "m\n└── multi [overridden (multiple_version)]\n", buf.String())
+	assert.Empty(t, requests, "no registry request for a module with no known version")
 }
