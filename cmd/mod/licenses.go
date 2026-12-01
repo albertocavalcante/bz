@@ -42,7 +42,7 @@ not be fetched or parsed, or its license value is not a string.
 Use --check with --allow or --deny to verify license compliance. The check
 fails when any module is unchecked, and when any license is Unknown unless
 --allow-unknown is given. --allow and --deny compare single SPDX license
-identifiers such as MIT; a compound or unrecognised expression is reported as
+identifiers such as MIT; a compound or unrecognized expression is reported as
 not evaluated and fails the check.
 
 --json composes with --check and --summary: the same facts are emitted as one
@@ -353,7 +353,7 @@ func formatSummary(summary map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-const reasonNotEvaluated = "not evaluated: compound or unrecognised license expression"
+const reasonNotEvaluated = "not evaluated: compound or unrecognized license expression"
 
 // spdxID matches one SPDX license idstring (letters, digits, "." and "-"):
 // no "+", operators, "/", "," or whitespace.
