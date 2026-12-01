@@ -190,7 +190,7 @@ func TestError_FromRealExecution_UndefinedVar(t *testing.T) {
 	// so WrapError passes them through unchanged. We just verify the error
 	// contains useful information.
 	interp := New()
-	_, err := interp.ExecSource("<test>", []byte(`x = y + 1`))
+	_, err := interp.ExecFile(writeSrc(t, `x = y + 1`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "undefined")
 	assert.Contains(t, err.Error(), "y")
@@ -200,7 +200,7 @@ func TestError_FromRealExecution_TypeMismatch(t *testing.T) {
 	t.Parallel()
 
 	interp := New()
-	_, err := interp.ExecSource("<test>", []byte(`x = "hello" + 1`))
+	_, err := interp.ExecFile(writeSrc(t, `x = "hello" + 1`))
 	require.Error(t, err)
 
 	var starlarkErr *Error
@@ -211,7 +211,7 @@ func TestError_FromRealExecution_DivisionByZero(t *testing.T) {
 	t.Parallel()
 
 	interp := New()
-	_, err := interp.ExecSource("<test>", []byte(`x = 1 // 0`))
+	_, err := interp.ExecFile(writeSrc(t, `x = 1 // 0`))
 	require.Error(t, err)
 
 	var starlarkErr *Error
@@ -222,7 +222,7 @@ func TestError_FromRealExecution_IndexOutOfRange(t *testing.T) {
 	t.Parallel()
 
 	interp := New()
-	_, err := interp.ExecSource("<test>", []byte(`x = [1, 2, 3][10]`))
+	_, err := interp.ExecFile(writeSrc(t, `x = [1, 2, 3][10]`))
 	require.Error(t, err)
 
 	var starlarkErr *Error

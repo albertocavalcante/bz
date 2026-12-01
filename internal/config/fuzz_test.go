@@ -65,7 +65,11 @@ func FuzzConfigSource(f *testing.F) {
 		interp := NewLoader().createInterpreter()
 		modules.SetWorkflowRegistry(interp.Thread())
 
-		_, err := interp.ExecSource("/cfg/bz.star", []byte(src))
+		path := filepath.Join(t.TempDir(), "bz.star")
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := interp.ExecFile(path)
 		if err == nil {
 			return
 		}

@@ -115,9 +115,9 @@ func TestPrint(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
 
 			var captured string
-			SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+			thread.Print = func(_ *starlark.Thread, msg string) {
 				captured = msg
-			})
+			}
 
 			globals := starlark.StringDict{"print": Print}
 
@@ -128,47 +128,22 @@ func TestPrint(t *testing.T) {
 	}
 }
 
-func TestPrintFunc(t *testing.T) {
-	t.Run("set and get print func", func(t *testing.T) {
-		thread := &starlark.Thread{Name: "test"}
+func TestPrint_DefaultsToStdout(t *testing.T) {
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w
+	t.Cleanup(func() { os.Stdout = oldStdout })
 
-		called := false
-		fn := func(_ *starlark.Thread, _ string) {
-			called = true
-		}
+	thread := &starlark.Thread{Name: "test"}
+	_, err = starlark.Eval(thread, "test.star", `print("stdout test")`, starlark.StringDict{"print": Print})
+	require.NoError(t, err)
 
-		SetPrintFunc(thread, fn)
-		retrieved := GetPrintFunc(thread)
-
-		require.NotNil(t, retrieved)
-		retrieved(thread, "test")
-		assert.True(t, called)
-	})
-
-	t.Run("get print func when not set", func(t *testing.T) {
-		thread := &starlark.Thread{Name: "test"}
-		assert.Nil(t, GetPrintFunc(thread))
-	})
-
-	t.Run("default print to stdout", func(t *testing.T) {
-		// Capture stdout
-		oldStdout := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		thread := &starlark.Thread{Name: "test"}
-		globals := starlark.StringDict{"print": Print}
-
-		_, err := starlark.Eval(thread, "test.star", `print("stdout test")`, globals)
-		require.NoError(t, err)
-
-		w.Close()
-		os.Stdout = oldStdout
-
-		buf := make([]byte, 1024)
-		n, _ := r.Read(buf)
-		assert.Contains(t, string(buf[:n]), "stdout test")
-	})
+	require.NoError(t, w.Close())
+	os.Stdout = oldStdout
+	buf := make([]byte, 1024)
+	n, _ := r.Read(buf)
+	assert.Equal(t, "stdout test\n", string(buf[:n]))
 }
 
 func TestFail(t *testing.T) {
@@ -332,9 +307,9 @@ func TestPrint_WithKwargs(t *testing.T) {
 	thread := &starlark.Thread{Name: "test"}
 
 	var captured string
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+	thread.Print = func(_ *starlark.Thread, msg string) {
 		captured = msg
-	})
+	}
 
 	globals := starlark.StringDict{"print": Print}
 
@@ -350,9 +325,9 @@ func TestPrint_WithList(t *testing.T) {
 	thread := &starlark.Thread{Name: "test"}
 
 	var captured string
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) {
+	thread.Print = func(_ *starlark.Thread, msg string) {
 		captured = msg
-	})
+	}
 
 	globals := starlark.StringDict{"print": Print}
 
@@ -365,7 +340,7 @@ func TestPrint_ReturnsNone(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	SetPrintFunc(thread, func(_ *starlark.Thread, _ string) {})
+	thread.Print = func(_ *starlark.Thread, _ string) {}
 
 	globals := starlark.StringDict{"print": Print}
 

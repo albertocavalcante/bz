@@ -116,33 +116,6 @@ y = double(x)
 	assert.Equal(t, int64(20), yVal)
 }
 
-func TestInterpreter_WithPredeclared(t *testing.T) {
-	t.Parallel()
-	fsys := fstest.MapFS{
-		"predeclared.star": &fstest.MapFile{
-			Data: []byte(`
-greeting = "Hello, " + NAME
-is_debug = DEBUG
-`),
-		},
-	}
-
-	interp := New(
-		WithPredeclared("NAME", starlark.String("Developer")),
-		WithPredeclared("DEBUG", starlark.Bool(true)),
-	)
-	globals, err := execFS(t, interp, fsys, "predeclared.star")
-	require.NoError(t, err)
-
-	greeting, ok := globals["greeting"].(starlark.String)
-	require.True(t, ok)
-	assert.Equal(t, "Hello, Developer", string(greeting))
-
-	isDebug, ok := globals["is_debug"].(starlark.Bool)
-	require.True(t, ok)
-	assert.True(t, bool(isDebug))
-}
-
 func TestInterpreter_SyntaxError(t *testing.T) {
 	t.Parallel()
 	fsys := fstest.MapFS{
@@ -190,21 +163,6 @@ x = undefined_var + 1
 	_, err := execFS(t, interp, fsys, "undefined.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "undefined_var")
-}
-
-func TestInterpreter_ExecSource(t *testing.T) {
-	t.Parallel()
-	interp := New()
-	globals, err := interp.ExecSource("<test>", []byte(`
-x = 42
-y = x * 2
-`))
-	require.NoError(t, err)
-
-	y, ok := globals["y"].(starlark.Int)
-	require.True(t, ok)
-	yVal, _ := y.Int64()
-	assert.Equal(t, int64(84), yVal)
 }
 
 func TestInterpreter_Load(t *testing.T) {
@@ -258,4 +216,13 @@ func execFS(t *testing.T, interp *Interpreter, fsys fstest.MapFS, name string) (
 		require.NoError(t, os.WriteFile(full, file.Data, 0o644))
 	}
 	return interp.ExecFile(filepath.Join(dir, filepath.FromSlash(name)))
+}
+
+// writeSrc writes src to a temporary bz.star and returns its path, so tests
+// run source through ExecFile like production does.
+func writeSrc(t *testing.T, src string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+	return path
 }
