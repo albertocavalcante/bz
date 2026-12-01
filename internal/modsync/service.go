@@ -60,7 +60,7 @@ func (s *Service) Run(ctx context.Context, workflowName string, opts Options) (*
 		return nil, fmt.Errorf("workflow %q not found (available: %s)", workflowName, strings.Join(s.ListWorkflows(), ", "))
 	}
 
-	if workflow.Versions != nil && workflow.Versions.Type == "since" {
+	if workflow.Versions.Type == "since" {
 		return nil, errSinceUnsupported(workflow.Name)
 	}
 

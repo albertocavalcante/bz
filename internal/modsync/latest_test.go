@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/bz/internal/config"
@@ -27,35 +28,35 @@ func TestService_Run_LatestSelection(t *testing.T) {
 		want       []string
 	}{
 		{
-			name:       "omitted versions ignores list order",
+			name:       "latest(1) with skip_yanked, ignores list order",
 			versions:   []string{"1.10.0", "1.2.0", "1.9.0"},
 			selector:   one,
 			transforms: skipYanked,
 			want:       []string{"1.10.0"},
 		},
 		{
-			name:       "omitted versions prefers stable over a later prerelease",
+			name:       "latest(1) with skip_yanked, prefers stable over a later prerelease",
 			versions:   []string{"36.0", "37.0-rc3", "35.0"},
 			selector:   one,
 			transforms: skipYanked,
 			want:       []string{"36.0"},
 		},
 		{
-			name:       "omitted versions falls back to the highest prerelease",
+			name:       "latest(1) with skip_yanked, falls back to the highest prerelease",
 			versions:   []string{"2.0-rc.2", "2.0-rc.10", "2.0-rc.1"},
 			selector:   one,
 			transforms: skipYanked,
 			want:       []string{"2.0-rc.10"},
 		},
 		{
-			name:       "omitted versions prefers a higher bcr suffix",
+			name:       "latest(1) with skip_yanked, prefers a higher bcr suffix",
 			versions:   []string{"1.2.3.bcr.2", "1.2.3", "1.2.3.bcr.10", "1.2.3.bcr.1"},
 			selector:   one,
 			transforms: skipYanked,
 			want:       []string{"1.2.3.bcr.10"},
 		},
 		{
-			name:       "omitted versions skips yanked without a transform",
+			name:       "latest(1) with skip_yanked, skips yanked without a transform",
 			versions:   []string{"1.0.0", "1.1.0", "1.2.0"},
 			yanked:     map[string]string{"1.2.0": "bad"},
 			selector:   one,
@@ -63,7 +64,7 @@ func TestService_Run_LatestSelection(t *testing.T) {
 			want:       []string{"1.1.0"},
 		},
 		{
-			name:       "omitted versions yanked bcr suffix falls back to the previous suffix",
+			name:       "latest(1) with skip_yanked, yanked bcr suffix falls back to the previous suffix",
 			versions:   []string{"1.2.3.bcr.2", "1.2.3.bcr.1"},
 			yanked:     map[string]string{"1.2.3.bcr.2": "bad"},
 			selector:   one,
@@ -134,40 +135,87 @@ func TestService_Run_LatestSelection(t *testing.T) {
 	}
 }
 
-func TestService_Run_OmittedVersionsSkipsYanked(t *testing.T) {
+func TestService_Run_BzStarVersionsDefault(t *testing.T) {
 	t.Parallel()
-	regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"mod": {
-			Versions:       []string{"1.2.0", "1.0.0", "1.1.0"},
-			YankedVersions: map[string]string{"1.2.0": "bad"},
-		},
-	})
-	destDir := t.TempDir()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "bz.star")
-	script := fmt.Sprintf(`sync.workflow(
+	tests := []struct {
+		name     string
+		versions string
+		want     []string
+	}{
+		{"omitted versions skip yanked", "", []string{"1.1.0"}},
+		{"explicit sync.latest keeps yanked", "versions = sync.latest(count = 1),", []string{"1.2.0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+				"mod": {
+					Versions:       []string{"1.0.0", "1.1.0", "1.2.0"},
+					YankedVersions: map[string]string{"1.2.0": "bad"},
+				},
+			})
+			destDir := t.TempDir()
+			path := filepath.Join(t.TempDir(), "bz.star")
+			script := fmt.Sprintf(`sync.workflow(
     name = "default",
     origin = registry.file(%q),
     destination = registry.file(%q),
     modules = ["mod"],
+    %s
 )
-`, regDir, destDir)
-	if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
-		t.Fatal(err)
+`, regDir, destDir, tt.versions)
+			if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.NewLoader().Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := NewService(cfg).Run(context.Background(), "default", Options{})
+			if err != nil || len(result.Errors) != 0 {
+				t.Fatalf("Run() = %+v, %v", result, err)
+			}
+			meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(meta.Versions, tt.want) {
+				t.Errorf("synced versions = %v, want %v", meta.Versions, tt.want)
+			}
+		})
 	}
-	cfg, err := config.NewLoader().Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := NewService(cfg).Run(context.Background(), "default", Options{})
-	if err != nil || len(result.Errors) != 0 {
-		t.Fatalf("Run() = %+v, %v", result, err)
-	}
-	meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"1.1.0"}; !slices.Equal(meta.Versions, want) {
-		t.Errorf("synced versions = %v, want %v", meta.Versions, want)
+}
+
+func TestService_Run_LatestReportsUnparseableVersions(t *testing.T) {
+	t.Parallel()
+	for _, selector := range []*config.VersionSelector{
+		{Type: "latest", Count: 3},
+		{Type: "all"},
+	} {
+		t.Run(selector.Type, func(t *testing.T) {
+			t.Parallel()
+			regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+				"mod": {Versions: []string{"1.0.0", "1.1.0", "1.2_beta"}},
+			})
+			destDir := t.TempDir()
+			workflow := &config.Workflow{
+				Name:        "invalid",
+				Origin:      &config.Registry{Type: "file", URL: regDir},
+				Destination: &config.Registry{Type: "file", URL: destDir},
+				Modules:     []string{"mod"},
+				Versions:    selector,
+			}
+			result, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), workflow.Name, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Error(), "1.2_beta") {
+				t.Fatalf("errors = %v, want one error naming 1.2_beta", result.Errors)
+			}
+			meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
+			if err != nil || !slices.Equal(meta.Versions, []string{"1.0.0", "1.1.0"}) {
+				t.Errorf("synced = %+v, %v; want the two valid versions", meta, err)
+			}
+		})
 	}
 }

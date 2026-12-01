@@ -225,21 +225,28 @@ func RegistryUpgrade(current string, versions []string, yanked map[string]string
 	return latest, Unknown, nil
 }
 
+// Check reports why a registry version cannot be used: it must be a valid
+// registry coordinate and parse as a Bazel version.
+func Check(raw string) error {
+	if err := coord.ValidateVersion(raw); err != nil {
+		return err
+	}
+	_, err := bazelversion.Parse(raw)
+	return err
+}
+
 // LatestVersions returns up to n highest versions in Bazel order, oldest first.
-// Candidates for which skip returns true are ignored, as are the empty string
-// and entries Bazel cannot parse, which cannot be ranked. Prereleases are
+// Candidates for which skip returns true are ignored. Entries that fail Check
+// cannot be ranked and are left out; callers report them. Prereleases are
 // dropped whenever a stable candidate remains. Equivalent build variants order
 // by spelling, so the version without build metadata wins.
 func LatestVersions(versions []string, n int, skip func(string) bool) []string {
 	var stable, prerelease []string
 	for _, raw := range versions {
-		if raw == "" || (skip != nil && skip(raw)) {
+		if (skip != nil && skip(raw)) || Check(raw) != nil {
 			continue
 		}
-		parsed, err := bazelversion.Parse(raw)
-		if err != nil {
-			continue
-		}
+		parsed, _ := bazelversion.Parse(raw)
 		if len(parsed.Prerelease) == 0 {
 			stable = append(stable, raw)
 		} else {
@@ -281,13 +288,10 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 		if _, skip := yanked[candidate]; skip {
 			continue
 		}
-		if err := coord.ValidateVersion(candidate); err != nil {
+		if err := Check(candidate); err != nil {
 			return "", bazelversion.ParsedVersion{}, err
 		}
-		parsed, err := bazelversion.Parse(candidate)
-		if err != nil {
-			return "", bazelversion.ParsedVersion{}, err
-		}
+		parsed, _ := bazelversion.Parse(candidate)
 		if yankedVersions[parsed.Normalized] {
 			continue
 		}
