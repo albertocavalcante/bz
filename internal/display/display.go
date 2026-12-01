@@ -15,7 +15,8 @@ import (
 // Unsafe reports whether r must not reach the terminal raw: every rune
 // unicode.IsPrint rejects, which covers C0 and C1 controls, DEL, format
 // characters such as bidirectional overrides and zero-width spaces, separators
-// other than the ASCII space, and unassigned or private-use runes.
+// other than the ASCII space, and unassigned or private-use runes. Which runes
+// are unassigned follows the Unicode tables of the Go release bz is built with.
 func Unsafe(r rune) bool {
 	return !unicode.IsPrint(r)
 }

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/osv"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 var (
@@ -53,6 +55,14 @@ Only the direct dependencies in MODULE.bazel are audited; transitive
 dependencies are not. Every run reports "Checked N of M direct dependencies"
 and lists each one that was not checked, with the reason.
 
+--fix adds a "Fixed In" column, the record's lowest fixed version above the
+module's version, and suggests per module the lowest non-yanked registry
+version that none of the reported vulnerabilities affect, compared in Bazel
+version order; only advisories with SEMVER ranges of introduced and fixed
+events can be compared. It prints "bz mod update <module>" when the version
+that command moves to is also unaffected; otherwise it says why not.
+--json includes the same suggestions under "fixes".
+
 Exit status is non-zero when vulnerabilities are found, when any OSV query
 fails, or when any module could not be checked. --allow-unchecked accepts
 modules that have no package mapping; failed queries and vulnerabilities still
@@ -63,7 +73,7 @@ Examples:
   bz audit --json                 # Output as JSON
   bz audit --severity=high        # Only show high/critical vulnerabilities
   bz audit --allow-unchecked      # Do not fail on modules with no package mapping
-  bz audit --fix                  # Show suggested updates
+  bz audit --fix                  # Suggest registry versions that fix the findings
   bz audit --ecosystem=Go         # Query every module as a Go package named after the module`,
 	RunE:          runAudit,
 	SilenceUsage:  true,
@@ -73,7 +83,7 @@ Examples:
 func configureAuditCmd() {
 	auditCmd.Flags().BoolVar(&auditJSON, "json", false, "Output as JSON")
 	auditCmd.Flags().StringVar(&auditSeverity, "severity", "", "Minimum severity to report (critical, high, medium, low)")
-	auditCmd.Flags().BoolVar(&auditFix, "fix", false, "Show suggested updates to fix vulnerabilities")
+	auditCmd.Flags().BoolVar(&auditFix, "fix", false, "Suggest registry versions that fix the vulnerabilities (reads the registry)")
 	auditCmd.Flags().StringVar(&auditEcosystem, "ecosystem", "", "OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven)")
 	auditCmd.Flags().BoolVar(&auditUnverified, "ecosystem-unverified", false, "Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing)")
 	auditCmd.Flags().BoolVar(&auditAllowUnchecked, "allow-unchecked", false, "Do not fail when modules could not be checked (failed queries and vulnerabilities still fail)")
@@ -87,6 +97,7 @@ type AuditResult struct {
 	Vulnerabilities []AuditVuln       `json:"vulnerabilities"`
 	Summary         AuditSummary      `json:"summary"`
 	Unchecked       []UncheckedModule `json:"unchecked"`
+	Fixes           []AuditFix        `json:"fixes,omitempty"`
 }
 
 // AuditVuln represents a single vulnerability finding.
@@ -200,11 +211,19 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	var reg registry.Registry
+	var registrySetting string
+	if auditFix {
+		if reg, registrySetting, err = fixRegistry(); err != nil {
+			return err
+		}
+	}
+
 	out := cmd.OutOrStdout()
 
 	if len(f.Deps) == 0 {
 		if auditJSON {
-			return printAuditJSON(out, nil, nil, AuditSummary{Scope: auditScope})
+			return printAuditJSON(out, nil, nil, nil, AuditSummary{Scope: auditScope})
 		}
 		fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
 		return nil
@@ -214,6 +233,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 
 	var allVulns []AuditVuln
 	var unchecked []UncheckedModule
+	var fixes []AuditFix
 	summary := AuditSummary{Scope: auditScope, Ecosystem: ecosystem, Total: len(f.Deps)}
 
 	for _, dep := range f.Deps {
@@ -234,35 +254,42 @@ func runAudit(cmd *cobra.Command, args []string) error {
 
 		summary.Checked++
 
+		var shown []*osv.Vulnerability
 		for i := range vulns {
 			v := &vulns[i]
 			if severityFiltered(v.Severity, minSeverity) {
 				summary.Hidden++
 				continue
 			}
-
+			shown = append(shown, v)
+			// An error leaves Fixed empty; the --fix suggestion explains it.
+			fixed, _ := fixedVersion(v, version)
 			allVulns = append(allVulns, AuditVuln{
 				Module:   name,
 				Version:  version,
 				ID:       v.ID,
 				Summary:  v.Summary,
 				Severity: string(v.Severity),
-				Fixed:    v.Fixed,
+				Fixed:    fixed,
 				Link:     v.Link,
 				Aliases:  v.Aliases,
 			})
+		}
+		if reg != nil && len(shown) > 0 {
+			fixes = append(fixes, moduleFix(ctx, f, reg, name, version, shown, registrySetting))
 		}
 	}
 	summary.Unchecked = len(unchecked)
 
 	if auditJSON {
-		if err := printAuditJSON(out, allVulns, unchecked, summary); err != nil {
+		if err := printAuditJSON(out, allVulns, unchecked, fixes, summary); err != nil {
 			return err
 		}
 	} else {
 		if err := printAuditTable(out, allVulns, auditFix); err != nil {
 			return err
 		}
+		printAuditFixes(out, fixes)
 		printAuditCoverage(out, allVulns, unchecked, summary, minSeverity)
 	}
 
@@ -370,7 +397,7 @@ func printAuditCoverage(w io.Writer, vulns []AuditVuln, unchecked []UncheckedMod
 	fmt.Fprintln(w, cli.Warning("No direct dependency could be checked; no vulnerability data was obtained."))
 }
 
-func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule, summary AuditSummary) error {
+func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule, fixes []AuditFix, summary AuditSummary) error {
 	summary.Scope = auditScope
 	// Count unique vulnerable modules
 	vulnModules := make(map[string]bool)
@@ -385,6 +412,7 @@ func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule,
 		Vulnerabilities: vulns,
 		Summary:         summary,
 		Unchecked:       unchecked,
+		Fixes:           fixes,
 	}
 	if result.Unchecked == nil {
 		result.Unchecked = []UncheckedModule{}
@@ -419,9 +447,6 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 	fmt.Fprintln(tw, header)
 	fmt.Fprintln(tw, separator)
 
-	// Group vulnerabilities by module for fix suggestions
-	fixSuggestions := make(map[string]string)
-
 	for i := range vulns {
 		v := &vulns[i]
 		// 49 runes and "…" keep the column at the 50 characters it always had.
@@ -429,39 +454,12 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 		severityColored := colorizeSeverity(v.Severity)
 		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", display.Escape(v.Module), display.Escape(v.Version), display.Escape(v.ID), severityColored, summary)
 		if showFix {
-			fixVer := v.Fixed
-			if fixVer == "" {
-				fixVer = "-"
-			} else {
-				// Track fix suggestions
-				key := v.Module + "@" + v.Version
-				if existing, ok := fixSuggestions[key]; !ok || fixVer > existing {
-					fixSuggestions[key] = fixVer
-				}
-			}
-			row += "\t" + display.Escape(fixVer)
+			row += "\t" + cmp.Or(display.Escape(v.Fixed), "-")
 		}
 		fmt.Fprintln(tw, row)
 	}
 
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-
-	// Print fix suggestions
-	if showFix && len(fixSuggestions) > 0 {
-		fmt.Fprintln(w, "")
-		fmt.Fprintln(w, "Suggested fixes:")
-		for key, fixVer := range fixSuggestions {
-			parts := strings.Split(key, "@")
-			if len(parts) == 2 {
-				moduleName := parts[0]
-				fmt.Fprintf(w, "  bz mod update %s --version=%s\n", display.Escape(moduleName), display.Escape(fixVer))
-			}
-		}
-	}
-
-	return nil
+	return tw.Flush()
 }
 
 // colorizeSeverity returns the severity string with appropriate color.
