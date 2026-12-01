@@ -1005,6 +1005,22 @@ bazel_dep(name = "incmod", version = "1.0.0")
 		"help: a module from a registry cannot use include(); report it to the module's maintainers or to the registry")
 }
 
+// Offline, a registry the user names is refused rather than read from the
+// cache, which does not record where its entries came from.
+func TestSBOMCmd_OfflineRefusesExplicitRegistry(t *testing.T) {
+	syncEnv(t)
+	sbomCmd.SetOut(nil) // inherit runCLI's writers
+	sbomCmd.SetErr(nil)
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte("module(name = \"app\")\n"), 0o644))
+
+	stdout, stderr, code := runCLI(t, "--offline", "--registry", "https://registry.example", "sbom")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: 'bz sbom' requires network access and cannot run in offline mode\n"+
+		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+}
+
 func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	syncEnv(t)
 	sbomCmd.SetOut(nil) // inherit runCLI's writers
@@ -1136,6 +1152,23 @@ bazel_dep(name = "lib", version = "1.0")
 			assert.Equal(t, tt.want("http://"+host, filepath.Join(tmpDir, "MODULE.bazel")), err.Error())
 			assert.NotContains(t, err.Error(), "SECRET")
 		})
+	}
+}
+
+func TestUnfetchedOverridesNote(t *testing.T) {
+	const consequence = "  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n"
+	tests := []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"a"}, "note: 1 module uses git_override or archive_override, which bz does not fetch: a\n" + consequence},
+		{[]string{"a", "b"}, "note: 2 modules use git_override or archive_override, which bz does not fetch: a, b\n" + consequence},
+	}
+	for _, tt := range tests {
+		if got := unfetchedOverridesNote(tt.names); got != tt.want {
+			t.Errorf("unfetchedOverridesNote(%q) = %q, want %q", tt.names, got, tt.want)
+		}
 	}
 }
 

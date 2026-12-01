@@ -24,7 +24,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
-	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -43,9 +42,12 @@ type Options struct {
 	// where the caller's registry URL is set.
 	RedirectHelp string
 	IncludeDev   bool
-	// BazelVersion is the --bazel-version flag; empty falls back to
-	// USE_BAZEL_VERSION, then .bazelversion.
-	BazelVersion string
+	// BazelVersion is the value of the command's BazelVersionFlag; empty
+	// falls back to USE_BAZEL_VERSION, then .bazelversion. BazelVersionFlag
+	// names that flag in notes and errors, and is empty for a command
+	// without one.
+	BazelVersion     string
+	BazelVersionFlag string
 }
 
 // Result is a resolved module graph.
@@ -53,9 +55,9 @@ type Result struct {
 	*gobzlmod.ResolutionList
 	// FromCache reports that bz's cache stood in for the default registry.
 	FromCache bool
-	// Notes are messages for stderr: an approximated or unknown Bazel release
-	// and git or archive overrides bz does not fetch.
-	Notes string
+	// BazelNote is a message for stderr about an approximated or unknown
+	// Bazel release; empty when there is nothing to say.
+	BazelNote string
 }
 
 // Run resolves the MODULE.bazel at f.Path.
@@ -80,7 +82,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if opts.IncludeDev {
 		resolveOpts = append(resolveOpts, gobzlmod.WithDevDeps())
 	}
-	version, bazelNote, err := bazelVersion(opts.BazelVersion, filepath.Dir(f.Path))
+	version, bazelNote, err := bazelVersion(opts.BazelVersion, opts.BazelVersionFlag, filepath.Dir(f.Path))
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +95,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 		}
 	}
 	// With these options the resolver's only warnings are about unfetched
-	// overrides, which unfetchedOverridesNote reports from UnfetchedOverrides.
+	// overrides, which callers report from UnfetchedOverrides.
 	list, err := gobzlmod.Resolve(ctx, gobzlmod.FileSource(f.Path), resolveOpts...)
 	if err != nil {
 		return nil, resolveError(err, f.Path, opts.RegistryURL, resolverURL, cacheDir)
@@ -101,7 +103,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	return &Result{
 		ResolutionList: list,
 		FromCache:      cacheDir != "",
-		Notes:          bazelNote + unfetchedOverridesNote(list.UnfetchedOverrides),
+		BazelNote:      bazelNote,
 	}, nil
 }
 
@@ -111,8 +113,8 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 // first line of .bazelversion in the workspace (not .bazeliskrc). Without one they are left out; a
 // version bz has no MODULE.tools data for gives a note, or an error for the
 // flag.
-func bazelVersion(flag, workspace string) (version, note string, err error) {
-	version, source := flag, "--bazel-version"
+func bazelVersion(flag, flagName, workspace string) (version, note string, err error) {
+	version, source := flag, flagName
 	if version == "" {
 		version, source = os.Getenv("USE_BAZEL_VERSION"), "USE_BAZEL_VERSION"
 	}
@@ -139,14 +141,19 @@ func bazelVersion(flag, workspace string) (version, note string, err error) {
 			"so bazel_tools' dependencies may differ from what Bazel selects\n", source, version, closest), nil
 	}
 	known := bazeltools.SupportedVersions()
+	latest := known[len(known)-1]
 	problem := fmt.Sprintf("%s names Bazel %q, for which bz has no MODULE.tools data (it has %s to %s)",
-		source, version, known[0], known[len(known)-1])
-	if source == "--bazel-version" {
-		return "", "", fmt.Errorf("%s\nhelp: pass a release such as %s", problem, known[len(known)-1])
+		source, version, known[0], latest)
+	if flag != "" {
+		return "", "", fmt.Errorf("%s\nhelp: pass a release such as %s", problem, latest)
+	}
+	help := "set USE_BAZEL_VERSION or .bazelversion to a release such as " + latest
+	if flagName != "" {
+		help = "pass " + flagName + " with a release such as " + latest
 	}
 	return "", "note: " + problem + "\n" +
 		"  bazel_tools' dependencies are left out, so some modules may be listed at lower versions than Bazel selects\n" +
-		"  help: pass --bazel-version with a release such as " + known[len(known)-1] + "\n", nil
+		"  help: " + help + "\n", nil
 }
 
 // uncachedToolModules lists, as name@version, the MODULE.tools dependencies
@@ -191,7 +198,7 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 		return registryURL, "", nil
 	}
 	if explicit {
-		return "", "", cmdutil.CheckRegistryNetwork(command, reg)
+		return "", "", cli.CheckOfflineAllowed(command)
 	}
 	dir, err := cachepath.Resolve("")
 	if err != nil {
@@ -296,21 +303,6 @@ func displayURL(raw string) string {
 	}
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	return u.String()
-}
-
-// unfetchedOverridesNote names the git_override and archive_override modules
-// that bz does not fetch, so their dependencies are missing.
-func unfetchedOverridesNote(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	count := "1 module uses"
-	if len(names) > 1 {
-		count = fmt.Sprintf("%d modules use", len(names))
-	}
-	return fmt.Sprintf("note: %s git_override or archive_override, which bz does not fetch: %s\n"+
-		"  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n",
-		count, strings.Join(names, ", "))
 }
 
 // withoutPath drops the file name from err; the caller names the path.

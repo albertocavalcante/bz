@@ -125,8 +125,9 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		ExplicitRegistry: cli.GetRegistry() != "",
 		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
 			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-		IncludeDev:   sbomIncludeDev,
-		BazelVersion: sbomBazelVersion,
+		IncludeDev:       sbomIncludeDev,
+		BazelVersion:     sbomBazelVersion,
+		BazelVersionFlag: "--bazel-version",
 	})
 	if err != nil {
 		return err
@@ -147,7 +148,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.Notes)
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedOverridesNote(result.UnfetchedOverrides))
 
 	if sbomOutput == "" {
 		return cmdutil.WriteJSON(cmd.OutOrStdout(), doc)
@@ -200,6 +201,21 @@ func withoutPath(err error) error {
 		return linkErr.Err
 	}
 	return err
+}
+
+// unfetchedOverridesNote names the git_override and archive_override modules
+// that bz does not fetch, so their dependencies are missing.
+func unfetchedOverridesNote(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	count := "1 module uses"
+	if len(names) > 1 {
+		count = fmt.Sprintf("%d modules use", len(names))
+	}
+	return fmt.Sprintf("note: %s git_override or archive_override, which bz does not fetch: %s\n"+
+		"  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n",
+		count, strings.Join(names, ", "))
 }
 
 // sbomGraph turns the resolved module set into the document graph. Without
