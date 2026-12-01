@@ -22,6 +22,9 @@ var defaultFileOptions = &syntax.FileOptions{
 // loop fails with a located error instead of hanging.
 const defaultMaxSteps = 50_000_000
 
+// defaultMemoryBudget bounds heap growth while a config file executes.
+const defaultMemoryBudget = 256 << 20
+
 // Interpreter wraps go.starlark.net with extension points for adding modules and builtins.
 //
 // Design goals:
@@ -47,6 +50,9 @@ type Interpreter struct {
 
 	// trusted lifts load() confinement for the executed file.
 	trusted bool
+
+	// memoryBudget is the heap growth, in bytes, a script may cause.
+	memoryBudget uint64
 }
 
 // Option configures an Interpreter.
@@ -98,6 +104,12 @@ func WithTrustedConfig() Option {
 	return func(i *Interpreter) { i.trusted = true }
 }
 
+// WithMemoryBudget sets how many bytes the heap may grow while a file executes
+// before the script is cancelled. See watchMemory for how approximate that is.
+func WithMemoryBudget(bytes uint64) Option {
+	return func(i *Interpreter) { i.memoryBudget = bytes }
+}
+
 // WithMaxSteps sets the execution step budget of the interpreter's threads.
 // The budget is cumulative across files executed on the same thread.
 func WithMaxSteps(n uint64) Option {
@@ -116,10 +128,11 @@ func WithMaxSteps(n uint64) Option {
 //	)
 func New(opts ...Option) *Interpreter {
 	i := &Interpreter{
-		predeclared: make(starlark.StringDict),
-		thread:      &starlark.Thread{Name: "main"},
-		fileOptions: defaultFileOptions,
-		maxSteps:    defaultMaxSteps,
+		predeclared:  make(starlark.StringDict),
+		thread:       &starlark.Thread{Name: "main"},
+		fileOptions:  defaultFileOptions,
+		maxSteps:     defaultMaxSteps,
+		memoryBudget: defaultMemoryBudget,
 	}
 
 	// Apply options
@@ -173,6 +186,8 @@ func (i *Interpreter) ExecFile(filename string) (starlark.StringDict, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	defer i.watchMemory()()
 
 	// Execute
 	globals, err := starlark.ExecFileOptions(i.fileOptions, i.thread, absPath, src, i.predeclared)
