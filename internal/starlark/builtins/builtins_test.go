@@ -368,7 +368,7 @@ func TestPrint_EscapesControlCharactersKeepingLayout(t *testing.T) {
 	t.Parallel()
 	var got string
 	thread := &starlark.Thread{Name: "test"}
-	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) { got = msg })
+	thread.Print = func(_ *starlark.Thread, msg string) { got = msg }
 
 	_, err := starlark.Eval(thread, "test.star", `print("a\x1b[2Jb\nc\td")`, starlark.StringDict{"print": Print})
 
