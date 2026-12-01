@@ -234,6 +234,16 @@ func TestLoad_SudoUserOwnsTheProject(t *testing.T) {
 		{name: "project directory", owners: map[string]int{"/work/proj": 1000}},
 		{name: "directory holding the link", link: "/srv/conf/bz.toml", owners: map[string]int{"/work/proj": 1000}},
 		{
+			name: "link in a group-writable directory", link: "/srv/conf/bz.toml",
+			owners: map[string]int{"/work/proj": 1000}, modes: map[string]fs.FileMode{"/work/proj": fs.ModeDir | 0o775},
+			wantErr: "untrusted project config /work/proj/.bz.toml (resolved to /srv/conf/bz.toml): it is a symbolic link in /work/proj, " +
+				"which is writable by group or others (mode -rwxrwxr-x), so another user can replace the link\nhelp: chmod go-w -- '/work/proj'" + tail,
+		},
+		{
+			name: "link in a root-owned sticky directory", link: "/srv/conf/bz.toml",
+			owners: map[string]int{"/work/proj": 0}, modes: map[string]fs.FileMode{"/work/proj": fs.ModeDir | fs.ModeSticky | 0o777},
+		},
+		{
 			name: "group-writable project file", modes: map[string]fs.FileMode{projectFile: 0o664},
 			wantErr: "untrusted project config /work/proj/.bz.toml: writable by group or others (mode -rw-rw-r--)\n" +
 				"help: chmod go-w -- '/work/proj/.bz.toml'" + tail,
