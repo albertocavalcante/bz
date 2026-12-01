@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
@@ -22,7 +23,8 @@ type suggestion struct {
 // FindSuggestions finds module names similar to the query using Levenshtein distance.
 // It returns up to maxResults suggestions sorted by similarity (closest first).
 // If the query exactly matches a module, no suggestions are returned.
-// Suggestions are case-insensitive.
+// Suggestions are case-insensitive. Names that are not valid module names
+// (directory names or a remote listing can hold anything) are never suggested.
 func FindSuggestions(query string, modules []string, maxResults int) []string {
 	if query == "" || len(modules) == 0 || maxResults <= 0 {
 		return []string{}
@@ -32,6 +34,9 @@ func FindSuggestions(query string, modules []string, maxResults int) []string {
 
 	var suggestions []suggestion
 	for _, mod := range modules {
+		if coord.ValidateModuleName(mod) != nil {
+			continue
+		}
 		modLower := strings.ToLower(mod)
 
 		// Skip exact matches

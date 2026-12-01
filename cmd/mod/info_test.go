@@ -298,3 +298,20 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
 	assert.Contains(t, out.String(), `"name": "Eve\u202e"`)
 	assert.NotContains(t, out.String(), "\u202e")
 }
+
+func TestInfoCmd_SuggestsOnlyValidModuleNames(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"rules_go", "rules_g\x1bo"} {
+		dir := filepath.Join(root, "modules", name)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"versions": ["1.0.0"]}`), 0o644))
+	}
+	oldRegistry, oldJSON := registryFlag, infoJSON
+	registryFlag, infoJSON = root, false
+	t.Cleanup(func() { registryFlag, infoJSON = oldRegistry, oldJSON })
+
+	err := runInfo(infoCmd, []string{"rule_go"})
+
+	require.ErrorIs(t, err, registry.ErrModuleNotFound)
+	assert.Equal(t, "module \"rule_go\" not found\nDid you mean: rules_go?", err.Error())
+}

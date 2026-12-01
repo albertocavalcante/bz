@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -288,4 +289,15 @@ func TestWrapModuleNotFound(t *testing.T) {
 			t.Errorf("expected no suggestions, got %v", notFoundErr.Suggestions)
 		}
 	})
+}
+
+// A registry listing can hold any directory or index entry; only valid module
+// names may be suggested, so nothing else reaches a message.
+func TestFindSuggestions_SkipsInvalidNames(t *testing.T) {
+	t.Parallel()
+	modules := []string{"rule_go\x1b[2J", "Rules_go", "rules_go/..", "rules_go"}
+
+	if got := FindSuggestions("rule_go", modules, 5); !slices.Equal(got, []string{"rules_go"}) {
+		t.Errorf("FindSuggestions = %q, want [rules_go]", got)
+	}
 }
