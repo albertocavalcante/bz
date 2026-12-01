@@ -128,7 +128,15 @@ sync.workflow(
 | 0 | Success (all modules synced, or skipped because they already exist) |
 | 1 | Any failure: a configuration or usage error, or at least one module or version failed to sync |
 
-When modules fail, the command still processes the remaining modules, then prints a `Failures:` summary listing each failing module (and version, when known) with its error, and exits with code 1.
+When modules fail, the command still processes the remaining modules, then prints a `Failures:` summary and exits with code 1. Each line names the failing modules or versions and their error; failures with the same error share one line. A `note:` or `help:` line that applies to several failures is printed once, indented below them:
+
+```
+Failures:
+  - rules_go@0.49.0: inspect destination: HEAD https://registry.example.com/rules_go/0.49.0/MODULE.bazel: redirected (HTTP 307) to https://other.example.com/rules_go/0.49.0/MODULE.bazel
+  - rules_go@0.50.1: inspect destination: HEAD https://registry.example.com/rules_go/0.50.1/MODULE.bazel: redirected (HTTP 307) to https://other.example.com/rules_go/0.50.1/MODULE.bazel
+    note: bz does not follow redirects when publishing, so credentials reach only the configured URL
+    help: if that server should receive the upload, point registry.http_put(url = ...) at it
+```
 
 ## See Also
 

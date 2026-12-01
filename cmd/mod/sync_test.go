@@ -1,6 +1,13 @@
 package mod
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/bz/internal/modsync"
+)
 
 func TestResolveWorkflowName(t *testing.T) {
 	t.Parallel()
@@ -31,6 +38,69 @@ func TestResolveWorkflowName(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWriteFailures(t *testing.T) {
+	t.Parallel()
+	const advice = "\nnote: bz does not follow redirects when publishing\nhelp: point registry.http_put(url = ...) at it"
+	failure := func(subject, text string) error {
+		return &modsync.Failure{Subject: subject, Err: errors.New(text)}
+	}
+	for _, tc := range []struct {
+		name string
+		errs []error
+		want string
+	}{
+		{
+			name: "distinct causes",
+			errs: []error{failure("rules_go@1.0", "write source.json: HTTP 500"), failure("module gazelle", "get metadata: not found")},
+			want: "  - rules_go@1.0: write source.json: HTTP 500\n" +
+				"  - module gazelle: get metadata: not found\n",
+		},
+		{
+			name: "identical cause",
+			errs: []error{failure("rules_go@1.0", "MODULE.bazel is empty or invalid"), failure("rules_go@1.1", "MODULE.bazel is empty or invalid")},
+			want: "  - rules_go@1.0, rules_go@1.1: MODULE.bazel is empty or invalid\n",
+		},
+		{
+			name: "shared note and help",
+			errs: []error{failure("rules_go@1.0", "HEAD /rules_go/1.0: redirected"+advice), failure("rules_go@1.1", "HEAD /rules_go/1.1: redirected"+advice)},
+			want: "  - rules_go@1.0: HEAD /rules_go/1.0: redirected\n" +
+				"  - rules_go@1.1: HEAD /rules_go/1.1: redirected\n" +
+				"    note: bz does not follow redirects when publishing\n" +
+				"    help: point registry.http_put(url = ...) at it\n",
+		},
+		{
+			name: "groups in order of first appearance",
+			errs: []error{failure("a@1", "HEAD /a/1: redirected"+advice), failure("b@1", "write: HTTP 500"), failure("c@1", "HEAD /c/1: redirected"+advice)},
+			want: "  - a@1: HEAD /a/1: redirected\n" +
+				"  - c@1: HEAD /c/1: redirected\n" +
+				"    note: bz does not follow redirects when publishing\n" +
+				"    help: point registry.http_put(url = ...) at it\n" +
+				"  - b@1: write: HTTP 500\n",
+		},
+		{
+			name: "control characters are escaped",
+			errs: []error{failure("module bad\x1b]0;x\x07", "invalid module name"), failure("rules_go@1.0", "HEAD /x: redirected to http://a\x1b[31m/x"+"\nnote: from \x1b[2Jserver")},
+			want: "  - module bad\\x1b]0;x\\x07: invalid module name\n" +
+				"  - rules_go@1.0: HEAD /x: redirected to http://a\\x1b[31m/x\n" +
+				"    note: from \\x1b[2Jserver\n",
+		},
+		{
+			name: "error without a subject",
+			errs: []error{context.Canceled},
+			want: "  - context canceled\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out strings.Builder
+			writeFailures(&out, tc.errs)
+			if out.String() != tc.want {
+				t.Errorf("output:\n%s\nwant:\n%s", out.String(), tc.want)
 			}
 		})
 	}

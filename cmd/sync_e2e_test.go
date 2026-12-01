@@ -380,3 +380,42 @@ func TestModSync_PreviewDuplicateModules(t *testing.T) {
 		t.Fatalf("preview created destination: %v", err)
 	}
 }
+
+// A destination that fails every version the same way prints one line per
+// version and its note and help once, indented under the list.
+func TestModSync_FailureSummaryGroupsAdvice(t *testing.T) {
+	syncEnv(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://elsewhere.example"+r.URL.Path)
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "bz.star")
+	if err := os.WriteFile(cfg, []byte(`
+sync.workflow(
+    name = "mirror",
+    origin = registry.file(`+quote(fixtureOrigin(t))+`),
+    destination = registry.http_put(url = `+quote(server.URL+"/reg")+`),
+    modules = ["rules_go"],
+    versions = sync.all(),
+)
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "-w", "mirror")
+	head := func(version string) string {
+		return "  - rules_go@" + version + ": inspect destination: HEAD " + server.URL + "/reg/rules_go/" + version +
+			"/MODULE.bazel: redirected (HTTP 307) to http://elsewhere.example/reg/rules_go/" + version + "/MODULE.bazel\n"
+	}
+	want := "  Failed:            2\n" +
+		"Failures:\n" +
+		head("0.49.0") +
+		head("0.50.1") +
+		"    note: bz does not follow redirects when publishing, so credentials reach only the configured URL\n" +
+		"    help: if that server should receive the upload, point registry.http_put(url = ...) at it\n"
+	if code != 1 || stderr != want {
+		t.Errorf("exit %d, stderr:\n%s\nwant exit 1, stderr:\n%s", code, stderr, want)
+	}
+}

@@ -89,7 +89,7 @@ func (r *runner) run(ctx context.Context) *Result {
 
 		err := r.syncModule(ctx, moduleName, result)
 		if err != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("module %s: %w", moduleName, err))
+			result.Errors = append(result.Errors, &Failure{Subject: "module " + moduleName, Err: err})
 			// Continue with other modules
 		}
 	}
@@ -98,7 +98,7 @@ func (r *runner) run(ctx context.Context) *Result {
 	if !r.opts.DryRun && result.ModulesWritten > 0 {
 		message := fmt.Sprintf("Sync %d modules from %s", result.ModulesWritten, r.workflow.Name)
 		if err := r.dest.Finalize(ctx, message); err != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("finalize: %w", err))
+			result.Errors = append(result.Errors, &Failure{Subject: "finalize", Err: err})
 		}
 	}
 
@@ -156,7 +156,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 		// only that version and nothing is written for it.
 		if err := bzversion.Check(version); err != nil {
 			// The error quotes the version; do not echo it unquoted.
-			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", moduleName, err))
+			result.Errors = append(result.Errors, &Failure{Subject: moduleName, Err: err})
 			continue
 		}
 
@@ -172,7 +172,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 
 		changed, err := r.planOrSyncVersion(ctx, moduleName, version)
 		if err != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("%s@%s: %w", moduleName, version, err))
+			result.Errors = append(result.Errors, &Failure{Subject: moduleName + "@" + version, Err: err})
 			continue
 		}
 
