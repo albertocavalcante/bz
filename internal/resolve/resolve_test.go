@@ -63,6 +63,7 @@ func TestBazelVersionUnknownRelease(t *testing.T) {
 
 	for flagName, help := range map[string]string{
 		"--bazel-version": "pass --bazel-version with a release such as " + latest,
+		"--release":       "pass --release with a release such as " + latest,
 		"":                "set USE_BAZEL_VERSION or .bazelversion to a release such as " + latest,
 	} {
 		got, note, err := bazelVersion("", flagName, dir)
@@ -73,9 +74,11 @@ func TestBazelVersionUnknownRelease(t *testing.T) {
 			"  help: "+help+"\n", note, "flag name %q", flagName)
 	}
 
-	_, _, err := bazelVersion("1.0.0", "--bazel-version", dir)
-	require.EqualError(t, err, `--bazel-version names Bazel "1.0.0", for which bz has no MODULE.tools data (it has `+
-		known[0]+" to "+latest+")\nhelp: pass a release such as "+latest)
+	for _, flagName := range []string{"--bazel-version", "--release"} {
+		_, _, err := bazelVersion("1.0.0", flagName, dir)
+		require.EqualError(t, err, flagName+` names Bazel "1.0.0", for which bz has no MODULE.tools data (it has `+
+			known[0]+" to "+latest+")\nhelp: pass a release such as "+latest)
+	}
 }
 
 // Offline, the implicit default registry is served from bz's cache, but a

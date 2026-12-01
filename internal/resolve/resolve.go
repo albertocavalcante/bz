@@ -109,10 +109,10 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 
 // bazelVersion picks the Bazel release whose MODULE.tools dependencies
 // (those of the built-in bazel_tools module) take part in selection, in
-// the order Bazelisk gives them: --bazel-version, USE_BAZEL_VERSION, then the
-// first line of .bazelversion in the workspace (not .bazeliskrc). Without one they are left out; a
-// version bz has no MODULE.tools data for gives a note, or an error for the
-// flag.
+// the order Bazelisk gives them: the caller's flag (flag, named flagName),
+// USE_BAZEL_VERSION, then the first line of .bazelversion in the workspace
+// (not .bazeliskrc). Without one they are left out; a version bz has no
+// MODULE.tools data for gives a note, or an error for the flag.
 func bazelVersion(flag, flagName, workspace string) (version, note string, err error) {
 	version, source := flag, flagName
 	if version == "" {
