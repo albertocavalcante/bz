@@ -3,7 +3,6 @@
 // This package contains Bazel-inspired builtins that can be used in Starlark
 // scripts processed by bz. The builtins include:
 //
-//   - glob: Pattern matching for module names using doublestar patterns
 //   - env: Access to environment variables with optional defaults
 //   - print: Output function (customizable per interpreter)
 //   - fail: Error raising function for validation failures
@@ -17,7 +16,6 @@
 // Individual builtins can also be accessed directly:
 //
 //	globals := starlark.StringDict{
-//	    "glob": builtins.Glob,
 //	    "env":  builtins.Env,
 //	}
 package builtins

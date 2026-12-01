@@ -148,7 +148,7 @@ type WorkflowValue struct {
 	// Destination is the target registry.
 	Destination *RegistryValue
 
-	// Modules is the list of module names or patterns to sync.
+	// Modules is the list of module names to sync.
 	Modules []string
 
 	// Versions is the version selection strategy.

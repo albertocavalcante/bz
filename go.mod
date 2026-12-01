@@ -10,7 +10,6 @@ require (
 	github.com/albertocavalcante/go-bzlmod v0.0.0-20261124022258-667e22eb6b51
 	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261124042307-d6523571459d
 	github.com/bazelbuild/buildtools v0.0.0-20250602201422-b1e23f1025b8
-	github.com/bmatcuk/doublestar/v4 v4.10.4
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0

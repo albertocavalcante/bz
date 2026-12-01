@@ -6,7 +6,6 @@ import "go.starlark.net/starlark"
 // These can be added to an interpreter via WithBuiltin or merged into globals.
 func All() starlark.StringDict {
 	return starlark.StringDict{
-		"glob":  Glob,
 		"env":   Env,
 		"print": Print,
 		"fail":  Fail,
