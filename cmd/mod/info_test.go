@@ -210,3 +210,9 @@ func TestInfoCmd_OfflineMode(t *testing.T) {
 		assert.True(t, errors.Is(err, registry.ErrModuleNotFound), "expected network error or module not found")
 	}
 }
+
+func TestInfoCmd_RejectsMalformedArgument(t *testing.T) {
+	err := runInfo(infoCmd, []string{"a@b@c"})
+	require.EqualError(t, err, "invalid module argument \"a@b@c\": more than one '@'\n"+
+		"help: write <module> or <module>@<version>, for example rules_go@0.50.1")
+}

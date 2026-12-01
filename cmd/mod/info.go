@@ -11,6 +11,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -50,7 +51,10 @@ func runInfo(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("module argument required")
 	}
-	name, version := parseModuleArg(args[0])
+	name, version, err := modulearg.ParseStrict(args[0], false)
+	if err != nil {
+		return err
+	}
 	ctx := cmdutil.CommandContext(cmd)
 
 	// Create network-aware registry

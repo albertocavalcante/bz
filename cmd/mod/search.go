@@ -85,7 +85,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		results = results[:searchLimit]
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "Found %d module(s) matching %q:\n\n", len(results), query)
+	fmt.Fprintf(cmd.OutOrStdout(), "Found %d module(s) matching %q:\n\n", total, query)
 
 	for _, r := range results {
 		if searchVerbose {
@@ -99,11 +99,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 			latest := meta.LatestVersion()
 			info := latest
 			if meta.Homepage != "" {
-				homepage := meta.Homepage
-				if len(homepage) > 50 {
-					homepage = homepage[:47] + "..."
-				}
-				info = fmt.Sprintf("%s  %s", latest, homepage)
+				info = fmt.Sprintf("%s  %s", latest, truncateRunes(meta.Homepage, 50))
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "  %-30s %s\n", r.Name, info)
 		} else {
@@ -120,4 +116,13 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// truncateRunes shortens s to at most limit runes, ending in "..." when cut.
+func truncateRunes(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	return string(r[:limit-3]) + "..."
 }

@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 var (
@@ -64,8 +66,10 @@ func runRm(cmd *cobra.Command, args []string) error {
 	var depsToRemove []depInfo
 	found := make(map[string]bool)
 
+	var declared []string
 	for _, dep := range f.UniqueDeps() {
 		name := dep.Name.String()
+		declared = append(declared, name)
 		if toRemove[name] {
 			o := f.OriginOf(dep)
 			depsToRemove = append(depsToRemove, depInfo{name: name, file: ws.RelPath(o), line: o.Pos.Start.Line})
@@ -73,17 +77,11 @@ func runRm(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Warn about modules not found
-	out := cmd.OutOrStdout()
-	for _, arg := range args {
-		if !found[arg] {
-			fmt.Fprintf(out, "Warning: %s not found in MODULE.bazel\n", arg)
-		}
+	if err := missingModulesError(declared, args, found, filepath.Base(modulePath)); err != nil {
+		return err
 	}
 
-	if len(depsToRemove) == 0 {
-		return nil
-	}
+	out := cmd.OutOrStdout()
 
 	rootFile := filepath.Base(modulePath)
 
@@ -128,6 +126,48 @@ func runRm(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// missingModulesError reports the args that are not declared bazel_deps, or
+// nil when every arg was found. A trailing "@version" is ignored when looking
+// for the module the user meant.
+func missingModulesError(declared, args []string, found map[string]bool, file string) error {
+	var missing, hints []string
+	unsuggested := false
+	for _, arg := range args {
+		if found[arg] || slices.Contains(missing, arg) {
+			continue
+		}
+		missing = append(missing, arg)
+		base, _, hasVersion := strings.Cut(arg, "@")
+		match := ""
+		if i := slices.IndexFunc(declared, func(d string) bool { return strings.EqualFold(d, base) }); i >= 0 {
+			match = declared[i]
+		} else if s := registry.FindSuggestions(base, declared, 1); len(s) > 0 {
+			match = s[0]
+		}
+		if match == "" {
+			unsuggested = true
+			continue
+		}
+		hint := fmt.Sprintf("did you mean %q instead of %q?", match, arg)
+		if hasVersion {
+			hint += " Name the module without a version"
+		}
+		hints = append(hints, hint)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if unsuggested {
+		hints = append(hints, "run `bz mod list` to see declared dependencies")
+	}
+	quoted := make([]string, len(missing))
+	for i, n := range missing {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nnote: nothing was removed\nhelp: %s",
+		strings.Join(quoted, ", "), file, strings.Join(hints, "\nhelp: "))
 }
 
 // depInfo is a bazel_dep to remove and where it is declared.

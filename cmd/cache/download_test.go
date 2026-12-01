@@ -303,28 +303,6 @@ func TestDownloadCmd_NoRegistry(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestParseModuleArg(t *testing.T) {
-	tests := []struct {
-		input       string
-		wantName    string
-		wantVersion string
-	}{
-		{input: "rules_go@0.50.1", wantName: "rules_go", wantVersion: "0.50.1"},
-		{input: "rules_go", wantName: "rules_go", wantVersion: ""},
-		{input: "@scope/pkg", wantName: "@scope/pkg", wantVersion: ""},
-		{input: "@scope/pkg@1.2.3", wantName: "@scope/pkg", wantVersion: "1.2.3"},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.input, func(t *testing.T) {
-			gotName, gotVersion := parseModuleArg(tt.input)
-			assert.Equal(t, tt.wantName, gotName)
-			assert.Equal(t, tt.wantVersion, gotVersion)
-		})
-	}
-}
-
 func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 	const help = "\nhelp: want https://host[:port]/path, file:///abs/path or an absolute path"
 	const prefix = "invalid registry in flag --registry: "
@@ -537,4 +515,35 @@ func TestDownloadCmd_SourceJSONErrorFails(t *testing.T) {
 	assert.Equal(t, 1, got.Failed)
 	require.Len(t, got.Errors, 1)
 	assert.Contains(t, got.Errors[0], "rules_go@0.50.1: get source.json:")
+}
+
+func TestDownloadCmd_BareNameResolvesLatestVersion(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.49.0", "0.50.1"}},
+	})
+	cacheDir := t.TempDir()
+	downloadAll, downloadJSON = false, false
+
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "rules_go"})
+
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, stdout.String(), "rules_go@0.50.1")
+	assert.FileExists(t, filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"))
+	assert.NoFileExists(t, filepath.Join(cacheDir, "modules", "rules_go", "0.49.0", "MODULE.bazel"))
+}
+
+func TestDownloadCmd_RejectsMalformedArgument(t *testing.T) {
+	downloadAll, downloadJSON = false, false
+
+	cmd := resetDownloadCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--cache-dir=" + t.TempDir(), "a@b@c"})
+
+	err := cmd.Execute()
+	require.EqualError(t, err, "invalid module argument \"a@b@c\": more than one '@'\n"+
+		"help: write <module> or <module>@<version>, for example rules_go@0.50.1")
 }

@@ -77,22 +77,15 @@ func runAdd(cmd *cobra.Command, args []string) error {
 
 	requested := make(map[string]bool)
 	for _, arg := range args {
-		name, version := parseModuleArg(arg)
+		name, version, err := modulearg.ParseStrict(arg, true)
+		if err != nil {
+			return err
+		}
 
 		if requested[name] {
 			return fmt.Errorf("module %q specified more than once", name)
 		}
 		requested[name] = true
-
-		if version == "" {
-			return fmt.Errorf("version required: use %s@<version>", name)
-		}
-
-		// Validated before any registry call and under --no-verify too: the
-		// argument is written to MODULE.bazel.
-		if err := module.ValidateDep(name, version); err != nil {
-			return fmt.Errorf("%w\nhelp: write <module>@<version>, for example rules_go@0.50.1", err)
-		}
 
 		if decls := ws.File.Declarations(name); len(decls) > 0 {
 			if file := ws.RelPath(decls[0]); file != filepath.Base(modulePath) {
@@ -221,9 +214,4 @@ func newVersionNotFoundError(name, version string, availableVersions []string) e
 	}
 
 	return errors.New(sb.String())
-}
-
-// parseModuleArg splits "module@version" into name and version
-func parseModuleArg(arg string) (name, version string) {
-	return modulearg.Parse(arg)
 }

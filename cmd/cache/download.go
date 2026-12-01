@@ -138,14 +138,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	} else if len(args) > 0 {
 		// Download specified modules
 		for _, arg := range args {
-			name, version := parseModuleArg(arg)
-			if err := coord.ValidateModuleName(name); err != nil {
-				return fmt.Errorf("invalid module argument %q: %w", arg, err)
-			}
-			if version != "" {
-				if err := coord.ValidateVersion(version); err != nil {
-					return fmt.Errorf("invalid module argument %q: %w", arg, err)
-				}
+			name, version, err := modulearg.ParseStrict(arg, false)
+			if err != nil {
+				return err
 			}
 			if version == "" {
 				if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
@@ -334,11 +329,6 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 	}
 
 	return nil
-}
-
-// parseModuleArg splits "module@version" into name and version.
-func parseModuleArg(arg string) (name, version string) {
-	return modulearg.Parse(arg)
 }
 
 func printDownloadJSON(w io.Writer, result downloadResult) error {
