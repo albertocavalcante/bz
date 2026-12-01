@@ -236,3 +236,22 @@ func TestInfoCmd_LatestIsStableAndNotYanked(t *testing.T) {
 	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
 	assert.Regexp(t, `Latest:\s+1\.10\.0\n`, out.String())
 }
+
+func TestInfoCmd_RecentVersionsFollowBazelOrder(t *testing.T) {
+	root := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {
+			Versions:       []string{"1.10.0", "1.2.0", "1.9.0", "1.11.0", "1.3.0", "1.4.0", "1.1.0"},
+			YankedVersions: map[string]string{"1.11.0+b": "bad"},
+		},
+	})
+	oldRegistry, oldJSON := registryFlag, infoJSON
+	registryFlag, infoJSON = root, false
+	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+
+	var out bytes.Buffer
+	infoCmd.SetOut(&out)
+	defer infoCmd.SetOut(os.Stdout)
+
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
+	assert.Contains(t, out.String(), "Recent versions:\n  1.11.0 (yanked: bad)\n  1.10.0\n  1.9.0\n  1.4.0\n  1.3.0\n")
+}

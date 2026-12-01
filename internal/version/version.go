@@ -4,6 +4,7 @@ package version
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -132,12 +133,7 @@ func LatestVersions(versions []string, n int, skip func(string) bool) (latest, r
 	if len(kept) == 0 {
 		kept = prerelease
 	}
-	slices.SortStableFunc(kept, func(a, b string) int {
-		if order := bazelversion.Compare(b, a); order != 0 {
-			return order
-		}
-		return strings.Compare(a, b)
-	})
+	slices.SortStableFunc(kept, compareDescending)
 	kept = kept[:min(max(n, 0), len(kept))]
 	slices.Reverse(kept)
 	return kept, rejected
@@ -154,11 +150,12 @@ func Latest(versions []string, yanked map[string]string) string {
 	return best[0]
 }
 
-// yankMatcher reports whether a version is yanked. Bazel parses yanked version
-// keys, so equivalent build spellings are yanked together.
-func yankMatcher(yanked map[string]string) func(string) bool {
-	normalized := make(map[string]bool)
-	for raw := range yanked {
+// YankLookup returns a function that reports whether a version is yanked and
+// why. Bazel parses yanked version keys, so equivalent build spellings are
+// yanked together.
+func YankLookup(yanked map[string]string) func(string) (string, bool) {
+	normalized := make(map[string]string)
+	for _, raw := range slices.Sorted(maps.Keys(yanked)) {
 		// Build metadata is ignored for identity. Only a prefix that fits a
 		// registry coordinate can match a candidate.
 		prefix, _, _ := strings.Cut(raw, "+")
@@ -166,16 +163,46 @@ func yankMatcher(yanked map[string]string) func(string) bool {
 			continue
 		}
 		if parsed, err := bazelversion.Parse(raw); err == nil {
-			normalized[parsed.Normalized] = true
+			if _, seen := normalized[parsed.Normalized]; !seen {
+				normalized[parsed.Normalized] = yanked[raw]
+			}
 		}
 	}
-	return func(candidate string) bool {
-		if _, ok := yanked[candidate]; ok {
-			return true
+	return func(candidate string) (string, bool) {
+		if reason, ok := yanked[candidate]; ok {
+			return reason, true
 		}
 		parsed, err := bazelversion.Parse(candidate)
-		return err == nil && normalized[parsed.Normalized]
+		if err != nil {
+			return "", false
+		}
+		reason, ok := normalized[parsed.Normalized]
+		return reason, ok
 	}
+}
+
+func yankMatcher(yanked map[string]string) func(string) bool {
+	lookup := YankLookup(yanked)
+	return func(candidate string) bool {
+		_, ok := lookup(candidate)
+		return ok
+	}
+}
+
+// Newest returns up to n versions, highest first in Bazel order. Unlike
+// LatestVersions it keeps prereleases and entries Bazel cannot parse, which
+// order by spelling.
+func Newest(versions []string, n int) []string {
+	sorted := slices.Clone(versions)
+	slices.SortStableFunc(sorted, func(a, b string) int { return compareDescending(a, b) })
+	return sorted[:min(max(n, 0), len(sorted))]
+}
+
+func compareDescending(a, b string) int {
+	if order := bazelversion.Compare(b, a); order != 0 {
+		return order
+	}
+	return strings.Compare(a, b)
 }
 
 func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {

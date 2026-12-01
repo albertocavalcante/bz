@@ -126,11 +126,10 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 	if len(meta.Versions) > 0 {
 		fmt.Fprintln(tw)
 		fmt.Fprintln(tw, "Recent versions:")
-		start := max(len(meta.Versions)-5, 0)
-		for i := len(meta.Versions) - 1; i >= start; i-- {
-			v := meta.Versions[i]
+		yankReason := bzversion.YankLookup(meta.YankedVersions)
+		for _, v := range bzversion.Newest(meta.Versions, 5) {
 			yanked := ""
-			if reason, ok := meta.YankedVersions[v]; ok {
+			if reason, ok := yankReason(v); ok {
 				yanked = fmt.Sprintf(" (yanked: %s)", reason)
 			}
 			fmt.Fprintf(tw, "  %s%s\n", v, yanked)

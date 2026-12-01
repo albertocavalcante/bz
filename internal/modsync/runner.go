@@ -400,6 +400,29 @@ func errSinceUnsupported(workflow string) error {
 	return fmt.Errorf("workflow %q: sync.since is not supported yet: release dates are not available from the registry; use sync.latest, sync.range or sync.all", workflow)
 }
 
+// checkRangeBounds rejects sync.range bounds that are not Bazel versions, so
+// they cannot silently match nothing.
+func checkRangeBounds(workflow *config.Workflow) error {
+	sel := workflow.Versions
+	if sel.Type != "range" {
+		return nil
+	}
+	for _, bound := range []struct{ key, value string }{{"min", sel.MinVer}, {"max", sel.MaxVer}} {
+		if bound.value == "" {
+			continue
+		}
+		if err := bzversion.Check(bound.value); err != nil {
+			return fmt.Errorf("workflow %q: sync.range %s %q is not a valid Bazel version: %w", workflow.Name, bound.key, bound.value, err)
+		}
+		// Bazel accepts "v1" as an identifier but orders it after every
+		// numeric release, so a tag-style bound would silently match nothing.
+		if len(bound.value) > 1 && bound.value[0] == 'v' && bound.value[1] >= '0' && bound.value[1] <= '9' {
+			return fmt.Errorf("workflow %q: sync.range %s %q looks like a tag, and Bazel orders it after every numeric version\nhelp: write %q", workflow.Name, bound.key, bound.value, bound.value[1:])
+		}
+	}
+	return nil
+}
+
 // selectVersions applies the workflow's version selector, failing for
 // selectors that cannot be honored instead of silently selecting nothing.
 func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
@@ -410,9 +433,15 @@ func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
 }
 
 // filterRange keeps versions between the inclusive bounds in Bazel order.
+// Entries that fail Check always pass so the per-version loop reports them,
+// as for sync.all. The bounds must already satisfy Check.
 func filterRange(versions []string, minVer, maxVer string) []string {
 	var filtered []string
 	for _, v := range versions {
+		if bzversion.Check(v) != nil {
+			filtered = append(filtered, v)
+			continue
+		}
 		if minVer != "" && bazelversion.Compare(v, minVer) < 0 {
 			continue
 		}
