@@ -152,8 +152,8 @@ func (r *HTTPRegistry) ListModules(ctx context.Context) ([]string, error) {
 	if err == nil {
 		return modules, nil
 	}
-	if isBodyError(err) {
-		return nil, err
+	if !errors.Is(err, ErrModuleNotFound) && !errors.Is(err, ErrListingNotSupported) {
+		return nil, err // unreachable server, bad status or cut-off body: not "no listing"
 	}
 
 	// Strategy 2: Try directory listing (HTML or nginx JSON)
@@ -161,7 +161,7 @@ func (r *HTTPRegistry) ListModules(ctx context.Context) ([]string, error) {
 	if err == nil {
 		return modules, nil
 	}
-	if isBodyError(err) {
+	if !errors.Is(err, ErrModuleNotFound) && !errors.Is(err, ErrListingNotSupported) {
 		return nil, err
 	}
 
@@ -179,7 +179,7 @@ func (r *HTTPRegistry) listFromIndexJSON(ctx context.Context) ([]string, error) 
 
 	var modules []string
 	if err := json.Unmarshal(data, &modules); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: index.json is not a list of module names", ErrListingNotSupported)
 	}
 
 	sort.Strings(modules)
@@ -196,11 +196,11 @@ func (r *HTTPRegistry) listFromDirectoryListing(ctx context.Context) ([]string, 
 
 	for _, url := range urls {
 		body, contentType, err := r.fetchDirectoryListing(ctx, url)
-		if isBodyError(err) {
-			return nil, err
+		if errors.Is(err, ErrModuleNotFound) {
+			continue // Try next URL
 		}
 		if err != nil {
-			continue // Try next URL
+			return nil, err
 		}
 
 		// Try nginx JSON autoindex
@@ -226,12 +226,15 @@ func (r *HTTPRegistry) fetchDirectoryListing(ctx context.Context, url string) ([
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("fetch %s: %w", bzconfig.RedactURL(url), httpclient.RedactError(err))
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, "", ErrModuleNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, bzconfig.RedactURL(url))
 	}
 
 	body, err := readBody(resp.Body, maxDirectoryResponseBytes, "directory listing")
@@ -252,7 +255,7 @@ type nginxAutoindexEntry struct {
 func (r *HTTPRegistry) parseNginxAutoindex(body []byte) ([]string, error) {
 	var entries []nginxAutoindexEntry
 	if err := json.Unmarshal(body, &entries); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: the directory listing is not nginx autoindex JSON", ErrListingNotSupported)
 	}
 
 	var modules []string

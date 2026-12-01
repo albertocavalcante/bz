@@ -105,3 +105,68 @@ func TestHTTPRegistry_NoListingStillReportsUnsupported(t *testing.T) {
 		t.Errorf("ListModules() error = %v, want ErrListingNotSupported", err)
 	}
 }
+
+func TestHTTPRegistry_ListModulesTellsUnreachableFromUnlisted(t *testing.T) {
+	t.Parallel()
+	t.Run("server error is not a missing listing", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+
+		_, err := NewHTTPRegistry(srv.URL).ListModules(context.Background())
+
+		want := "HTTP 500 from " + srv.URL + "/modules/index.json"
+		if err == nil || err.Error() != want || errors.Is(err, ErrListingNotSupported) {
+			t.Fatalf("ListModules() error = %v, want %q", err, want)
+		}
+	})
+	t.Run("unreachable server is not a missing listing", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.NotFoundHandler())
+		url := srv.URL
+		srv.Close()
+
+		_, err := NewHTTPRegistry(url).ListModules(context.Background())
+
+		if err == nil || errors.Is(err, ErrListingNotSupported) || !strings.HasPrefix(err.Error(), "fetch "+url+"/modules/index.json: ") {
+			t.Fatalf("ListModules() error = %v, want a fetch error for %s", err, url)
+		}
+	})
+	t.Run("an index that is not a list is a missing listing", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "index.json") {
+				_, _ = w.Write([]byte(`{"not":"a list"}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		t.Cleanup(srv.Close)
+
+		_, err := NewHTTPRegistry(srv.URL).ListModules(context.Background())
+
+		if !errors.Is(err, ErrListingNotSupported) {
+			t.Fatalf("ListModules() error = %v, want ErrListingNotSupported", err)
+		}
+	})
+	t.Run("credentials stay out of a directory listing failure", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "index.json") {
+				http.NotFound(w, r)
+				return
+			}
+			http.Error(w, "boom", http.StatusBadGateway)
+		}))
+		t.Cleanup(srv.Close)
+		withCreds := strings.Replace(srv.URL, "http://", "http://user:s3cret@", 1)
+
+		_, err := NewHTTPRegistry(withCreds).ListModules(context.Background())
+
+		if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.HasPrefix(err.Error(), "HTTP 502 from http://xxxxx@") {
+			t.Fatalf("ListModules() error = %v, want HTTP 502 without the password", err)
+		}
+	})
+}

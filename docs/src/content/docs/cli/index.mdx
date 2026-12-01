@@ -262,10 +262,10 @@ Search for modules in the registry.
 The search needs a registry that can list its modules: a `modules/index.json` file or a web server directory listing (Apache or nginx autoindex), or a local registry directory. **The Bazel Central Registry serves neither, so `bz mod search` does not work against it**: it fails with "does not support module listing" and exits 1. Use `bz mod info <module>` when you know the name, or search a registry you host.
 
 ```bash
-bz mod search rules_go
-bz mod search python
-bz mod search protobuf -v        # show version info
-bz mod search grpc -n 5          # limit to 5 results
+bz mod search rules_go --registry=https://mirror.example.com
+bz mod search python --registry=/path/to/registry
+bz mod search protobuf -v --registry=/path   # show version info
+bz mod search grpc -n 5 --registry=/path     # limit to 5 results
 ```
 
 | Flag | Description |

@@ -6,11 +6,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -97,4 +99,85 @@ func TestListingNotSupported_PointsAtTheBCRBrowser(t *testing.T) {
 	assert.EqualError(t, err, "cannot search https://bcr.bazel.build: it does not support module listing\n"+
 		"note: bz searches by listing a registry's modules, which needs modules/index.json or a web server directory listing (Apache or nginx autoindex)\n"+
 		"help: browse https://registry.bazel.build to find a module, then use `bz mod info <module>`; or search a mirror that provides modules/index.json")
+}
+
+type namedRegistry struct {
+	registry.Registry
+	name, kind string
+}
+
+func (n namedRegistry) String() string { return n.name }
+func (n namedRegistry) Type() string   { return n.kind }
+
+func TestListingNotSupported_HidesCredentialsAndEscapes(t *testing.T) {
+	const note = "\nnote: bz searches by listing a registry's modules, which needs modules/index.json or a web server directory listing (Apache or nginx autoindex)\n" +
+		"help: use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json"
+	tests := []struct{ name, registry, shown string }{
+		{"credentials", "https://user:s3cret@example.com/reg", "https://xxxxx@example.com/reg"},
+		{"control characters", "https://example.com/reg\x1b[2J", `https://example.com/reg\x1b[2J`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := listingNotSupported(namedRegistry{name: tt.registry, kind: registry.TypeHTTPS})
+
+			assert.EqualError(t, err, "cannot search "+tt.shown+": it does not support module listing"+note)
+		})
+	}
+}
+
+func runSearchAgainst(t *testing.T, registryURL string, args ...string) (string, error) {
+	t.Helper()
+	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
+	registryFlag, searchLimit, searchVerbose = registryURL, 20, false
+	t.Cleanup(func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose })
+	var out bytes.Buffer
+	searchCmd.SetOut(&out)
+	t.Cleanup(func() { searchCmd.SetOut(os.Stdout) })
+	err := runSearch(searchCmd, args)
+	return out.String(), err
+}
+
+func TestSearchCmd_NoMatchesExitsZero(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", "rules_go"), 0o755))
+
+	out, err := runSearchAgainst(t, root, "zzz_nothing")
+
+	require.NoError(t, err)
+	assert.Equal(t, "No modules found matching \"zzz_nothing\"\n", out)
+}
+
+func TestSearchCmd_RegistryWithoutModulesDirectoryNamesIt(t *testing.T) {
+	root := t.TempDir()
+
+	_, err := runSearchAgainst(t, root, "rules")
+
+	require.EqualError(t, err, "cannot search file://"+root+": it has no modules directory\n"+
+		"help: point --registry at a registry root, the directory that contains modules/")
+}
+
+func TestSearchCmd_UnreachableRegistryIsNotCalledUnlisted(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+
+	_, err := runSearchAgainst(t, url, "rules")
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "does not support module listing")
+	assert.True(t, strings.HasPrefix(err.Error(), "search failed: fetch "+url+"/modules/index.json: "), err.Error())
+}
+
+func TestSearchCmd_OfflineIsNotCalledUnlisted(t *testing.T) {
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	t.Chdir(t.TempDir())
+	t.Setenv("BZ_OFFLINE", "1")
+
+	_, err := runSearchAgainst(t, "", "rules")
+
+	var netErr *registry.NetworkError
+	require.ErrorAs(t, err, &netErr)
+	assert.NotContains(t, err.Error(), "cannot search", "the offline error is not the unlisted-registry diagnostic")
+	assert.Contains(t, netErr.Operation, "offline mode")
 }

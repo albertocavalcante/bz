@@ -3,7 +3,6 @@ package mod
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -34,11 +33,13 @@ Supports any BCR-compatible registry:
   - Custom registries (Artifactory, etc.)
 
 Examples:
-  bz mod search rules_go
-  bz mod search python
-  bz mod search protobuf -v              # Show version info
-  bz mod search grpc -n 5                # Limit to 5 results
-  bz mod search rules --registry=/path   # Search local registry`,
+  bz mod search rules_go --registry=https://mirror.example.com
+  bz mod search python --registry=/path/to/registry
+  bz mod search protobuf -v --registry=/path   # Show version info
+  bz mod search grpc -n 5 --registry=/path     # Limit to 5 results
+
+The default registry, the Bazel Central Registry, cannot be searched: it
+serves no module listing. Use bz mod info <module> for a known name.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSearch,
 }
@@ -67,7 +68,8 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	// Search
 	results, err := registry.Search(ctx, reg, query)
 	if err != nil {
-		if errors.Is(err, registry.ErrListingNotSupported) {
+		var netErr *registry.NetworkError
+		if !errors.As(err, &netErr) && errors.Is(err, registry.ErrListingNotSupported) {
 			return listingNotSupported(reg)
 		}
 		return fmt.Errorf("search failed: %w", err)
@@ -130,8 +132,12 @@ func truncateRunes(s string, limit int) string {
 // Central Registry serves neither of the listings bz can read.
 func listingNotSupported(reg registry.Registry) error {
 	shown := bzconfig.RedactURL(reg.String())
+	if reg.Type() == registry.TypeFile {
+		return fmt.Errorf("cannot search %s: it has no modules directory\n"+
+			"help: point --registry at a registry root, the directory that contains %s/", display.Escape(shown), registry.ModulesDir)
+	}
 	help := "use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json"
-	if strings.TrimSuffix(shown, "/") == registry.DefaultBCR {
+	if shown == registry.DefaultBCR {
 		help = "browse https://registry.bazel.build to find a module, then use `bz mod info <module>`; or search a mirror that provides modules/index.json"
 	}
 	return fmt.Errorf("cannot search %s: it does not support module listing\n"+
