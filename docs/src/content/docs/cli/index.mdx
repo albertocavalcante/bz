@@ -385,7 +385,7 @@ Suggested fixes:
   bz mod update protobuf --version=25.4
 ```
 
-Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes.
+Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 The command returns a non-zero exit code if vulnerabilities are found, a query fails, or a direct dependency was not checked (see above).
 

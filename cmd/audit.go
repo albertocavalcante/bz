@@ -12,6 +12,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/osv"
 )
@@ -344,13 +345,13 @@ func printAuditCoverage(w io.Writer, vulns []AuditVuln, unchecked []UncheckedMod
 		// Without an ecosystem every module has the same reason: state it once.
 		fmt.Fprintf(w, "%s (%d): %s\n", not, s.Unchecked, reasonNoMapping)
 		for _, u := range unchecked {
-			fmt.Fprintf(w, "  - %s@%s\n", terminalSafe(u.Module), terminalSafe(u.Version))
+			fmt.Fprintf(w, "  - %s@%s\n", display.Escape(u.Module), display.Escape(u.Version))
 		}
 		fmt.Fprintln(w, "help: vulnerability matching for Bazel modules is not available yet; --allow-unchecked accepts that and audits nothing")
 	default:
 		fmt.Fprintf(w, "%s (%d):\n", not, s.Unchecked)
 		for _, u := range unchecked {
-			fmt.Fprintf(w, "  - %s@%s: %s\n", terminalSafe(u.Module), terminalSafe(u.Version), terminalSafe(u.Reason))
+			fmt.Fprintf(w, "  - %s@%s: %s\n", display.Escape(u.Module), display.Escape(u.Version), display.Escape(u.Reason))
 		}
 	}
 	if s.Hidden > 0 {
@@ -395,7 +396,7 @@ func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule,
 	if err := cmdutil.WriteJSON(&buf, result); err != nil {
 		return err
 	}
-	_, err := w.Write(escapeJSONInvisible(buf.Bytes()))
+	_, err := w.Write(display.EscapeJSON(buf.Bytes()))
 	return err
 }
 
@@ -421,9 +422,10 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 
 	for i := range vulns {
 		v := &vulns[i]
-		summary := terminalSafe(osv.Truncate(v.Summary, 49))
+		// 49 runes and "…" keep the column at the 50 characters it always had.
+		summary := display.Escape(osv.Truncate(v.Summary, 49))
 		severityColored := colorizeSeverity(v.Severity)
-		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", terminalSafe(v.Module), terminalSafe(v.Version), terminalSafe(v.ID), severityColored, summary)
+		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", display.Escape(v.Module), display.Escape(v.Version), display.Escape(v.ID), severityColored, summary)
 		if showFix {
 			fixVer := v.Fixed
 			if fixVer == "" {
@@ -435,7 +437,7 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 					fixSuggestions[key] = fixVer
 				}
 			}
-			row += "\t" + terminalSafe(fixVer)
+			row += "\t" + display.Escape(fixVer)
 		}
 		fmt.Fprintln(tw, row)
 	}
@@ -452,7 +454,7 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 			parts := strings.Split(key, "@")
 			if len(parts) == 2 {
 				moduleName := parts[0]
-				fmt.Fprintf(w, "  bz mod update %s --version=%s\n", terminalSafe(moduleName), terminalSafe(fixVer))
+				fmt.Fprintf(w, "  bz mod update %s --version=%s\n", display.Escape(moduleName), display.Escape(fixVer))
 			}
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // NetworkMode defines how bz handles network access.
@@ -383,7 +385,7 @@ func checkRegistryURL(raw string) (string, error) {
 	switch {
 	case v == "":
 		return "", errors.New("empty registry URL")
-	case !printable(v):
+	case !display.Printable(v):
 		return "", fmt.Errorf("%q: contains control or non-printable characters", RedactURL(raw))
 	case strings.HasPrefix(v, "https://"), strings.HasPrefix(v, "http://"):
 		u, err := url.Parse(v)

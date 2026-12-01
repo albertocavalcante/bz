@@ -56,7 +56,7 @@ Error: 3 of 3 direct dependencies were not checked (use --allow-unchecked to acc
 
 A dependency is also reported as not checked when its OSV query fails (`query failed: ...`).
 
-Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes.
+Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 ### Severity
 

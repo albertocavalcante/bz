@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // EnvTrustedConfigDirs lists directories (separated like PATH) whose
@@ -261,7 +263,7 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 	fix := "the directory is owned by root: keep the project in a directory you own"
 	if dirOwner == uid {
 		fix = "chmod go-w -- " + shellQuote(linkDir)
-		if !printable(linkDir) {
+		if !display.Printable(linkDir) {
 			fix = "rename the directory to remove control or non-printable characters from its path, then fix its permissions"
 		}
 	}
@@ -296,7 +298,7 @@ func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi
 		}
 	}
 	for _, p := range chmod {
-		if !printable(p) {
+		if !display.Printable(p) {
 			// Never offer a copyable command for a name with control or
 			// non-printable characters.
 			chmod = nil
