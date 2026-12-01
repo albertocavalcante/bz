@@ -253,7 +253,7 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 }
 
 // statusError describes a non-200 response. The body is untrusted text of
-// unbounded size, so at most maxErrorBodyShown bytes of it are shown, quoted.
+// unbounded size, so at most maxErrorBodyShown bytes of it are shown, escaped by DisplayPath.
 func statusError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyShown+1))
 	note := ""
