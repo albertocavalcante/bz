@@ -267,7 +267,7 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
   "repository": ["github:a/b\u0007"],
   "versions": ["1.0.0", "1.1.0"],
   "yanked_versions": {"1.1.0": "bad \u001b]8;;https://evil.example\u0007link"},
-  "maintainers": [{"name": "Eve\u202e", "email": "e@example.com\u001b[0m"}]
+  "maintainers": [{"name": "Eve\u202e", "email": "e@example.com\u001b[0m"}, {"github": "mal\u001b[2Jory"}]
 }`), 0o644))
 	oldRegistry, oldJSON := registryFlag, infoJSON
 	registryFlag, infoJSON = root, false
@@ -289,7 +289,8 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
 		"  1.0.0\n"+
 		"\n"+
 		"Maintainers:\n"+
-		`  Eve\u202e <e@example.com\x1b[0m>`+"\n", out.String())
+		`  Eve\u202e <e@example.com\x1b[0m>`+"\n"+
+		`  @mal\x1b[2Jory`+"\n", out.String())
 
 	out.Reset()
 	infoJSON = true
