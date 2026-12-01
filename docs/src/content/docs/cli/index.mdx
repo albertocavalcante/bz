@@ -464,11 +464,13 @@ says how many Unknown modules were accepted.
 `--allow` and `--deny` compare single license identifiers such as `MIT`
 exactly, ignoring case. bz does not validate values against the SPDX License
 List: `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later`, and a
-misspelling such as `GPLv3` matches nothing, so list the current identifiers in
-`--deny` and prefer `--allow` for compliance gates. A compound value
+misspelling such as `GPLv3` matches nothing, so list every identifier you mean in
+`--deny` (current and deprecated) and prefer `--allow` for compliance gates. A compound value
 (`Apache-2.0 OR MIT`, `GPL-2.0+`, `MIT/Apache-2.0`) is reported as not
-evaluated and fails the check; there is no partial evaluation. `NOASSERTION`,
-`NONE` and `unknown` count as `Unknown`.
+evaluated ("not a single license identifier") and fails the check; there is no
+partial evaluation. `NOASSERTION` and `unknown` count as `Unknown`. `NONE`
+means the module declares no license: it is shown as `NONE` and always fails
+`--check`, even with `--allow-unknown`.
 
 `--json` combines with `--summary` and `--check`. Every document has
 `summary` and `unchecked`. `--summary --json` omits `modules`. `--check --json`
@@ -494,11 +496,11 @@ Summary: 3 Apache-2.0
 # Only allow specific licenses (the recommended gate)
 bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause
 
-# Deny list: use current SPDX identifiers; a deprecated GPL-3.0 would not match GPL-3.0-or-later
-bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later
+# Deny GPL, LGPL and AGPL: list every identifier you mean, current and deprecated
+bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0
 
 # Same, but accept modules with no license data (every module on the BCR)
-bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later --allow-unknown
+bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0 --allow-unknown
 ```
 
 ### `bz sbom`

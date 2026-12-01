@@ -168,7 +168,7 @@ func TestLicensesCmd_NonStringLicenseIsUnchecked(t *testing.T) {
 	}
 	stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, damage, licensesRun{json: true})
 	require.EqualError(t, err, "could not check the license of 1 of 1 modules\n"+
-		`help: check --registry and your network connection, then retry (each failed module has an "error" field)`)
+		`help: the registry's source.json is malformed for 1 of them; report it to the registry owner (each failed module has an "error" field)`)
 	var got LicensesOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
 	assert.Equal(t, "source.json: license is not a string", got.Modules[0].Error)
@@ -231,7 +231,7 @@ func TestLicensesCmd_TerminalEscapesInLicenseAreQuoted(t *testing.T) {
 }
 
 func TestLicensesCmd_NoAssertionAndNoneAreUnknown(t *testing.T) {
-	for _, value := range []string{"NOASSERTION", "NONE", "unknown"} {
+	for _, value := range []string{"NOASSERTION", "unknown"} {
 		t.Run(value, func(t *testing.T) {
 			_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: value}}, nil,
 				licensesRun{check: true, deny: "GPL-3.0-only"})
@@ -249,4 +249,45 @@ func TestLicensesCmd_DeprecatedIDDoesNotMatchCurrentIDs(t *testing.T) {
 	_, _, err = runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "GPL-3.0-or-later"}}, nil,
 		licensesRun{check: true, deny: "GPL-3.0-only,GPL-3.0-or-later"})
 	require.EqualError(t, err, "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-3.0-or-later\" (denied by --deny)")
+}
+
+func TestLicensesCmd_NoneIsItsOwnStatusAndNeverAccepted(t *testing.T) {
+	mods := map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "NONE"}}
+
+	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{})
+	require.NoError(t, err)
+	assert.Equal(t, "Module  Version  License\n------  -------  -------\nm       1.0      NONE\n\nSummary: 1 NONE\n", stdout)
+
+	const want = "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"NONE\" (the module declares it has no license)"
+	for _, o := range []licensesRun{
+		{check: true, deny: "GPL-3.0-only"},
+		{check: true, deny: "GPL-3.0-only", allowUnknown: true},
+		{check: true, allow: "NONE", allowUnknown: true},
+	} {
+		_, _, err = runLicensesCmd(t, mods, nil, o)
+		require.EqualError(t, err, want)
+	}
+
+	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"modules":[{"name":"m","version":"1.0","license":"NONE"}],"summary":{"NONE":1},"unchecked":0}`, stdout)
+}
+
+func TestLicensesCmd_UncheckedHelpSeparatesFetchFromMalformed(t *testing.T) {
+	mods := map[string]testutil.TestModule{
+		"gone": {Versions: []string{"1.0"}, License: "MIT"},
+		"bad":  {Versions: []string{"1.0"}, License: "MIT"},
+	}
+	damage := func(registryDir string) {
+		removeSource("gone", "1.0")(registryDir)
+		require.NoError(t, os.WriteFile(filepath.Join(registryDir, "modules", "bad", "1.0", "source.json"), []byte(`{"license": 7}`), 0o644))
+	}
+	_, _, err := runLicensesCmd(t, mods, damage, licensesRun{})
+	require.EqualError(t, err, "could not check the license of 2 of 2 modules\n"+
+		"help: check --registry and your network connection, then retry; the registry's source.json is malformed for 1 of them; report it to the registry owner (see the unchecked list above)")
+
+	_, _, err = runLicensesCmd(t, mods, damage, licensesRun{check: true, allow: "MIT"})
+	require.EqualError(t, err, "license policy violation: 2 of 2 modules failed the check\n"+
+		"  - bad@1.0: license data is malformed: source.json: license is not a string\n"+
+		"  - gone@1.0: license lookup failed: fetch source.json: version not found")
 }

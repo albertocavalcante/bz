@@ -45,9 +45,12 @@ fails when any module is unchecked, and when any license is Unknown unless
 identifiers exactly (case-insensitively), such as MIT; bz does not validate
 values against the SPDX License List, so GPL-3.0 does not match GPL-3.0-only
 or GPL-3.0-or-later and a misspelling such as GPLv3 matches nothing. Use the
-current identifiers in --deny, and prefer --allow for compliance gates. A
-compound expression (OR, AND, WITH, "+", "/", ",") is reported as not
-evaluated and fails the check. NOASSERTION and NONE count as Unknown.
+identifiers in --deny: list every identifier you mean, current and
+deprecated. Prefer --allow for compliance gates. A compound expression (OR,
+AND, WITH, "+", "/", ",") is reported as not evaluated and fails the check.
+NOASSERTION and "unknown" count as Unknown. NONE means the module has no
+license: it is shown as NONE and always fails --check, even with
+--allow-unknown.
 
 --json composes with --check and --summary: the same facts are emitted as one
 JSON document, and a failed check still exits non-zero.
@@ -78,6 +81,9 @@ type ModuleLicense struct {
 	License string `json:"license"`
 	// Error is set, and License empty, when the lookup failed.
 	Error string `json:"error,omitempty"`
+	// malformed marks a lookup that reached the registry but got data bz
+	// cannot read, as opposed to one that failed in transit.
+	malformed bool
 }
 
 // LicensesOutput holds the complete licenses output.
@@ -167,9 +173,32 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		if licensesJSON {
 			where = `each failed module has an "error" field`
 		}
-		return fmt.Errorf("could not check the license of %d of %d modules\nhelp: check --registry and your network connection, then retry (%s)", summary.Unchecked, len(licenses), where)
+		return fmt.Errorf("could not check the license of %d of %d modules\nhelp: %s (%s)", summary.Unchecked, len(licenses), uncheckedHelp(licenses), where)
 	}
 	return nil
+}
+
+// uncheckedHelp separates modules the registry could not be reached for from
+// ones whose source.json it served but bz cannot read.
+func uncheckedHelp(licenses []ModuleLicense) string {
+	var fetch, malformed int
+	for _, lic := range licenses {
+		switch {
+		case lic.Error == "":
+		case lic.malformed:
+			malformed++
+		default:
+			fetch++
+		}
+	}
+	var parts []string
+	if fetch > 0 {
+		parts = append(parts, "check --registry and your network connection, then retry")
+	}
+	if malformed > 0 {
+		parts = append(parts, fmt.Sprintf("the registry's source.json is malformed for %d of them; report it to the registry owner", malformed))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary) error {
@@ -237,6 +266,7 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 		var err error
 		if ml.License, err = getLicense(ctx, reg, ml.Name, ml.Version); err != nil {
 			ml.Error = err.Error()
+			ml.malformed = errors.As(err, new(malformedSourceError))
 		}
 		licenses = append(licenses, ml)
 	}
@@ -249,8 +279,8 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 }
 
 // getLicense returns Unknown when source.json is readable but names no
-// license (absent, empty, NOASSERTION, NONE or "unknown"), and an error when it
-// could not be fetched or parsed or its license is not a string.
+// license (absent, empty, NOASSERTION or "unknown"), NONE as is, and an error
+// when it could not be fetched or parsed or its license is not a string.
 func getLicense(ctx context.Context, reg registry.Registry, moduleName, version string) (string, error) {
 	sg, ok := reg.(registry.SourceGetter)
 	if !ok {
@@ -263,7 +293,7 @@ func getLicense(ctx context.Context, reg registry.Registry, moduleName, version 
 
 	var source map[string]any
 	if err := json.Unmarshal(sourceData, &source); err != nil {
-		return "", fmt.Errorf("parse source.json: %w", err)
+		return "", malformedSourceError{fmt.Errorf("parse source.json: %w", err)}
 	}
 	raw, present := source["license"]
 	if !present {
@@ -271,14 +301,17 @@ func getLicense(ctx context.Context, reg registry.Registry, moduleName, version 
 	}
 	license, ok := raw.(string)
 	if !ok {
-		return "", errors.New("source.json: license is not a string")
+		return "", malformedSourceError{errors.New("source.json: license is not a string")}
 	}
 	switch strings.ToUpper(license) {
-	case "", "NOASSERTION", "NONE", "UNKNOWN":
+	case "", "NOASSERTION", "UNKNOWN":
 		return unknownLicense, nil
 	}
 	return license, nil
 }
+
+// malformedSourceError marks source.json content bz cannot use.
+type malformedSourceError struct{ error }
 
 func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -363,7 +396,7 @@ func formatSummary(summary map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-const reasonNotEvaluated = "not evaluated: compound or unrecognized license expression"
+const reasonNotEvaluated = "not a single license identifier"
 
 // spdxID matches one SPDX license idstring (letters, digits, "." and "-"):
 // no "+", operators, "/", "," or whitespace.
@@ -394,8 +427,12 @@ func checkLicenses(licenses []ModuleLicense) *CheckResult {
 	for _, lic := range licenses {
 		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
 		switch {
+		case lic.Error != "" && lic.malformed:
+			v.Reason = "license data is malformed: " + bzconfig.DisplayPath(lic.Error)
 		case lic.Error != "":
 			v.Reason = "license lookup failed: " + bzconfig.DisplayPath(lic.Error)
+		case strings.EqualFold(lic.License, "NONE"):
+			v.Reason = "the module declares it has no license"
 		case lic.License == unknownLicense:
 			if licensesAllowUnknown {
 				res.UnknownAccepted++
