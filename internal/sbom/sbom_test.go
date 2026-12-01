@@ -24,12 +24,15 @@ const bcr = "https://bcr.bazel.build"
 var goldenGraph = Graph{
 	Root: Module{Name: "my_app", Version: "1.2.3", DirectDeps: []string{"rules_x@1.0.0", "a_b@1.0", "a-b@1.0", "over@_"}},
 	Deps: []Module{
-		{Name: "rules_x", Version: "1.0.0", Registry: bcr, DirectDeps: []string{"base@1.1+build.2", "priv@2.0", "local@3.0"}},
+		{
+			Name: "rules_x", Version: "1.0.0", Registry: bcr, DirectDeps: []string{"base@1.1+build.2", "priv@2.0", "local@3.0"},
+			Source: Source{Type: "archive", URL: "https://github.com/x/rules_x/releases/download/v1.0.0/rules_x-v1.0.0.tar.gz"},
+		},
 		{Name: "base", Version: "1.1+build.2", Registry: bcr},
 		{Name: "a_b", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0", "my_app@0.9"}},
 		{Name: "a-b", Version: "1.0", Registry: bcr},
 		{Name: "base", Version: "1.0", Registry: bcr},
-		{Name: "over", DepsUnknown: true},
+		{Name: "over", DepsUnknown: true, Source: Source{Type: "git_repository", Remote: "https://github.com/x/over.git", Commit: "0123abcd"}},
 		{Name: "priv", Version: "2.0", Registry: "https://ci:secret@registry.example.com/bazel/?private_token=secret"},
 		{Name: "local", Version: "3.0", Registry: "/srv/registry"},
 		{Name: "my_app", Version: "0.9", Registry: bcr},

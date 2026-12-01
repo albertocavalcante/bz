@@ -56,7 +56,13 @@
     {
       "type": "library",
       "name": "over",
-      "bom-ref": "over@_"
+      "bom-ref": "over@_",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/x/over.git"
+        }
+      ]
     },
     {
       "type": "library",
@@ -70,7 +76,13 @@
       "name": "rules_x",
       "version": "1.0.0",
       "purl": "pkg:bazel/rules_x@1.0.0",
-      "bom-ref": "rules_x@1.0.0"
+      "bom-ref": "rules_x@1.0.0",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/x/rules_x/releases/download/v1.0.0/rules_x-v1.0.0.tar.gz"
+        }
+      ]
     }
   ],
   "dependencies": [

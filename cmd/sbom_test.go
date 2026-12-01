@@ -14,8 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/sbom"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 func setupSBOMTest(t *testing.T, moduleContent string) string {
@@ -107,6 +109,7 @@ func resetSBOMFlags() {
 	sbomFormat = "spdx"
 	sbomOutput = ""
 	sbomIncludeTransitive = true
+	sbomIncludeDev = false
 	cli.Global.Registry = ""
 }
 
@@ -686,6 +689,9 @@ local_path_override(module_name = "over", path = "third_party/over")
 		"a-b": {versions: []string{"1.0"}},
 		"c":   {versions: []string{"1.0+b.1"}},
 	})
+	over := filepath.Join(tmpDir, "third_party", "over")
+	require.NoError(t, os.MkdirAll(over, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(over, "MODULE.bazel"), []byte(`module(name = "over")`+"\n"), 0o644))
 	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
 	resetSBOMFlags()
 	cli.Global.Registry = registryDir
@@ -711,7 +717,13 @@ local_path_override(module_name = "over", path = "third_party/over")
 		locations = append(locations, pkg.DownloadLocation)
 	}
 	assert.Empty(t, purls, "a file registry gives no purl")
-	assert.Equal(t, []string{"NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION"}, locations)
+	assert.Equal(t, []string{
+		"NOASSERTION",
+		"https://bcr.bazel.build/modules/a-b/1.0/source.tar.gz",
+		"https://bcr.bazel.build/modules/a_b/1.0/source.tar.gz",
+		"https://bcr.bazel.build/modules/c/1.0+b.1/source.tar.gz",
+		"NOASSERTION",
+	}, locations, "the root and the local_path_override have no download location")
 
 	ids["SPDXRef-DOCUMENT"] = "DOCUMENT"
 	ids["NOASSERTION"] = "NOASSERTION"
@@ -725,11 +737,118 @@ local_path_override(module_name = "over", path = "third_party/over")
 		"my_module@1.0.0 DEPENDS_ON a_b@1.0",
 		"my_module@1.0.0 DEPENDS_ON c@1.0+b.1",
 		"my_module@1.0.0 DEPENDS_ON over@",
-		"over@ DEPENDS_ON NOASSERTION",
 	}, rels)
 }
 
-func TestSBOMCmd_OverridesAndUnknownEdges(t *testing.T) {
+// spdxSummary lists each package as "name@version downloadLocation" and each
+// relationship as "from TYPE to", with packages named by name@version.
+func spdxSummary(t *testing.T, out []byte) (packages, relationships []string) {
+	t.Helper()
+	var doc sbom.SPDXDocument
+	require.NoError(t, json.Unmarshal(out, &doc))
+	names := map[string]string{"SPDXRef-DOCUMENT": "DOCUMENT", "NOASSERTION": "NOASSERTION"}
+	for _, pkg := range doc.Packages {
+		names[pkg.SPDXID] = pkg.Name + "@" + pkg.VersionInfo
+		packages = append(packages, names[pkg.SPDXID]+" "+pkg.DownloadLocation)
+	}
+	for _, r := range doc.Relationships {
+		relationships = append(relationships, names[r.SPDXElementID]+" "+r.RelationshipType+" "+names[r.RelatedSPDXElement])
+	}
+	return packages, relationships
+}
+
+func resolvedSetRegistry(t *testing.T, tmpDir string) string {
+	t.Helper()
+	return setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
+		"rules_x": {versions: []string{"1.0.0"}, deps: map[string][]sbomDepInfo{
+			"1.0.0": {{name: "base", version: "1.0"}, {name: "lib_y", version: "1.5.0"}},
+		}},
+		"lib_y": {versions: []string{"1.5.0", "2.0.0"}, deps: map[string][]sbomDepInfo{
+			"1.5.0": {{name: "base", version: "1.0"}},
+			"2.0.0": {{name: "base", version: "1.1"}},
+		}},
+		"base":    {versions: []string{"1.0", "1.1"}},
+		"devtool": {versions: []string{"0.1"}},
+	})
+}
+
+const resolvedSetModule = `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "rules_x", version = "1.0.0")
+bazel_dep(name = "lib_y", version = "2.0.0")
+bazel_dep(name = "devtool", version = "0.1", dev_dependency = True)
+`
+
+func TestSBOMCmd_ResolvedPackageSet(t *testing.T) {
+	loc := func(name, version string) string {
+		return name + "@" + version + " https://bcr.bazel.build/modules/" + name + "/" + version + "/source.tar.gz"
+	}
+	tests := []struct {
+		name          string
+		flags         func()
+		packages      []string
+		relationships []string
+	}{
+		{
+			name:     "transitive",
+			flags:    func() {},
+			packages: []string{"my_module@1.0.0 NOASSERTION", loc("base", "1.1"), loc("lib_y", "2.0.0"), loc("rules_x", "1.0.0")},
+			relationships: []string{
+				"DOCUMENT DESCRIBES my_module@1.0.0",
+				"my_module@1.0.0 DEPENDS_ON lib_y@2.0.0",
+				"my_module@1.0.0 DEPENDS_ON rules_x@1.0.0",
+				"lib_y@2.0.0 DEPENDS_ON base@1.1",
+				"rules_x@1.0.0 DEPENDS_ON base@1.1",
+				"rules_x@1.0.0 DEPENDS_ON lib_y@2.0.0",
+			},
+		},
+		{
+			name:     "direct only",
+			flags:    func() { sbomIncludeTransitive = false },
+			packages: []string{"my_module@1.0.0 NOASSERTION", loc("lib_y", "2.0.0"), loc("rules_x", "1.0.0")},
+			relationships: []string{
+				"DOCUMENT DESCRIBES my_module@1.0.0",
+				"my_module@1.0.0 DEPENDS_ON lib_y@2.0.0",
+				"my_module@1.0.0 DEPENDS_ON rules_x@1.0.0",
+			},
+		},
+		{
+			name:     "with dev dependencies",
+			flags:    func() { sbomIncludeDev = true },
+			packages: []string{"my_module@1.0.0 NOASSERTION", loc("base", "1.1"), loc("devtool", "0.1"), loc("lib_y", "2.0.0"), loc("rules_x", "1.0.0")},
+			relationships: []string{
+				"DOCUMENT DESCRIBES my_module@1.0.0",
+				"my_module@1.0.0 DEPENDS_ON devtool@0.1",
+				"my_module@1.0.0 DEPENDS_ON lib_y@2.0.0",
+				"my_module@1.0.0 DEPENDS_ON rules_x@1.0.0",
+				"lib_y@2.0.0 DEPENDS_ON base@1.1",
+				"rules_x@1.0.0 DEPENDS_ON base@1.1",
+				"rules_x@1.0.0 DEPENDS_ON lib_y@2.0.0",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := setupSBOMTest(t, resolvedSetModule)
+			registryDir := resolvedSetRegistry(t, tmpDir)
+			t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+			resetSBOMFlags()
+			tt.flags()
+			cli.Global.Registry = registryDir
+			t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+			var buf bytes.Buffer
+			sbomCmd.SetOut(&buf)
+
+			require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+
+			packages, relationships := spdxSummary(t, buf.Bytes())
+			assert.Equal(t, tt.packages, packages)
+			assert.Equal(t, tt.relationships, relationships)
+		})
+	}
+}
+
+func TestSBOMCmd_UnfetchedOverride(t *testing.T) {
 	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
 
 bazel_dep(name = "lib", version = "1.0")
@@ -739,55 +858,105 @@ git_override(module_name = "gitmod", remote = "https://example.com/gitmod.git", 
 	// The registry also serves the overridden gitmod and an old my_module,
 	// each with a dependency, to show that neither is fetched.
 	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
-		"lib": {versions: []string{"1.0"}, deps: map[string][]sbomDepInfo{
-			"1.0": {{name: "nothere", version: "9.9"}, {name: "my_module", version: "0.9"}},
-		}},
+		"lib":       {versions: []string{"1.0"}, deps: map[string][]sbomDepInfo{"1.0": {{name: "my_module", version: "0.9"}}}},
 		"gitmod":    {versions: []string{"2.0"}, deps: map[string][]sbomDepInfo{"2.0": {{name: "fromgit", version: "1.0"}}}},
 		"my_module": {versions: []string{"0.9"}, deps: map[string][]sbomDepInfo{"0.9": {{name: "fromold", version: "1.0"}}}},
 		"fromgit":   {versions: []string{"1.0"}},
 		"fromold":   {versions: []string{"1.0"}},
 	})
 	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
-	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout); sbomCmd.SetErr(os.Stderr) })
 
-	run := func(format string) []byte {
+	run := func(format string) (stdout []byte, stderr string) {
 		resetSBOMFlags()
 		sbomFormat = format
 		cli.Global.Registry = registryDir
-		var buf bytes.Buffer
-		sbomCmd.SetOut(&buf)
+		var out, errOut bytes.Buffer
+		sbomCmd.SetOut(&out)
+		sbomCmd.SetErr(&errOut)
 		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
-		return buf.Bytes()
+		return out.Bytes(), errOut.String()
 	}
 
-	var doc sbom.SPDXDocument
-	require.NoError(t, json.Unmarshal(run("spdx"), &doc))
-	names := map[string]string{"SPDXRef-DOCUMENT": "DOCUMENT", "NOASSERTION": "NOASSERTION"}
-	packages := make([]string, 0, len(doc.Packages))
-	rels := make([]string, 0, len(doc.Relationships))
-	for _, pkg := range doc.Packages {
-		names[pkg.SPDXID] = pkg.Name + "@" + pkg.VersionInfo
-		packages = append(packages, names[pkg.SPDXID])
-	}
-	for _, r := range doc.Relationships {
-		rels = append(rels, names[r.SPDXElementID]+" "+r.RelationshipType+" "+names[r.RelatedSPDXElement])
-	}
-	assert.Equal(t, []string{"my_module@1.0.0", "gitmod@", "lib@1.0", "nothere@9.9"}, packages)
+	out, stderr := run("spdx")
+	packages, relationships := spdxSummary(t, out)
+	assert.Equal(t, []string{
+		"my_module@1.0.0 NOASSERTION",
+		"gitmod@ git+https://example.com/gitmod.git@0123abcd",
+		"lib@1.0 https://bcr.bazel.build/modules/lib/1.0/source.tar.gz",
+	}, packages)
 	assert.Equal(t, []string{
 		"DOCUMENT DESCRIBES my_module@1.0.0",
 		"my_module@1.0.0 DEPENDS_ON gitmod@",
 		"my_module@1.0.0 DEPENDS_ON lib@1.0",
 		"gitmod@ DEPENDS_ON NOASSERTION",
-		"lib@1.0 DEPENDS_ON my_module@1.0.0",
-		"lib@1.0 DEPENDS_ON nothere@9.9",
-		"nothere@9.9 DEPENDS_ON NOASSERTION",
-	}, rels)
+	}, relationships, "lib's dependency on my_module@0.9 is the root, not another package")
+	assert.Equal(t, "note: 1 module uses git_override or archive_override, which bz does not fetch: gitmod\n"+
+		"  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n", stderr)
 
+	out, _ = run("cyclonedx")
 	var cdx sbom.CycloneDXBOM
-	require.NoError(t, json.Unmarshal(run("cyclonedx"), &cdx))
+	require.NoError(t, json.Unmarshal(out, &cdx))
 	refs := make([]string, 0, len(cdx.Dependencies))
 	for _, d := range cdx.Dependencies {
 		refs = append(refs, d.Ref)
 	}
-	assert.Equal(t, []string{"my_module@1.0.0", "lib@1.0"}, refs, "no entry for modules whose edges are unknown")
+	assert.Equal(t, []string{"my_module@1.0.0", "lib@1.0"}, refs, "no entry for gitmod, whose edges are unknown")
+	assert.Equal(t, []sbom.CycloneDXExternalReference{{Type: "vcs", URL: "https://example.com/gitmod.git"}}, cdx.Components[0].ExternalReferences)
+}
+
+func TestSBOMCmd_MissingModuleFails(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "lib", version = "1.0")
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
+		"lib": {versions: []string{"1.0"}, deps: map[string][]sbomDepInfo{"1.0": {{name: "nothere", version: "9.9"}}}},
+	})
+	resetSBOMFlags()
+	cli.Global.Registry = registryDir
+	t.Cleanup(resetSBOMFlags)
+
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.EqualError(t, err, `module "nothere@9.9" is not in registry `+registryDir+"\n"+
+		"help: check its version in "+filepath.Join(tmpDir, "MODULE.bazel")+", or in the module that requires it")
+}
+
+func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
+	syncEnv(t)
+	sbomCmd.SetOut(nil) // inherit runCLI's writers
+	sbomCmd.SetErr(nil)
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"parent": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"child@1.0.0"}}},
+		"child":  {Versions: []string{"1.0.0"}},
+	})
+	project := "module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
+	cacheDir, err := cachepath.Resolve("")
+	require.NoError(t, err)
+	help := "\nhelp: run `bz cache download` while online, then retry\n"
+
+	_, stderr, code := runCLI(t, "--offline", "sbom")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: offline mode reads the bz cache at "+cacheDir+" instead of https://bcr.bazel.build, "+
+		"but it cannot be read: no such file or directory"+help, stderr)
+
+	_, stderr, code = runCLI(t, "cache", "download", "--registry", origin)
+	require.Equal(t, 0, code, stderr)
+	stdout, stderr, code := runCLI(t, "--offline", "sbom")
+	require.Equal(t, 0, code, stderr)
+	packages, _ := spdxSummary(t, []byte(stdout))
+	assert.Equal(t, []string{
+		"app@ NOASSERTION",
+		"child@1.0.0 https://example.com/child-1.0.0.tar.gz",
+		"parent@1.0.0 https://example.com/parent-1.0.0.tar.gz",
+	}, packages)
+	assert.Contains(t, stdout, `"referenceLocator": "pkg:bazel/child@1.0.0"`, "cached modules stand for the default registry")
+
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project+"bazel_dep(name = \"other\", version = \"1.0\")\n"), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "sbom")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, `Error: module "other@1.0" is not in the bz cache at `+cacheDir+
+		", which offline mode reads instead of https://bcr.bazel.build"+help, stderr)
 }

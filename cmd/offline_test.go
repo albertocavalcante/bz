@@ -128,7 +128,6 @@ func TestOfflineLocalRegistryCommands(t *testing.T) {
 		{"--offline", "cache", "download", "--registry", origin, "--cache-dir", t.TempDir(), "fixture@1.0.0"},
 		{"--offline", "mod", "sync", "-c", config, "mirror"},
 		{"--offline", "mod", "sync", "-c", config, "--list"},
-		{"--offline", "sbom", "--include-transitive=false"},
 	} {
 		stdout, stderr, code := runCLI(t, args...)
 		assert.Equal(t, 0, code, "args=%v stdout=%q stderr=%q", args, stdout, stderr)
