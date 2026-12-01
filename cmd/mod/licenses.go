@@ -37,7 +37,12 @@ var licensesCmd = &cobra.Command{
 Reads the "license" key of each registry source.json. That key is specific to
 bz: the Bazel Central Registry does not publish license data, so against it
 every module is Unknown. A module is "unchecked" when its source.json could
-not be fetched or parsed, or its license value is not a string.
+not be fetched or parsed, or its license value is not a string. A module whose
+override takes it from somewhere other than the registry (git, archive,
+local_path, or an override that names a registry) is "overridden": no license
+is read, it is listed apart and not counted as checked or unchecked, and
+--check fails on it because its license cannot be verified. A
+single_version_override that sets "version" is looked up at that version.
 
 Use --check with --allow or --deny to verify license compliance. The check
 fails when any module is unchecked, and when any license is Unknown unless
@@ -84,6 +89,10 @@ type ModuleLicense struct {
 	// ErrorKind is "malformed" when the registry served source.json data bz
 	// cannot read, and "fetch" when the lookup failed in transit.
 	ErrorKind string `json:"error_kind,omitempty"`
+	// Override is the override kind when the module's source is not the
+	// registry bz queries (git, archive, local_path, or an override that names
+	// a registry), so no license was read. License and Error are empty.
+	Override string `json:"override,omitempty"`
 }
 
 // LicensesOutput holds the complete licenses output.
@@ -93,11 +102,13 @@ type LicensesOutput struct {
 }
 
 // LicensesSummary is the whole document under --summary. Unchecked counts
-// modules whose lookup failed; modules in that state are not in Summary.
+// modules whose lookup failed and Overridden those whose source is not the
+// registry; modules in either state are not in Summary.
 type LicensesSummary struct {
-	Summary   map[string]int `json:"summary"`
-	Unchecked int            `json:"unchecked"`
-	Check     *CheckResult   `json:"check,omitempty"`
+	Summary    map[string]int `json:"summary"`
+	Unchecked  int            `json:"unchecked"`
+	Overridden int            `json:"overridden"`
+	Check      *CheckResult   `json:"check,omitempty"`
 }
 
 // CheckResult is the outcome of --check.
@@ -148,7 +159,7 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 	}
 
 	out := cmd.OutOrStdout()
-	summary := LicensesSummary{Summary: buildSummary(licenses), Unchecked: countUnchecked(licenses)}
+	summary := LicensesSummary{Summary: buildSummary(licenses), Unchecked: countUnchecked(licenses), Overridden: countOverridden(licenses)}
 	if licensesCheck {
 		summary.Check = checkLicenses(licenses)
 	}
@@ -218,6 +229,14 @@ func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary)
 	if err != nil {
 		return err
 	}
+	if r.Overridden > 0 {
+		fmt.Fprintln(w, "\noverridden: source not from the registry, so no license was read:")
+		for _, m := range licenses {
+			if m.Override != "" {
+				fmt.Fprintf(w, "  %s (%s)\n", bzconfig.DisplayPath(m.Name), m.Override)
+			}
+		}
+	}
 	if r.Unchecked > 0 {
 		fmt.Fprintln(w, "\nunchecked (license lookup failed):")
 		for _, m := range licenses {
@@ -243,14 +262,18 @@ func passMessage(c *CheckResult) string {
 func violationMessage(c *CheckResult) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "license policy violation: %d of %d modules failed the check\n", len(c.Violations), c.Total)
-	var notEvaluated bool
+	var notEvaluated, overridden bool
 	for _, v := range c.Violations {
+		overridden = overridden || v.Reason == reasonOverridden
 		detail := v.Reason
 		if v.License != "" {
 			detail = fmt.Sprintf("%q (%s)", v.License, v.Reason)
 		}
 		notEvaluated = notEvaluated || v.Reason == reasonNotEvaluated
 		fmt.Fprintf(&sb, "  - %s@%s: %s\n", bzconfig.DisplayPath(v.Name), bzconfig.DisplayPath(v.Version), detail)
+	}
+	if overridden {
+		sb.WriteString("help: licenses are read from registry source.json; an overridden module's source is elsewhere, so bz cannot check it\n")
 	}
 	if notEvaluated {
 		sb.WriteString("help: --allow and --deny compare single license identifiers such as MIT; evaluate compound expressions by hand\n")
@@ -263,8 +286,17 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 
 	for _, dep := range f.Deps {
 		ml := ModuleLicense{Name: dep.Name.String(), Version: dep.Version.String()}
+		lookupVersion := ml.Version
+		if ov, ok := f.VersionOverride(ml.Name); ok {
+			var lookup bool
+			if lookupVersion, lookup = ov.LookupVersion(ml.Version); !lookup {
+				ml.Override = ov.Kind()
+				licenses = append(licenses, ml)
+				continue
+			}
+		}
 		var err error
-		if ml.License, err = getLicense(ctx, reg, ml.Name, ml.Version); err != nil {
+		if ml.License, err = getLicense(ctx, reg, ml.Name, lookupVersion); err != nil {
 			ml.Error = err.Error()
 			ml.ErrorKind = "fetch"
 			if errors.As(err, new(malformedSourceError)) {
@@ -324,8 +356,11 @@ func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
 
 	for _, lic := range licenses {
 		shown := bzconfig.DisplayPath(lic.License)
-		if lic.Error != "" {
+		switch {
+		case lic.Error != "":
 			shown = "unchecked"
+		case lic.Override != "":
+			shown = "overridden (" + lic.Override + ")"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", bzconfig.DisplayPath(lic.Name), bzconfig.DisplayPath(lic.Version), shown)
 	}
@@ -373,11 +408,21 @@ func sortedCounts(summary map[string]int) []licenseCount {
 func buildSummary(licenses []ModuleLicense) map[string]int {
 	summary := make(map[string]int)
 	for _, lic := range licenses {
-		if lic.Error == "" {
+		if lic.Error == "" && lic.Override == "" {
 			summary[lic.License]++
 		}
 	}
 	return summary
+}
+
+func countOverridden(licenses []ModuleLicense) int {
+	var n int
+	for _, lic := range licenses {
+		if lic.Override != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func countUnchecked(licenses []ModuleLicense) int {
@@ -398,6 +443,8 @@ func formatSummary(summary map[string]int) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+const reasonOverridden = "overridden: source not from the registry"
 
 const reasonNotEvaluated = "not a single license identifier"
 
@@ -430,6 +477,8 @@ func checkLicenses(licenses []ModuleLicense) *CheckResult {
 	for _, lic := range licenses {
 		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
 		switch {
+		case lic.Override != "":
+			v.Reason = reasonOverridden
 		case lic.Error != "" && lic.ErrorKind == "malformed":
 			v.Reason = "license data is malformed: " + bzconfig.DisplayPath(lic.Error)
 		case lic.Error != "":

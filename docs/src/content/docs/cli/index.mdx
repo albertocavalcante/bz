@@ -344,6 +344,13 @@ Dependency Statistics:
   Dev dependencies:        2
 ```
 
+A root dependency whose override takes the module from somewhere other than
+the registry (`git_override`, `archive_override`, `local_path_override`, or an
+override that names a `registry`), or that has no known version, is listed as
+`Not analyzed (overridden)` (`"overridden": ["name (kind)"]` in JSON). It
+counts in the direct dependencies figure and is left out of the others. A
+`single_version_override` that sets `version` is analyzed at that version.
+
 ### `bz mod why`
 
 Show the dependency path(s) that bring a module into your project.
@@ -472,6 +479,16 @@ evaluated ("not a single license identifier") and fails the check; there is no
 partial evaluation. `NOASSERTION` and `unknown` count as `Unknown`. `NONE`
 means the module declares no license: it is shown as `NONE` and always fails
 `--check`, even with `--allow-unknown`.
+
+A module whose override takes it from somewhere other than the registry
+(`git_override`, `archive_override`, `local_path_override`, or an override that
+names a `registry`) is `overridden`: its `source.json` is not the module's
+source, so no license is read. It is listed apart (`overridden (<kind>)` in the
+table, `"override"` in JSON, counted in the top-level `overridden`), is neither
+checked nor unchecked, and does not make a plain listing fail. `--check` fails
+on it with `overridden: source not from the registry`, even with
+`--allow-unknown`, because its license cannot be verified from the registry.
+A `single_version_override` that sets `version` is looked up at that version.
 
 In `--json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
 
