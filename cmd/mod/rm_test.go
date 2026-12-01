@@ -286,11 +286,20 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 				"help: did you mean \"rules_go\" instead of \"Rules_go\"?",
 		},
 		{
+			name: "each hint gets its own help line",
+			args: []string{"rule_go", "Rules_go@1"},
+			want: "cannot remove \"rule_go\", \"Rules_go@1\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: did you mean \"rules_go\" instead of \"rule_go\"?\n" +
+				"help: did you mean \"rules_go\" instead of \"Rules_go@1\"? Name the module without a version",
+		},
+		{
 			name: "unsuggested name keeps the list help",
 			args: []string{"rule_go", "zzz_unrelated"},
 			want: "cannot remove \"rule_go\", \"zzz_unrelated\": not a bazel_dep in MODULE.bazel\n" +
 				"note: nothing was removed\n" +
-				"help: did you mean \"rules_go\" instead of \"rule_go\"?; run `bz mod list` to see declared dependencies",
+				"help: did you mean \"rules_go\" instead of \"rule_go\"?\n" +
+				"help: run `bz mod list` to see declared dependencies",
 		},
 		{
 			name:   "dry run also fails",

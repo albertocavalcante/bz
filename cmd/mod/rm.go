@@ -159,7 +159,7 @@ func missingModulesError(declared, args []string, found map[string]bool, file st
 	if len(missing) == 0 {
 		return nil
 	}
-	if unsuggested || len(hints) == 0 {
+	if unsuggested {
 		hints = append(hints, "run `bz mod list` to see declared dependencies")
 	}
 	quoted := make([]string, len(missing))
@@ -167,7 +167,7 @@ func missingModulesError(declared, args []string, found map[string]bool, file st
 		quoted[i] = fmt.Sprintf("%q", n)
 	}
 	return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nnote: nothing was removed\nhelp: %s",
-		strings.Join(quoted, ", "), file, strings.Join(hints, "; "))
+		strings.Join(quoted, ", "), file, strings.Join(hints, "\nhelp: "))
 }
 
 // depInfo is a bazel_dep to remove and where it is declared.
