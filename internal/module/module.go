@@ -122,8 +122,8 @@ func (f *File) HasExtensions() bool {
 // calls of the root module are followed within the directory of path, so Deps
 // and Overrides also hold what included files declare, in evaluation order.
 // Any include failure fails the load. The semantics follow Bazel 9.3.3:
-// ModuleFileGlobals.include (the included text acts as if placed at the call;
-// only files of the module's own repo) and ModuleFileFunction (".MODULE.bazel"
+// ModuleFileGlobals.include (the included text acts as if placed at the call,
+// but variable bindings stay in their own file; only files of the module's repo) and ModuleFileFunction (".MODULE.bazel"
 // suffix, files expanded layer by layer), both in lib/bazel/bzlmod.
 func Load(path string) (*File, error) {
 	result, err := ast.ParseFile(path)

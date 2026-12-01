@@ -3,7 +3,7 @@
 // A BCR-compatible registry follows this structure, as read by Bazel's
 // IndexRegistry (src/main/java/com/google/devtools/build/lib/bazel/bzlmod,
 // 9.3.3: modules/<name>/metadata.json, modules/<name>/<version>/MODULE.bazel
-// and source.json, and bazel_registry.json at the root, which bz does not use):
+// and source.json, and bazel_registry.json at the root, which this package does not read):
 //
 //	modules/
 //	├── <module_name>/

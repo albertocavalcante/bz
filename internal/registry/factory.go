@@ -12,8 +12,9 @@ import (
 
 // Well-known registry URLs.
 const (
-	// DefaultBCR is the default Bazel Central Registry URL, as in
-	// BazelRepositoryModule.DEFAULT_REGISTRIES (lib/bazel/BazelRepositoryModule.java, 9.3.3).
+	// DefaultBCR is the default Bazel Central Registry URL: the host in
+	// BazelRepositoryModule.DEFAULT_REGISTRIES (lib/bazel/BazelRepositoryModule.java,
+	// 9.3.3), which writes it with a trailing slash.
 	DefaultBCR = "https://bcr.bazel.build"
 )
 
