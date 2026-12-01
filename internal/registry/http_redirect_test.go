@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 )
 
@@ -16,6 +17,7 @@ func TestHTTPRegistry_RedirectsStayOnOrigin(t *testing.T) {
 	}))
 	t.Cleanup(other.Close)
 
+	var loopHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/modules/moved/metadata.json":
@@ -28,6 +30,7 @@ func TestHTTPRegistry_RedirectsStayOnOrigin(t *testing.T) {
 			w.Header().Set("Location", other.URL+"/p\xc2\x9b\xe2\x80\xaex?sig=secret\xc2\x9b\xe2\x80\xae#frag")
 			w.WriteHeader(http.StatusFound)
 		case "/modules/loop/metadata.json":
+			loopHits.Add(1)
 			http.Redirect(w, r, r.URL.Path, http.StatusFound)
 		}
 	}))
@@ -71,6 +74,9 @@ func TestHTTPRegistry_RedirectsStayOnOrigin(t *testing.T) {
 	if got := err.Error(); got != want {
 		t.Errorf("redirect loop error:\n got: %q\nwant: %q", got, want)
 	}
+	if got := loopHits.Load(); got != maxRedirects {
+		t.Errorf("redirect loop made %d requests, want %d", got, maxRedirects)
+	}
 }
 
 const redirectHelp = "help: change the registry URL to the redirect target if you trust it: --registry, BZ_REGISTRY, " +
@@ -88,6 +94,8 @@ func TestRedirectAllowed(t *testing.T) {
 		{"upgrade without port", "http://h/a", "http://h/a", "https://h/b", true},
 		{"upgrade host case", "http://H.example/a", "http://H.example/a", "https://h.EXAMPLE/b", true},
 		{"upgrade from non-default http port", "http://h:8080/a", "http://h:8080/a", "https://h/b", true},
+		{"upgrade ipv6 literal", "http://[::1]/a", "http://[::1]/a", "https://[::1]:443/b", true},
+		{"upgrade keeping the non-default port", "http://h:8443/a", "http://h:8443/a", "https://h:8443/b", false},
 		{"upgrade to other https port", "http://h/a", "http://h/a", "https://h:8443/b", false},
 		{"upgrade to other host", "http://h/a", "http://h/a", "https://evil/b", false},
 		{"downgrade", "https://h/a", "https://h/a", "http://h/b", false},

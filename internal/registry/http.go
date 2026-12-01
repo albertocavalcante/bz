@@ -74,8 +74,9 @@ const maxRedirects = 10
 
 // sameOriginRedirect follows a redirect only when it stays on the origin
 // (scheme, host and port) of the original request, or upgrades http to https
-// on the same host, as net/http and Bazel's HttpConnector do (bcr.bazel.build
-// redirects http requests this way). The registry client fetches only
+// on the same host (bcr.bazel.build redirects http requests this way). This is
+// deliberately stricter than net/http and Bazel's HttpConnector, which follow
+// any http(s) redirect. The registry client fetches only
 // registry files (metadata.json, MODULE.bazel, source.json, index.json,
 // listings, patch and overlay attachments), never source archives, so there
 // is no CDN hop to allow; a redirect elsewhere would let the registry choose
@@ -103,16 +104,14 @@ func redirectAllowed(first, prev, next *url.URL) bool {
 		return true
 	}
 	return first.Scheme == "http" && next.Scheme == "https" &&
-		strings.EqualFold(first.Hostname(), next.Hostname()) && origin(next) == origin(&url.URL{Scheme: "https", Host: next.Hostname()})
+		strings.EqualFold(first.Hostname(), next.Hostname()) && (next.Port() == "" || next.Port() == "443")
 }
 
 // displayURL quotes a URL for a message: credentials are redacted and the
 // query and fragment (signed-URL secrets) are dropped; %q escapes control
 // and bidirectional characters that an untrusted Location header may carry.
 func displayURL(u *url.URL) string {
-	c := *u
-	c.RawQuery, c.ForceQuery, c.Fragment, c.RawFragment = "", false, "", ""
-	return fmt.Sprintf("%q", bzconfig.RedactURL(c.String()))
+	return fmt.Sprintf("%q", withoutQuery(bzconfig.RedactURL(u.String())))
 }
 
 // origin returns scheme://host:port with the default port made explicit.
