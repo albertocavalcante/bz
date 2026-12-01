@@ -121,12 +121,20 @@ directory, trust it instead with `BZ_TRUSTED_CONFIG_DIRS`.
 
 ### Running with sudo, or as root in a container
 
-As root (`sudo bz …`, or a container that runs as root over a checkout
-mounted from the host), the checkout's files and markers belong to your
-ordinary user, not to root. The markers are skipped with a warning. A
+Under `sudo`, bz treats files owned by the user who ran `sudo` (`SUDO_UID`) as
+yours, as Git does. `sudo bz …` therefore reads your checkout's project file
+and, where `sudo` keeps `HOME` (macOS), your user config. This assumes you can
+already run anything as root; a `sudoers` entry that allows only bz does not
+fit that assumption.
+
+As root without `sudo`, for example in a container that runs as root over a
+checkout mounted from the host, the checkout's files and markers belong to your
+ordinary user, not to root. The markers are skipped with a warning, and a
 `.bz.toml` in the working directory is refused as `owned by uid 1000, not you
-(uid 0) or root`. Either run bz as the checkout's owner (`sudo -u <user> bz …`,
-or `docker run --user "$(id -u):$(id -g)" …`), or trust the mounted directory:
+(uid 0) or root`, with the fix to run bz as the file's owner. A user config
+under another user's home is refused with a hint to use `sudo -H`. Either run
+bz as the checkout's owner (`sudo -u '#1000' bz …`, or
+`docker run --user "$(id -u):$(id -g)" …`), or trust the mounted directory:
 
 ```bash
 docker run --rm -v "$PWD:/src" -w /src \
