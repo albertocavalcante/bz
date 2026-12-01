@@ -2,6 +2,8 @@ package cache
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -24,8 +26,8 @@ var verifyCmd = &cobra.Command{
 	Short: "Verify cached MODULE.bazel dependency closure",
 	Long: `Checks that cached MODULE.bazel files are readable and parseable
 across exact declared versions, including development dependencies, from the
-current MODULE.bazel file.
-Bazel resolution and source archive availability require separate checks.
+current MODULE.bazel file. Each module's metadata.json and any source.json
+must also be valid JSON. Bazel resolution and source archive availability require separate checks.
 
 Examples:
   bz cache verify
@@ -58,6 +60,9 @@ type moduleStatus struct {
 	name    string
 	version string
 	cached  bool
+	// problem says why a version whose MODULE.bazel parses is still not
+	// complete: a missing or invalid metadata.json or source.json.
+	problem string
 	// skipped marks a root dependency with no registry version whose override
 	// (local_path_override, git_override, ...) supplies the module instead.
 	skipped bool
@@ -187,11 +192,33 @@ func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
 			continue
 		}
 
-		statuses = append(statuses, moduleStatus{name: ref.Name, version: ref.Version, cached: true})
+		problem := versionProblem(cache, ref)
+		statuses = append(statuses, moduleStatus{name: ref.Name, version: ref.Version, cached: problem == "", problem: problem})
 		queue = append(queue, depgraph.FromModuleFileDeps(parsed)...)
 	}
 
 	return statuses
+}
+
+// versionProblem reports what is wrong with the files next to a cached
+// MODULE.bazel: download writes metadata.json for the module and, when the
+// registry has one, source.json for the version, and both must be valid JSON.
+func versionProblem(cache *registry.FileRegistry, ref depgraph.ModuleRef) string {
+	ctx := context.Background()
+	if _, err := cache.GetMetadata(ctx, ref.Name); err != nil {
+		if errors.Is(err, registry.ErrModuleNotFound) {
+			return "metadata.json is missing"
+		}
+		return "metadata.json is unreadable or not valid JSON"
+	}
+	source, err := cache.GetSource(ctx, ref.Name, ref.Version)
+	switch {
+	case err == nil && !json.Valid(source):
+		return "source.json is not valid JSON"
+	case err != nil && !errors.Is(err, registry.ErrVersionNotFound):
+		return "source.json is unreadable"
+	}
+	return ""
 }
 
 func printVerifyText(w io.Writer, statuses []moduleStatus) {
@@ -199,6 +226,8 @@ func printVerifyText(w io.Writer, statuses []moduleStatus) {
 		label := (moduleVersion{name: s.name, version: s.version}).label()
 		if s.skipped {
 			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: overridden, no registry version)"))
+		} else if s.problem != "" {
+			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(incomplete: "+s.problem+")"))
 		} else if s.cached {
 			fmt.Fprintf(w, "  %s %s\n", cli.SuccessIcon(), label)
 		} else if s.version == "" {

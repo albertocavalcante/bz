@@ -311,13 +311,41 @@ func resolveTransitiveDeps(ctx context.Context, reg registry.Registry, initial [
 	return result
 }
 
-// downloadModule downloads a single module to the cache.
-// Name and version may come from the registry or a MODULE.bazel, so they are
-// validated before any filesystem access, and every write goes through an
-// os.Root opened on the cache's modules directory.
+// downloadModule downloads a single module version to the cache. Name and
+// version may come from the registry or a MODULE.bazel, so they are validated
+// before any filesystem access, and every write goes through an os.Root opened
+// on the cache's modules directory. All files are fetched and checked before
+// the first write, so a module that cannot be fetched leaves nothing behind.
 func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, version string) error {
 	if err := coord.Validate(name, version); err != nil {
 		return err
+	}
+
+	var files moduleFiles
+	meta, err := reg.GetMetadata(ctx, name)
+	if err != nil {
+		return fmt.Errorf("get metadata: %w", err)
+	}
+	if files.metadata, err = json.MarshalIndent(meta, "", "  "); err != nil {
+		return fmt.Errorf("marshal metadata: %w", err)
+	}
+	if files.moduleBazel, err = reg.GetModuleBazel(ctx, name, version); err != nil {
+		return fmt.Errorf("get MODULE.bazel: %w", err)
+	}
+
+	// source.json is optional: only "not found" may be skipped.
+	if sourceReg, ok := reg.(registry.SourceGetter); ok {
+		sourceJSON, err := sourceReg.GetSource(ctx, name, version)
+		switch {
+		case err == nil:
+			if !json.Valid(sourceJSON) {
+				return errors.New("get source.json: the registry returned invalid JSON")
+			}
+			files.source = sourceJSON
+		case errors.Is(err, registry.ErrVersionNotFound), errors.Is(err, registry.ErrModuleNotFound):
+		default:
+			return fmt.Errorf("get source.json: %w", err)
+		}
 	}
 
 	modulesDir := filepath.Join(cacheDir, "modules")
@@ -329,51 +357,7 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 		return fmt.Errorf("open cache directory: %w", err)
 	}
 	defer root.Close()
-
-	// Create module directory structure (paths relative to modulesDir)
-	moduleDir := name
-	versionDir := filepath.Join(name, version)
-	if err := root.MkdirAll(versionDir, 0o755); err != nil {
-		return fmt.Errorf("create directory: %w", err)
-	}
-
-	// Download metadata.json
-	meta, err := reg.GetMetadata(ctx, name)
-	if err != nil {
-		return fmt.Errorf("get metadata: %w", err)
-	}
-	metaBytes, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal metadata: %w", err)
-	}
-	if err := root.WriteFile(filepath.Join(moduleDir, "metadata.json"), metaBytes, 0o644); err != nil {
-		return fmt.Errorf("write metadata: %w", err)
-	}
-
-	// Download MODULE.bazel
-	moduleBazel, err := reg.GetModuleBazel(ctx, name, version)
-	if err != nil {
-		return fmt.Errorf("get MODULE.bazel: %w", err)
-	}
-	if err := root.WriteFile(filepath.Join(versionDir, "MODULE.bazel"), moduleBazel, 0o644); err != nil {
-		return fmt.Errorf("write MODULE.bazel: %w", err)
-	}
-
-	// source.json is optional: only "not found" may be skipped.
-	if sourceReg, ok := reg.(registry.SourceGetter); ok {
-		sourceJSON, err := sourceReg.GetSource(ctx, name, version)
-		switch {
-		case err == nil:
-			if err := root.WriteFile(filepath.Join(versionDir, "source.json"), sourceJSON, 0o644); err != nil {
-				return fmt.Errorf("write source.json: %w", err)
-			}
-		case errors.Is(err, registry.ErrVersionNotFound), errors.Is(err, registry.ErrModuleNotFound):
-		default:
-			return fmt.Errorf("get source.json: %w", err)
-		}
-	}
-
-	return nil
+	return publishModule(root, name, version, files)
 }
 
 func printDownloadJSON(w io.Writer, result downloadResult) error {

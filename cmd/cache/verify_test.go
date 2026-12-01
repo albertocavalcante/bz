@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -237,6 +238,7 @@ bazel_dep(name = "a", version = "1.0.0")
 		path := filepath.Join(cacheDir, "modules", name, version, "MODULE.bazel")
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", name, "metadata.json"), []byte(`{"versions": []}`), 0o644))
 	}
 	writeCachedModule("a", "1.0.0", `module(name = "a", version = "1.0.0")
 bazel_dep(name = "b", version = "1.0.0")
@@ -436,4 +438,46 @@ bazel_dep(name = "ghost", version = "")
 	assert.Equal(t, []string{"loc"}, result.SkippedModules)
 	assert.Equal(t, []string{"rules_go@0.50.1", "loc@1.0"}, result.CachedModules)
 	assert.Equal(t, []string{"ghost"}, result.MissingModules)
+}
+
+func TestVerifyCmd_IncompleteVersionFilesAreReported(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(t *testing.T, versionDir string)
+		want   string
+	}{
+		{"metadata.json missing", func(t *testing.T, d string) {
+			require.NoError(t, os.Remove(filepath.Join(d, "..", "metadata.json")))
+		}, "  x rules_go@0.50.1 (incomplete: metadata.json is missing)\n"},
+		{"metadata.json not JSON", func(t *testing.T, d string) {
+			require.NoError(t, os.WriteFile(filepath.Join(d, "..", "metadata.json"), []byte(`{"versions":`), 0o644))
+		}, "  x rules_go@0.50.1 (incomplete: metadata.json is unreadable or not valid JSON)\n"},
+		{"source.json not JSON", func(t *testing.T, d string) {
+			require.NoError(t, os.WriteFile(filepath.Join(d, "source.json"), []byte(`{"url":`), 0o644))
+		}, "  x rules_go@0.50.1 (incomplete: source.json is not valid JSON)\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projectDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+`), 0o644))
+			cacheDir := t.TempDir()
+			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 10)
+			require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")`), 0o644))
+			tt.mutate(t, filepath.Join(cacheDir, "modules", "rules_go", "0.50.1"))
+			t.Chdir(projectDir)
+			verifyJSON = false
+			cmd := resetVerifyCmd()
+			var stdout bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+
+			err := cmd.Execute()
+
+			require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
+			assert.Contains(t, stdout.String(), strings.TrimPrefix(tt.want, "  x "))
+			assert.Contains(t, stdout.String(), "INCOMPLETE")
+		})
+	}
 }
