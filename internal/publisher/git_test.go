@@ -67,7 +67,7 @@ func TestGitPublisher_Type(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -83,7 +83,7 @@ func TestGitPublisher_Put(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -115,7 +115,7 @@ func TestGitPublisher_Exists(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -156,7 +156,7 @@ func TestGitPublisher_Finalize(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -198,7 +198,7 @@ func TestGitPublisher_Finalize_NoChanges(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -218,7 +218,7 @@ func TestGitPublisher_Close(t *testing.T) {
 	skipIfNoGit(t)
 	remoteDir := setupTestGitRepo(t)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -248,7 +248,7 @@ func TestGitPublisher_DefaultBranch(t *testing.T) {
 	remoteDir := setupTestGitRepo(t)
 
 	// Empty branch should default to "main"
-	pub, err := NewGitPublisher(remoteDir, "")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -261,7 +261,7 @@ func TestGitPublisher_DefaultBranch(t *testing.T) {
 
 func TestGitPublisher_EmptyURL(t *testing.T) {
 	t.Parallel()
-	_, err := NewGitPublisher("", "main")
+	_, err := NewGitPublisher(t.Context(), "", "main")
 	if err == nil {
 		t.Error("NewGitPublisher() expected error for empty URL")
 	}
@@ -272,7 +272,7 @@ func TestGitPublisher_InvalidRepo(t *testing.T) {
 	skipIfNoGit(t)
 
 	// Try to clone a non-existent repo
-	_, err := NewGitPublisher("/nonexistent/repo", "main")
+	_, err := NewGitPublisher(t.Context(), "/nonexistent/repo", "main")
 	if err == nil {
 		t.Error("NewGitPublisher() expected error for invalid repo")
 	}
@@ -285,7 +285,7 @@ func TestGitPublisher_Revert(t *testing.T) {
 	remoteDir := setupTestGitRepo(t)
 	ctx := context.Background()
 
-	seed, err := NewGitPublisher(remoteDir, "main")
+	seed, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -297,7 +297,7 @@ func TestGitPublisher_Revert(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}
@@ -349,7 +349,7 @@ func TestGitPublisher_PutDoesNotFollowSymlinks(t *testing.T) {
 	runGit(t, work, "commit", "-m", "link")
 	runGit(t, work, "push", "origin", "main")
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}

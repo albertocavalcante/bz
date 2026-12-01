@@ -453,6 +453,10 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", originVal.Type())
 	}
 
+	if origin.Kind == RegistryTypeGit {
+		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, origin.URL)
+	}
+
 	// Validate destination
 	dest, ok := destVal.(*RegistryValue)
 	if !ok {

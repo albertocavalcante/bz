@@ -126,7 +126,7 @@ func TestGitPublisher_RejectsEscapingPaths(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}

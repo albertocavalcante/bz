@@ -113,7 +113,7 @@ func TestGitPublisher_IgnoresAmbientGitDir(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", decoy)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(decoy, ".git", "index"))
 
-	pub, err := NewGitPublisher(remoteDir, "main")
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
 	if err != nil {
 		t.Fatalf("NewGitPublisher() error = %v", err)
 	}

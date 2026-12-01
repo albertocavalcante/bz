@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -30,9 +31,15 @@ type priorFile struct {
 	existed bool
 }
 
+// gitTimeout bounds every git command, so an unreachable or stalled remote
+// cannot hang a sync.
+const gitTimeout = 5 * time.Minute
+
 // NewGitPublisher creates a new git repository publisher.
-// It clones the repository to a temporary directory.
-func NewGitPublisher(repoURL, branch string) (*GitPublisher, error) {
+// It clones the repository to a temporary directory; an empty repository
+// (no refs yet) is initialised on the branch instead, and the first push
+// creates it.
+func NewGitPublisher(ctx context.Context, repoURL, branch string) (*GitPublisher, error) {
 	if repoURL == "" {
 		return nil, fmt.Errorf("repository URL is required")
 	}
@@ -53,7 +60,7 @@ func NewGitPublisher(repoURL, branch string) (*GitPublisher, error) {
 	}
 
 	// Clone the repository
-	if err := p.clone(); err != nil {
+	if err := p.clone(ctx); err != nil {
 		// Clean up on failure
 		_ = os.RemoveAll(workDir)
 		return nil, err
@@ -168,7 +175,7 @@ func (p *GitPublisher) Finalize(ctx context.Context, message string) error {
 	}
 
 	// Push
-	if err := p.runGitCommand(ctx, "push"); err != nil {
+	if err := p.runGitCommand(ctx, "push", "origin", "HEAD:refs/heads/"+p.branch); err != nil {
 		return fmt.Errorf("git push: %w", err)
 	}
 
@@ -192,36 +199,62 @@ func (p *GitPublisher) Close() error {
 	return nil
 }
 
-// clone clones the repository to the work directory.
-func (p *GitPublisher) clone() error {
-	ctx := context.Background()
+// clone clones the repository to the work directory, or initialises it when
+// the remote has no refs at all (a freshly created bare repository).
+func (p *GitPublisher) clone(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
 
-	args := []string{"clone", "--depth", "1", "--branch", p.branch, "--", p.repoURL, p.workDir}
-
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = gitEnv()
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git clone: %s: %w", strings.TrimSpace(stderr.String()), err)
+	_, stderr, err := execGit(ctx, "", "clone", "--depth", "1", "--branch", p.branch, "--", p.repoURL, p.workDir)
+	if err == nil {
+		return nil
 	}
+	refs, lsErr := lsRemote(ctx, p.repoURL)
+	if lsErr == nil && refs == "" {
+		return p.bootstrap(ctx)
+	}
+	return fmt.Errorf("git clone: %s: %w", strings.TrimSpace(stderr), err)
+}
 
+// bootstrap turns the work directory into a clone of an empty remote.
+func (p *GitPublisher) bootstrap(ctx context.Context) error {
+	for _, args := range [][]string{
+		{"init", "--initial-branch=" + p.branch},
+		{"remote", "add", "origin", p.repoURL},
+	} {
+		if _, stderr, err := execGit(ctx, p.workDir, args...); err != nil {
+			return fmt.Errorf("git %s: %s: %w", args[0], strings.TrimSpace(stderr), err)
+		}
+	}
 	return nil
+}
+
+// lsRemote lists the refs of a remote; empty output means the repository
+// has none.
+func lsRemote(ctx context.Context, url string) (string, error) {
+	out, _, err := execGit(ctx, "", "ls-remote", "--", url)
+	return strings.TrimSpace(out), err
+}
+
+// runGit runs git in dir (the current directory when empty) with the scrubbed
+// environment and returns its stdout and stderr.
+func execGit(ctx context.Context, dir string, args ...string) (stdout, stderr string, err error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = gitEnv()
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	return out.String(), errOut.String(), err
 }
 
 // runGitCommand runs a git command and returns an error if it fails.
 // The stdout is discarded; only stderr is captured for error messages.
 func (p *GitPublisher) runGitCommand(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = p.workDir
-	cmd.Env = gitEnv()
-
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		errMsg := strings.TrimSpace(stderr.String())
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	if _, stderr, err := execGit(ctx, p.workDir, args...); err != nil {
+		errMsg := strings.TrimSpace(stderr)
 		if errMsg == "" {
 			errMsg = err.Error()
 		}
@@ -246,10 +279,13 @@ var repoSelectingEnv = []string{
 }
 
 // gitEnv returns the current environment without repository-selecting
-// variables, so git subprocesses act only on the publisher's clone.
+// variables, so git subprocesses act only on the publisher's clone, and with
+// GIT_TERMINAL_PROMPT=0 so a remote that wants credentials fails instead of
+// waiting for a person.
 func gitEnv() []string {
 	env := os.Environ()
-	out := make([]string, 0, len(env))
+	out := make([]string, 0, len(env)+1)
+	out = append(out, "GIT_TERMINAL_PROMPT=0")
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		if !isRepoSelectingEnv(name) {

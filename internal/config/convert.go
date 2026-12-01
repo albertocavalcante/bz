@@ -14,7 +14,6 @@ func RegistryFromValue(v *modules.RegistryValue) *Registry {
 		Type:   v.Kind,
 		URL:    v.URL,
 		Branch: v.Branch,
-		Ref:    v.Ref,
 	}
 
 	if v.Auth != nil {

@@ -35,9 +35,6 @@ type RegistryValue struct {
 	// Branch is the git branch (for git registries).
 	Branch string
 
-	// Ref is the git ref (for git registries).
-	Ref string
-
 	// Auth is the authentication configuration (for http_put registries).
 	Auth *AuthValue
 }
@@ -58,9 +55,6 @@ func (r *RegistryValue) String() string {
 	case RegistryTypeGit:
 		if r.Branch != "" {
 			return fmt.Sprintf("registry.git(url=%q, branch=%q)", r.URL, r.Branch)
-		}
-		if r.Ref != "" {
-			return fmt.Sprintf("registry.git(url=%q, ref=%q)", r.URL, r.Ref)
 		}
 		return fmt.Sprintf("registry.git(url=%q)", r.URL)
 	case RegistryTypeHTTPPut:
@@ -174,15 +168,14 @@ func registryGit(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, k
 	if branch != "" && ref != "" {
 		return nil, fmt.Errorf("registry.git: cannot specify both 'branch' and 'ref'")
 	}
+	if ref != "" {
+		return nil, fmt.Errorf("registry.git: ref is not supported (bz publishes to a branch); use branch = %q", ref)
+	}
 
 	r := newRegistryValue(RegistryTypeGit, url)
 	r.Branch = branch
-	r.Ref = ref
 	if branch != "" {
 		r.Set("branch", starlark.String(branch))
-	}
-	if ref != "" {
-		r.Set("ref", starlark.String(ref))
 	}
 	return r, nil
 }

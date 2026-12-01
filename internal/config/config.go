@@ -19,9 +19,6 @@ type Registry struct {
 	// Branch is the git branch (for git registries).
 	Branch string
 
-	// Ref is the git ref (for git registries).
-	Ref string
-
 	// Auth is the authentication configuration (for http_put registries).
 	Auth *Auth
 }
