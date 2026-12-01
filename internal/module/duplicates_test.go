@@ -137,9 +137,20 @@ func TestAddDeps_RefusesRepoNameUsedByAnotherModule(t *testing.T) {
 	err = ws.AddDeps([]DepSpec{{Name: "z", Version: "1.0"}})
 	require.EqualError(t, err, "cannot add z: the repo name \"z\" is already used by the bazel_dep at d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1)\n"+
 		"  note: Bazel rejects a repo name used by two bazel_dep() calls\n"+
-		"  help: edit MODULE.bazel to give the existing dependency another repo_name, then add z again")
+		"  help: edit d/x.MODULE.bazel to give the existing dependency another repo_name, then add z again")
 
 	require.NoError(t, ws.AddDeps([]DepSpec{{Name: "fresh", Version: "1.0"}}))
+}
+
+func TestLoad_ComputedRepoNameMatchedByPositionNotLine(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel": "R = \"x\"\nbazel_dep(name = \"a\", version = \"1\", repo_name = R); bazel_dep(name = \"a\", version = \"1\")\n",
+	})
+
+	f, err := Load(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+	assert.Len(t, f.Deps, 2)
 }
 
 func TestLoadContent_DoesNotCheckRepoNames(t *testing.T) {

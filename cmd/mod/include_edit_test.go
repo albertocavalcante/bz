@@ -102,6 +102,21 @@ func TestRm_NodepFileIncludedTwiceIsEditedAndReportedOnce(t *testing.T) {
 	assert.Equal(t, "bazel_dep(name = \"c\", version = \"2\", repo_name = None)\n", readRel(t, dir, "d/x.MODULE.bazel"))
 }
 
+func TestRm_DryRunReportsNodepFileIncludedTwiceOnce(t *testing.T) {
+	includeWorkspace(t, map[string]string{
+		"MODULE.bazel":     "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n",
+	})
+	var out bytes.Buffer
+	rmCmd.SetOut(&out)
+	rmDryRun = true
+	t.Cleanup(func() { rmCmd.SetOut(os.Stdout); rmDryRun = false })
+
+	require.NoError(t, rmCmd.RunE(rmCmd, []string{"b"}))
+
+	assert.Equal(t, "Would remove b (d/x.MODULE.bazel line 1)\n", out.String())
+}
+
 func TestRmAndUpdate_RefuseDependencyDeclaredInTwoFiles(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"b": {Versions: []string{"1.0.0", "2.0.0"}}})
 	files := map[string]string{
@@ -377,4 +392,23 @@ func TestUpdate_SkipMessageNamesIncludedFile(t *testing.T) {
 	require.NoError(t, updateCmd.RunE(updateCmd, nil))
 
 	assert.Contains(t, out.String(), "Skipping b: no version argument in bazel_dep (version is managed elsewhere) [d/x.MODULE.bazel]")
+}
+
+func TestAdd_RefusesRepoNameClashEvenWithDryRunAndNoVerify(t *testing.T) {
+	files := map[string]string{
+		"MODULE.bazel":     "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\", repo_name = \"a\")\n",
+	}
+	dir := includeWorkspace(t, files)
+	addNoVerify, addDryRun = true, true
+	t.Cleanup(func() { addNoVerify, addDryRun = false, false })
+
+	err := addCmd.RunE(addCmd, []string{"a@1.0"})
+
+	require.EqualError(t, err, "cannot add a: the repo name \"a\" is already used by the bazel_dep at d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1)\n"+
+		"  note: Bazel rejects a repo name used by two bazel_dep() calls\n"+
+		"  help: edit d/x.MODULE.bazel to give the existing dependency another repo_name, then add a again")
+	for name, want := range files {
+		assert.Equal(t, want, readRel(t, dir, name), name)
+	}
 }

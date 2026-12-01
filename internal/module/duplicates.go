@@ -52,7 +52,7 @@ func (s depSite) repoName() string {
 func (s depSite) hasComputedRepoName() bool {
 	for _, stmt := range s.src.Raw().Stmt {
 		call, ok := stmt.(*build.CallExpr)
-		if !ok || startLine(call) != s.dep.Pos.Start.Line {
+		if !ok || !startsAt(call, s.dep.Pos.Start) {
 			continue
 		}
 		for _, arg := range call.List {
@@ -97,12 +97,14 @@ const repoNameNote = "Bazel rejects a repo name used by two bazel_dep() calls"
 // RepoNameInUseError reports a bazel_dep that cannot be added because an
 // existing one already uses its repo name.
 type RepoNameInUseError struct {
-	Module, RepoName, UsedAt string
+	Module, RepoName string
+	UsedAt           string // position of the bazel_dep that uses the name
+	File             string // file that declares it
 }
 
 func (e *RepoNameInUseError) Error() string {
-	return fmt.Sprintf("cannot add %s: the repo name %q is already used by the bazel_dep at %s\n  note: %s\n  help: edit MODULE.bazel to give the existing dependency another repo_name, then add %s again",
-		e.Module, e.RepoName, e.UsedAt, repoNameNote, e.Module)
+	return fmt.Sprintf("cannot add %s: the repo name %q is already used by the bazel_dep at %s\n  note: %s\n  help: edit %s to give the existing dependency another repo_name, then add %s again",
+		e.Module, e.RepoName, e.UsedAt, repoNameNote, e.File, e.Module)
 }
 
 // repoNameSite returns the first bazel_dep that uses repo name name.
@@ -139,7 +141,7 @@ func checkDuplicateDeps(sites []depSite) error {
 	return nil
 }
 
-func startLine(e build.Expr) int {
+func startsAt(e build.Expr, pos ast.Position) bool {
 	start, _ := e.Span()
-	return start.Line
+	return start.Line == pos.Line && start.LineRune == pos.Column
 }
