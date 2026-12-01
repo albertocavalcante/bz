@@ -344,13 +344,13 @@ bz sbom --include-transitive=false
 
 ### Reproducible Output
 
-The same `MODULE.bazel` and registry contents give byte-identical SBOMs:
+The same bz version, `MODULE.bazel` and registry contents give byte-identical SBOMs:
 
 - Packages, relationships, components and dependency lists are sorted.
 - There are no random identifiers. The SPDX `documentNamespace` ends with the SHA-256 of the rest of the document, so it changes exactly when the content does. CycloneDX output has no `serialNumber`, which is optional and which the CycloneDX specification asks to be new on every generation.
 - SPDX 2.3 requires a creation time. bz uses [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) when it is set and the current time otherwise, so SPDX output is reproducible only with `SOURCE_DATE_EPOCH` set. CycloneDX output includes `metadata.timestamp` only when `SOURCE_DATE_EPOCH` is set.
-- A `SOURCE_DATE_EPOCH` that is not a whole number of seconds between 0 and 253402300799 is an error.
-- `--output` writes a temporary file and renames it over the target, so the file is never left half-written.
+- `SOURCE_DATE_EPOCH` must be an integer number of seconds, as `date +%s` prints, for a time in the years 0000 to 9999; anything else is an error.
+- `--output` replaces a regular file by writing a temporary file and renaming it over the target, so the file is never left half-written. Other targets, such as `/dev/null` or a FIFO, are written in place.
 
 ```bash
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom --output=sbom.spdx.json

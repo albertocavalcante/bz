@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_app",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-77646e91dc90fae06ac4469a9b25072ff4a01f06735891f65313e22827138484",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-cb07633f037ecce66dbaa551dee0b13d86c2c05df3efe105a87642c10a1bd534",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -11,6 +11,22 @@
     ]
   },
   "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-base-1.0",
+      "name": "base",
+      "versionInfo": "1.0",
+      "downloadLocation": "https://bcr.bazel.build/modules/base/1.0/source.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:bazel/base@1.0"
+        }
+      ]
+    },
     {
       "SPDXID": "SPDXRef-Package-base-1.1-build.2",
       "name": "base",
@@ -45,6 +61,11 @@
     }
   ],
   "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-base-1.0"
+    },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",

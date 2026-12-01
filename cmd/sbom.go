@@ -3,7 +3,9 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -41,11 +43,12 @@ Supported formats:
   - spdx (default): SPDX 2.3 JSON format
   - cyclonedx: CycloneDX 1.4 JSON format
 
-Output is sorted and has no random identifiers, so the same MODULE.bazel and
-registry contents give the same bytes. SPDX requires a creation time: it is
-SOURCE_DATE_EPOCH when set, otherwise the current time. CycloneDX output has a
-timestamp only when SOURCE_DATE_EPOCH is set. --output replaces the file
-atomically.
+Output is sorted and has no random identifiers, so the same bz version,
+MODULE.bazel and registry contents give the same bytes. SPDX requires a
+creation time: it is SOURCE_DATE_EPOCH when set, otherwise the current time.
+CycloneDX output has a timestamp only when SOURCE_DATE_EPOCH is set. --output
+replaces a regular file atomically and writes other targets, such as /dev/null
+or a FIFO, in place.
 
 Examples:
   bz sbom
@@ -159,10 +162,43 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err := cmdutil.WriteJSON(&buf, doc); err != nil {
 		return err
 	}
-	if err := module.WriteFileAtomic(sbomOutput, buf.Bytes()); err != nil {
-		return fmt.Errorf("failed to write output file: %w", err)
+	if err := writeSBOMOutput(sbomOutput, buf.Bytes()); err != nil {
+		return fmt.Errorf("cannot write --output %s: %w", sbomOutput, err)
 	}
 	return nil
+}
+
+// writeSBOMOutput replaces a regular file atomically. Anything else, such as
+// /dev/null, a FIFO or a /dev/fd path, is written in place: renaming over it
+// would replace the special file or fail. A regular file in a directory the
+// user cannot write is also written in place, as it could be before.
+func writeSBOMOutput(path string, data []byte) error {
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return writeInPlace(path, data)
+	}
+	err := module.WriteFileAtomic(path, data)
+	if errors.Is(err, fs.ErrPermission) {
+		return writeInPlace(path, data)
+	}
+	return withoutPath(err)
+}
+
+func writeInPlace(path string, data []byte) error {
+	return withoutPath(os.WriteFile(path, data, 0o644))
+}
+
+// withoutPath drops the file name from err, which may name a temporary file;
+// the caller reports the --output path.
+func withoutPath(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return linkErr.Err
+	}
+	return err
 }
 
 // collectTransitiveDeps recursively collects all transitive dependencies.

@@ -710,7 +710,8 @@ func TestSBOMCmd_InvalidSourceDateEpoch(t *testing.T) {
 	sbomOutput = outFile
 	err := sbomCmd.RunE(sbomCmd, []string{})
 
-	require.EqualError(t, err, `invalid SOURCE_DATE_EPOCH "2026-01-01": want whole seconds since 1970-01-01T00:00:00Z, from 0 to 253402300799`+
+	require.EqualError(t, err, `invalid SOURCE_DATE_EPOCH "2026-01-01": want an integer number of seconds since 1970-01-01T00:00:00Z `+
+		`from -62167219200 to 253402300799 (years 0000 to 9999)`+
 		"\nhelp: set it to a commit time, for example SOURCE_DATE_EPOCH=$(git log -1 --format=%ct), or unset it")
 	content, err := os.ReadFile(outFile)
 	require.NoError(t, err)

@@ -116,7 +116,7 @@ func SPDX(root Module, deps []Dependency, meta Meta) SPDXDocument {
 
 	content, err := json.Marshal(doc)
 	if err != nil {
-		panic(fmt.Sprintf("sbom: marshal SPDX document: %v", err)) // only strings, bools and slices of them
+		panic(fmt.Sprintf("sbom: marshal SPDX document: %v", err)) // only strings, bools, structs and slices: cannot fail
 	}
 	doc.DocumentNamespace = fmt.Sprintf("https://spdx.org/spdxdocs/%s-%s-%x",
 		moduleName, root.Version, sha256.Sum256(content))

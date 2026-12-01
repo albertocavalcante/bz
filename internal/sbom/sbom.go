@@ -42,17 +42,20 @@ func ParseSourceDateEpoch(value string) (created time.Time, ok bool, err error) 
 		return time.Time{}, false, nil
 	}
 	secs, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || secs < 0 || secs > maxEpoch || value[0] == '+' {
-		return time.Time{}, false, fmt.Errorf("invalid SOURCE_DATE_EPOCH %q: want whole seconds since 1970-01-01T00:00:00Z, "+
-			"from 0 to %d\nhelp: set it to a commit time, for example SOURCE_DATE_EPOCH=$(git log -1 --format=%%ct), or unset it",
-			value, int64(maxEpoch))
+	if err != nil || secs < minEpoch || secs > maxEpoch {
+		return time.Time{}, false, fmt.Errorf("invalid SOURCE_DATE_EPOCH %q: want an integer number of seconds since "+
+			"1970-01-01T00:00:00Z from %d to %d (years 0000 to 9999)\n"+
+			"help: set it to a commit time, for example SOURCE_DATE_EPOCH=$(git log -1 --format=%%ct), or unset it",
+			value, int64(minEpoch), int64(maxEpoch))
 	}
 	return time.Unix(secs, 0).UTC(), true, nil
 }
 
-// maxEpoch is 9999-12-31T23:59:59Z, the last time with a four-digit year as
-// SPDX requires for "created".
-const maxEpoch = 253402300799
+// The SPDX "created" field needs a four-digit year.
+const (
+	minEpoch = -62167219200 // 0000-01-01T00:00:00Z
+	maxEpoch = 253402300799 // 9999-12-31T23:59:59Z
+)
 
 // sortedDeps returns a copy of deps ordered by name and version, each with
 // sorted direct dependencies, so output does not depend on input order.

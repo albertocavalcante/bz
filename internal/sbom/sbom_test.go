@@ -30,6 +30,11 @@ var (
 			DownloadLocation: "https://bcr.bazel.build/modules/base/1.1+build.2/source.tar.gz",
 			License:          "Apache-2.0",
 		},
+		{
+			Name:             "base",
+			Version:          "1.0",
+			DownloadLocation: "https://bcr.bazel.build/modules/base/1.0/source.tar.gz",
+		},
 	}
 	goldenMeta = Meta{
 		Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
@@ -76,8 +81,8 @@ func TestGolden(t *testing.T) {
 }
 
 func TestOutputIgnoresInputOrder(t *testing.T) {
-	reordered := []Dependency{goldenDeps[1], goldenDeps[0]}
-	reordered[1].DirectDeps = []string{"base@1.1+build.2", "zlib@1.3"}
+	reordered := []Dependency{goldenDeps[2], goldenDeps[1], goldenDeps[0]}
+	reordered[2].DirectDeps = []string{"base@1.1+build.2", "zlib@1.3"}
 
 	for _, format := range []struct {
 		name  string
@@ -133,7 +138,8 @@ func TestSPDXNamespaceTracksContent(t *testing.T) {
 func TestParseSourceDateEpoch(t *testing.T) {
 	const help = "\nhelp: set it to a commit time, for example SOURCE_DATE_EPOCH=$(git log -1 --format=%ct), or unset it"
 	invalid := func(v string) string {
-		return `invalid SOURCE_DATE_EPOCH "` + v + `": want whole seconds since 1970-01-01T00:00:00Z, from 0 to 253402300799` + help
+		return `invalid SOURCE_DATE_EPOCH "` + v + `": want an integer number of seconds since 1970-01-01T00:00:00Z ` +
+			`from -62167219200 to 253402300799 (years 0000 to 9999)` + help
 	}
 	tests := []struct {
 		name    string
@@ -147,8 +153,9 @@ func TestParseSourceDateEpoch(t *testing.T) {
 		{name: "commit time", value: "1767225600", want: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), wantOK: true},
 		{name: "last four-digit year", value: "253402300799", want: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), wantOK: true},
 		{name: "five-digit year", value: "253402300800", wantErr: invalid("253402300800")},
-		{name: "negative", value: "-1", wantErr: invalid("-1")},
-		{name: "plus sign", value: "+1", wantErr: invalid("+1")},
+		{name: "before 1970", value: "-1", want: time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC), wantOK: true},
+		{name: "first four-digit year", value: "-62167219200", want: time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), wantOK: true},
+		{name: "negative year", value: "-62167219201", wantErr: invalid("-62167219201")},
 		{name: "fraction", value: "1.5", wantErr: invalid("1.5")},
 		{name: "date", value: "2026-01-01", wantErr: invalid("2026-01-01")},
 		{name: "space", value: " 1", wantErr: invalid(" 1")},
