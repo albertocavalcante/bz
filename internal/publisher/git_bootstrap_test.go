@@ -91,14 +91,19 @@ func TestGitPublisher_SilentRemoteTimesOut(t *testing.T) {
 	gitTimeout = time.Second
 	t.Cleanup(func() { gitTimeout = old })
 
-	start := time.Now()
-	_, err = NewGitPublisher(t.Context(), "http://"+ln.Addr().String()+"/registry.git", "main")
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewGitPublisher(t.Context(), "http://"+ln.Addr().String()+"/registry.git", "main")
+		done <- err
+	}()
 
-	if err == nil || err.Error() != "git clone: timed out after 1s" {
-		t.Fatalf("NewGitPublisher() error = %v, want %q", err, "git clone: timed out after 1s")
-	}
-	if elapsed := time.Since(start); elapsed > gitTimeout+gitWaitDelay+5*time.Second {
-		t.Fatalf("took %s, want the deadline plus the wait delay", elapsed)
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "git clone: timed out after 1s" {
+			t.Fatalf("NewGitPublisher() error = %v, want %q", err, "git clone: timed out after 1s")
+		}
+	case <-time.After(gitTimeout + gitWaitDelay + 5*time.Second):
+		t.Fatal("NewGitPublisher() still blocked long after the deadline: the killed git's helper holds its pipes")
 	}
 }
 

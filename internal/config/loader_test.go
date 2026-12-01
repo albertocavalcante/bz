@@ -219,13 +219,13 @@ sync.workflow(
 			"clone \"https://github.com/example/registry.git\" and use registry.file with the path of the clone as the origin"), err.Error())
 	})
 
-	t.Run("git origin error hides credentials", func(t *testing.T) {
+	t.Run("git origin error hides credentials and query", func(t *testing.T) {
 		t.Parallel()
 		configPath := filepath.Join(t.TempDir(), "bz.star")
 		require.NoError(t, os.WriteFile(configPath, []byte(`
 sync.workflow(
     name = "test",
-    origin = registry.git(url = "https://user:s3cret@example.com/reg.git"),
+    origin = registry.git(url = "https://user:s3cret@example.com/reg.git?token=abc#frag"),
     destination = registry.file("/tmp/registry"),
     modules = ["test"],
 )
@@ -235,6 +235,8 @@ sync.workflow(
 
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "s3cret")
+		assert.NotContains(t, err.Error(), "token=abc")
+		assert.NotContains(t, err.Error(), "frag")
 		assert.Contains(t, err.Error(), `clone "https://xxxxx@example.com/reg.git" and use`)
 	})
 

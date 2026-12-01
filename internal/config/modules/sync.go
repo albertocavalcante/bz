@@ -6,7 +6,7 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
@@ -552,7 +552,8 @@ func SyncModule() starlark.StringDict {
 	}
 }
 
-// redactedURL quotes a config URL for a message without its credentials.
+// redactedURL quotes a config URL for a message without its credentials,
+// query or fragment.
 func redactedURL(raw string) string {
-	return fmt.Sprintf("%q", bzconfig.RedactURL(raw))
+	return fmt.Sprintf("%q", httpclient.DisplayURL(raw))
 }

@@ -69,7 +69,7 @@ private_repo = registry.git(
 )
 ```
 
-`registry.git` takes `url` and `branch`. It has no `auth` argument, and `ref` is rejected: bz pushes to a branch, not to a tag or commit. An empty repository is initialized on the branch and the first sync creates it.
+`registry.git` takes `url` and `branch`. In an error message the URL is shown without credentials, query or fragment; an scp-style address such as `git@github.com:org/repo.git` is shown as `<redacted>`. It has no `auth` argument, and `ref` is rejected: bz pushes to a branch, not to a tag or commit. An empty repository is initialized on the branch and the first sync creates it.
 
 ## Registry Structure
 
