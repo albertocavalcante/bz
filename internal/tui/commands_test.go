@@ -98,7 +98,7 @@ func TestSearchModules(t *testing.T) {
 	})
 
 	t.Run("latest ignores list order, prereleases and yanked versions", func(t *testing.T) {
-		reg := registry.NewMockRegistry(map[string]*registry.Metadata{
+		reg := listRegistry(map[string]*registry.Metadata{
 			"rules_go": {
 				Versions:       []string{"1.10.0", "1.9.0", "37.0-rc3", "1.11.0"},
 				YankedVersions: map[string]string{"1.11.0": "bad"},
