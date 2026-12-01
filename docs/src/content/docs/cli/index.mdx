@@ -663,7 +663,7 @@ bz doctor --json
 | `--json` | Output as JSON |
 
 **Checks performed:**
-- Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the first line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it.
+- Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the first line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; it still downloads and runs the release that `.bazelversion` and `.bazeliskrc` select.
 - bz configuration: the config files and `BZ_*` variables load without errors
 - MODULE.bazel, searched upward from the current directory like the other commands. Its directory is the workspace root for the next two checks.
 - `.bazelversion` in the workspace root. A missing or empty file is a warning: Bazelisk then uses the latest release.

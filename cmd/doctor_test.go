@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -963,6 +964,7 @@ func TestCheckBazelInstalled(t *testing.T) {
 		name    string
 		runner  MockCommandRunner
 		offline bool
+		env     map[string]string
 		want    DoctorCheck
 		version string
 	}{
@@ -984,6 +986,13 @@ func TestCheckBazelInstalled(t *testing.T) {
 				Message: "bazel --version failed: 2026/12/01 10:00:00 could not resolve the version 'banana' to an actual version number", Suggestion: rerun},
 		},
 		{
+			name: "Bazelisk download fails after its progress line",
+			runner: MockCommandRunner{Output: "2026/12/01 10:00:00 Downloading https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64...\n" +
+				"2026/12/01 10:00:01 could not download Bazel: HTTP GET https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64 failed with error 404\n", Error: errors.New("exit status 1")},
+			want: DoctorCheck{Name: "bazel_installed", Status: statusFail,
+				Message: "bazel --version failed: 2026/12/01 10:00:01 could not download Bazel: HTTP GET https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64 failed with error 404", Suggestion: rerun},
+		},
+		{
 			name:   "fails without output",
 			runner: MockCommandRunner{Error: errors.New("exit status 127")},
 			want:   DoctorCheck{Name: "bazel_installed", Status: statusFail, Message: "bazel --version failed: exit status 127", Suggestion: rerun},
@@ -997,7 +1006,14 @@ func TestCheckBazelInstalled(t *testing.T) {
 			name:   "unparseable output",
 			runner: MockCommandRunner{Output: "hello\nworld"},
 			want: DoctorCheck{Name: "bazel_installed", Status: statusFail,
-				Message: "Could not parse the Bazel version from: hello", Suggestion: "Run 'bazel --version' manually to check"},
+				Message: "Could not parse the Bazel version from: world", Suggestion: "Run 'bazel --version' manually to check"},
+		},
+		{
+			name:   "unknown network mode does not run bazel",
+			runner: MockCommandRunner{Output: "bazel 7.4.1"},
+			env:    map[string]string{"BZ_OFFLINE": "maybe"},
+			want: DoctorCheck{Name: "bazel_installed", Status: statusSkipped,
+				Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
 		},
 		{
 			name:    "offline does not run bazel",
@@ -1012,6 +1028,9 @@ func TestCheckBazelInstalled(t *testing.T) {
 			if tc.offline {
 				t.Setenv("BZ_OFFLINE", "1")
 			}
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
 			runner := tc.runner
 			oldRunner := commandRunner
 			commandRunner = &runner
@@ -1020,8 +1039,8 @@ func TestCheckBazelInstalled(t *testing.T) {
 			check, version := checkBazelInstalled(context.Background(), io.Discard)
 			assert.Equal(t, tc.want, check)
 			assert.Equal(t, tc.version, version)
-			if tc.offline {
-				assert.False(t, runner.Ran, "bazel was run in offline mode")
+			if tc.want.Status == statusSkipped {
+				assert.False(t, runner.Ran, "bazel was run")
 			}
 		})
 	}
@@ -1118,4 +1137,24 @@ func TestDoctorCmd_OfflineJSON_DoesNotRunBazel(t *testing.T) {
 		{Name: "registry_connectivity", Status: statusSkipped, Message: "Registry connectivity (skipped - offline mode)"},
 	}}, result)
 	assert.False(t, runner.Ran, "bazel was run in offline mode")
+}
+
+// doctor runs bazel with BAZELISK_SKIP_WRAPPER set, so Bazelisk does not
+// execute the workspace's tools/bazel script.
+func TestRealCommandRunner_SkipsBazeliskWrapper(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake bazel")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf 'BAZELISK_SKIP_WRAPPER=%s\\n' \"$BAZELISK_SKIP_WRAPPER\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "bazel"), []byte(script), 0o755))
+	t.Setenv("PATH", bin)
+	t.Setenv("BAZELISK_SKIP_WRAPPER", "")
+
+	runner := &RealCommandRunner{}
+	path, err := runner.LookPath("bazel")
+	require.NoError(t, err)
+	out, err := runner.Run(context.Background(), path, "--version")
+	require.NoError(t, err)
+	assert.Equal(t, "BAZELISK_SKIP_WRAPPER=1\n", out)
 }

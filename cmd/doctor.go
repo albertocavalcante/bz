@@ -54,9 +54,13 @@ func (r *RealCommandRunner) LookPath(name string) (string, error) {
 	return exec.LookPath(name)
 }
 
-// Run executes a command and returns its output.
+// Run executes a command and returns its output. BAZELISK_SKIP_WRAPPER keeps
+// Bazelisk from running the workspace's tools/bazel script, which an untrusted
+// checkout controls; Bazelisk reads the environment before any .bazeliskrc
+// (bazelisk v1.31.0, core/core.go, maybeDelegateToWrapperFromDir).
 func (r *RealCommandRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "BAZELISK_SKIP_WRAPPER=1")
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }
@@ -87,7 +91,8 @@ suggestions for fixing any issues found.
 
 Checks performed:
   - Bazel installation and version: "bazel --version", which Bazelisk may
-    answer by downloading the selected release (not run in offline mode)
+    answer by downloading the selected release (not run in offline mode).
+    The workspace's tools/bazel wrapper is never run.
   - bz configuration: the config files and BZ_* variables load
   - MODULE.bazel, searched upward from the current directory; its directory
     is the workspace root for the next checks
@@ -196,7 +201,7 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 	output, err := commandRunner.Run(ctx, path, "--version")
 	if err != nil {
 		check.Status = statusFail
-		check.Message = "bazel --version failed: " + firstLine(output, err)
+		check.Message = "bazel --version failed: " + lastLine(output, err)
 		check.Suggestion = "Run 'bazel --version' to see the full error; with Bazelisk, check that .bazelversion names a Bazel release"
 		return check, ""
 	}
@@ -204,7 +209,7 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 	version, err := parseBazelVersion(output)
 	if err != nil {
 		check.Status = statusFail
-		check.Message = "Could not parse the Bazel version from: " + firstLine(output, nil)
+		check.Message = "Could not parse the Bazel version from: " + lastLine(output, nil)
 		check.Suggestion = "Run 'bazel --version' manually to check"
 		return check, ""
 	}
@@ -214,11 +219,13 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 	return check, version
 }
 
-// firstLine returns the first non-empty line of a command's output for a
-// message, escaped, or the error when there is no output.
-func firstLine(output string, err error) string {
-	for _, line := range strings.Split(output, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
+// lastLine returns the last non-empty line of a command's output for a
+// message, escaped, or the error when there is no output. Bazelisk logs
+// progress such as "Downloading ..." before the error that ends its output.
+func lastLine(output string, err error) string {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
 			return display.Escape(line)
 		}
 	}
