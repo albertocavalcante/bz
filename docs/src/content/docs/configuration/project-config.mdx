@@ -174,9 +174,10 @@ Only list directories whose writers you trust.
 ## Platforms
 
 - **Windows:** ownership and mode bits do not map to these rules. On Windows
-  only the regular-file rule applies, and markers count whoever owns them. The
-  system file under `%ProgramData%` therefore applies without ACL checks. The
-  home-directory rule still applies.
+  only the regular-file rule applies, and markers count whoever owns them. bz
+  reads no system file on Windows: any user can create files under
+  `%ProgramData%`, and bz cannot check their owner yet. The home-directory rule
+  still applies.
 - **Platforms without ownership information** (for example plan9 or js): a
   marker's owner cannot be determined, which is an error. bz therefore does
   not run inside a workspace on those platforms.

@@ -11,16 +11,38 @@ import (
 )
 
 func TestSystemConfigPath(t *testing.T) {
-	lookup := func(vars map[string]string) func(string) (string, bool) {
-		return func(n string) (string, bool) { v, ok := vars[n]; return v, ok }
+	assert.Equal(t, "/etc/bz/config.toml", SystemConfigPath("linux"))
+	assert.Equal(t, "/etc/bz/config.toml", SystemConfigPath("darwin"))
+	assert.Empty(t, SystemConfigPath("windows"), "Windows has no system file")
+}
+
+func TestIgnoredSystemConfig(t *testing.T) {
+	const pd = "/pd"
+	ignored := filepath.Join(pd, "bz", "config.toml")
+	tests := []struct {
+		name, goos string
+		vars       map[string]string
+		exists     bool
+		want       string
+	}{
+		{name: "windows file present", goos: "windows", vars: map[string]string{"ProgramData": pd}, exists: true, want: ignored},
+		{name: "windows file absent", goos: "windows", vars: map[string]string{"ProgramData": pd}},
+		{name: "windows without ProgramData", goos: "windows", exists: true},
+		{name: "linux", goos: "linux", vars: map[string]string{"ProgramData": pd}, exists: true},
 	}
-	assert.Equal(t, "/etc/bz/config.toml", SystemConfigPath("linux", lookup(nil)))
-	assert.Equal(t, "/etc/bz/config.toml", SystemConfigPath("darwin", lookup(nil)))
-	assert.Equal(t, filepath.Join(`C:\ProgramData`, "bz", "config.toml"),
-		SystemConfigPath("windows", lookup(map[string]string{"ProgramData": `C:\ProgramData`})))
-	assert.Empty(t, SystemConfigPath("windows", lookup(nil)))
-	assert.Empty(t, SystemConfigPath("windows", nil), "nil lookup must not panic")
-	assert.Equal(t, "/etc/bz/config.toml", SystemConfigPath("linux", nil))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeEnv()
+			f.goos = tt.goos
+			for k, v := range tt.vars {
+				f.vars[k] = v
+			}
+			if tt.exists {
+				f.files[ignored] = "[network]\nmode = \"offline\"\n"
+			}
+			assert.Equal(t, tt.want, IgnoredSystemConfig(f.env()))
+		})
+	}
 }
 
 func TestUserConfigPath(t *testing.T) {

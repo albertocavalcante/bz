@@ -464,6 +464,43 @@ func TestRun_UnsafeUserConfigIsRefused(t *testing.T) {
 		"help: chmod go-w -- '"+target+"', or list "+filepath.Dir(target)+" in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended\n", stderr)
 }
 
+// TestRun_DoctorReportsIgnoredWindowsSystemConfig: bz reads no system file
+// on Windows, so every command warns about a leftover one and doctor names
+// it in its check, pointing at the user file.
+func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
+	_, userFile := configWorkspace(t, "", "")
+	programData := t.TempDir()
+	ignored := filepath.Join(programData, "bz", "config.toml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(ignored), 0o755))
+	require.NoError(t, os.WriteFile(ignored, []byte("[network]\nmode = \"offline\"\n"), 0o644))
+	env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile))).WithEnv(map[string]string{"ProgramData": programData})
+	env.GOOS = "windows"
+	env.SystemConfigPath = bzconfig.SystemConfigPath(env.GOOS)
+	t.Cleanup(cli.SetEnvironment(env))
+	// The ignored file sets offline mode; the registry check must still run.
+	registry := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer registry.Close()
+	oldURL := defaultDoctorRegistryURL
+	defaultDoctorRegistryURL = registry.URL
+	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+
+	_, stderr, code := runCLI(t, "version")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "Warning: system config "+ignored+" is no longer read on Windows; move its settings to your user config "+userFile+"\n", stderr)
+
+	stdout, stderr, _ := runCLI(t, "doctor", "--json")
+	assert.NotContains(t, stderr, "Warning:", "doctor reports it in its check, once")
+	var result DoctorResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Len(t, result.Checks, 6)
+	assert.Equal(t, DoctorCheck{
+		Name: "config", Status: statusPass,
+		Message:    "Configuration loaded (" + ignored + " is not read: bz reads no system config on Windows)",
+		Suggestion: "move its settings to your user config " + userFile,
+	}, result.Checks[1])
+	assert.Equal(t, statusPass, result.Checks[5].Status, result.Checks[5].Message)
+}
+
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one
 // indented item per problem.
 func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
