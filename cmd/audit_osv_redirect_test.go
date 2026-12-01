@@ -30,11 +30,11 @@ func TestAudit_RedirectingOSVServerFailsEachModuleInOneLine(t *testing.T) {
 	line := fmt.Sprintf("query failed: send request: Post %q: redirect leaves the OSV API origin: %q -> %q\n", other.URL+"/v1/query", srv.URL, other.URL+"/v1/query")
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Queried 0 of 2 direct dependencies as Go packages named after the module.\n"+
-		"Not queried (2):\n"+
+		"Failed (2):\n"+
 		"  - rules_go@0.50.1: "+line+
 		"  - gazelle@0.38.0: "+line+
 		"No direct dependency could be queried; no OSV data was obtained.\n", stdout)
-	assert.Equal(t, "Error: OSV queries failed for 2 of 2 direct dependencies\n", stderr)
+	assert.Equal(t, "Error: lookups failed for 2 of 2 direct dependencies\n", stderr)
 }
 
 func TestAudit_JSONFailureReasonCarriesTheOriginalBody(t *testing.T) {
@@ -48,6 +48,6 @@ func TestAudit_JSONFailureReasonCarriesTheOriginalBody(t *testing.T) {
 	assert.NotContains(t, stdout, "\u009b")
 	var got AuditResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
-	require.NotEmpty(t, got.Unchecked)
-	assert.Equal(t, "query failed: OSV API returned status 502: upstream \x1b[2J\u009b down", got.Unchecked[0].Reason)
+	require.NotEmpty(t, got.Modules)
+	assert.Equal(t, "query failed: OSV API returned status 502: upstream \x1b[2J\u009b down", got.Modules[0].Reason)
 }

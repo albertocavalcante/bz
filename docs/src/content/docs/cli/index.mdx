@@ -399,12 +399,12 @@ and `unreachable`). Suggestions come from every module the search reached.
 Scan dependencies for security vulnerabilities using the [OSV](https://osv.dev/) database.
 
 ```bash
-bz audit                         # lists every module as not checked (no mapping yet)
+bz audit                         # query each module's upstream GitHub repository at its tag
 bz audit --json                  # output as JSON
 bz audit --severity=high         # only high/critical vulnerabilities
 bz audit --fix                   # suggest registry versions that fix the findings
 bz audit --ecosystem=Go          # query every module as a Go package named after the module
-bz audit --allow-unchecked       # do not fail on modules with no package mapping
+bz audit --allow-unchecked       # do not fail on unmatchable modules
 ```
 
 | Flag | Description |
@@ -414,12 +414,12 @@ bz audit --allow-unchecked       # do not fail on modules with no package mappin
 | `--fix` | Add a `Fixed In` column and suggest, per module, the lowest registry version none of the findings affect (reads the registry) |
 | `--ecosystem` | OSV ecosystem to query for every module, using the module name as the package name; validated against OSV's list as of 2026-11-24 (e.g., `Go`, `PyPI`, `crates.io`, `npm`, `Maven`) |
 | `--ecosystem-unverified` | Accept an `--ecosystem` name not in that list (warns on stderr; a misspelling matches nothing) |
-| `--allow-unchecked` | Do not fail when modules could not be checked (no package mapping). Failed queries and vulnerabilities still fail |
+| `--allow-unchecked` | Do not fail on unmatchable modules. Failed lookups and vulnerabilities still fail |
 
-No Bazel module can yet be matched to OSV records without `--ecosystem`, and transitive dependencies are not audited. `bz audit` always prints `Checked N of M direct dependencies` and lists every one that was not checked, with the reason. It exits 1 when vulnerabilities are found, when any OSV query fails, or when any direct dependency was not checked (unless `--allow-unchecked`). `--severity` accepts only `critical`, `high`, `medium` or `low`; findings of unknown severity are never filtered out. See the [security guide](/bz/guides/security/) for the exit-code table and JSON schema.
+`bz audit` reads each direct dependency's `source.json` from the registry and, when the module is fetched from a GitHub release asset, tag archive or `git_repository` tag, queries OSV's `GIT` ecosystem for that repository at that tag. Other modules are listed as unmatchable, with the reason; transitive dependencies are not audited. It always prints `Queried N of M direct dependencies` and exits 1 when vulnerabilities are found, when any lookup fails, or when any direct dependency is unmatchable (unless `--allow-unchecked`). `--severity` accepts only `critical`, `high`, `medium` or `low`; findings of unknown severity are never filtered out. See the [security guide](/bz/guides/security/) for coverage, the exit-code table and the JSON schema.
 
 <Aside type="note">
-OSV files records under upstream package names, not Bazel module names, and bz does not know which upstream package a module corresponds to. Without `--ecosystem` every module is reported as not checked and the run fails; `--allow-unchecked` makes it pass while auditing nothing. With `--ecosystem` (a name from [OSV's list](https://ossf.github.io/osv-schema/#affectedpackage-field), case-insensitive), bz queries that ecosystem using the module name as the package name and reports "queried", never "checked"; finding nothing does not show the modules are free of vulnerabilities, and a note is printed on stderr.
+OSV knows only the repositories and tags its records name, so finding nothing does not show the modules are free of vulnerabilities; bz says "queried", never "clean". With `--ecosystem` (a name from [OSV's list](https://ossf.github.io/osv-schema/#affectedpackage-field), case-insensitive), bz queries that ecosystem using the module name as the package name instead, and prints a note on stderr when nothing is found.
 </Aside>
 
 **Example output** (`bz audit --ecosystem=Go --fix`, with an illustrative advisory):
@@ -438,7 +438,7 @@ Queried 1 of 1 direct dependency as a Go package named after the module.
 
 Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
-The command returns a non-zero exit code if vulnerabilities are found, a query fails, or a direct dependency was not checked (see above).
+The command returns a non-zero exit code if vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable (see above).
 
 ### `bz mod licenses`
 

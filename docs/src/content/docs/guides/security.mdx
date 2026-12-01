@@ -38,23 +38,20 @@ bz audit --severity=critical   # Only critical
 ### Coverage
 
 <Aside type="caution">
-OSV files its records under upstream package names (for example the Go module `github.com/bazelbuild/rules_go`), not under Bazel module names, and bz does not know which upstream package a module corresponds to. Today **no module can be checked**, so `bz audit` fails unless you pass `--allow-unchecked`, which makes it pass while auditing nothing. A module that is not checked is different from "no known vulnerabilities". Only the direct dependencies in `MODULE.bazel` are audited; transitive dependencies are not audited (unlike `bz sbom`, which includes them).
+OSV files its records under upstream names, not Bazel module names. bz reads each module's `source.json` from the registry, and when the module is fetched from a GitHub release asset, a tag archive or a `git_repository` tag, it queries OSV's `GIT` ecosystem for that repository at that tag. OSV knows only the repositories and tags its records name, so **finding nothing does not show a module is free of vulnerabilities**: bz says "queried", never "clean". Modules fetched from elsewhere, or pinned to a commit, are unmatchable. Only the direct dependencies in `MODULE.bazel` are audited; transitive dependencies are not audited (unlike `bz sbom`, which includes them).
 </Aside>
 
-Every run states how many of your direct dependencies were actually checked, and lists each one that was not, with the reason. The output below is a real run in a project with `rules_go`, `rules_python` and `gazelle`:
+Every run states how many of your direct dependencies were queried, and lists each one that was not, with the reason. A real run against the BCR and OSV:
 
 ```
-Checked 0 of 3 direct dependencies.
-Not checked (3): no package mapping: bz does not know which upstream package this module corresponds to
-  - rules_go@0.50.1
-  - rules_python@0.34.0
-  - gazelle@0.38.0
-help: vulnerability matching for Bazel modules is not available yet; --allow-unchecked accepts that and audits nothing
-No direct dependency could be checked; no vulnerability data was obtained.
-Error: 3 of 3 direct dependencies were not checked (use --allow-unchecked to accept this)
+Queried 2 of 3 direct dependencies at their upstream GitHub tags.
+Unmatchable (1):
+  - bzip2@1.0.8: the source is on sourceware.org, not on github.com
+No OSV records found for the 2 direct dependencies that could be queried, at their upstream tags; this does not show the modules are free of vulnerabilities.
+Error: 1 of 3 direct dependencies was unmatchable (use --allow-unchecked to accept this)
 ```
 
-A dependency is also reported as not checked when its OSV query fails (`query failed: ...`).
+A module is also unmatchable when the registry has no `source.json` for its version, when its `bazel_dep` has no version, or when it is overridden by `archive_override`, `git_override`, `local_path_override`, `multiple_version_override` or a `single_version_override` that names a registry. A module pinned by `single_version_override(version = ...)` is queried at the pinned version, the one Bazel uses. A module whose `source.json` lookup or OSV query fails is listed under `Failed`. bz reads `source.json` from the registry set by `--registry` or `BZ_REGISTRY`, or the BCR.
 
 Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
@@ -93,11 +90,7 @@ With `--json`, each finding has `fixed`, and `--fix` adds a `fixes` array with `
 
 ### Ecosystem Mapping
 
-<Aside type="note">
-There is no automatic mapping from Bazel modules to OSV packages. An earlier version queried `rules_go` as a Go package and `rules_python` as a PyPI package: those names are not upstream package names, so the queries could not match, yet the modules were reported as checked.
-</Aside>
-
-`--ecosystem` queries one OSV ecosystem for every module, using the Bazel module name as the package name. The name must be one of [OSV's ecosystems](https://ossf.github.io/osv-schema/#affectedpackage-field) as bz knew them on 2026-11-24; case is normalised (`go` becomes `Go`), and a near miss is rejected with a suggestion. If OSV has added an ecosystem since, pass `--ecosystem-unverified` to send the name as given; bz warns on stderr, because a misspelling would silently match nothing.
+`--ecosystem` replaces the `source.json` mapping and queries one OSV ecosystem for every module, using the Bazel module name as the package name. The name must be one of [OSV's ecosystems](https://ossf.github.io/osv-schema/#affectedpackage-field) as bz knew them on 2026-11-24; case is normalised (`go` becomes `Go`), and a near miss is rejected with a suggestion. If OSV has added an ecosystem since, pass `--ecosystem-unverified` to send the name as given; bz warns on stderr, because a misspelling would silently match nothing.
 
 ```bash
 bz audit --ecosystem=Go
@@ -116,17 +109,17 @@ This only finds records for modules whose name equals the upstream package name,
 
 | Situation | Exit code |
 |-----------|-----------|
-| `--ecosystem` given, no records at or above `--severity` (a note is printed on stderr) | 0 |
+| No records at or above `--severity` for the queried modules (a note is printed on stderr) | 0 |
 | Vulnerabilities found | 1 |
-| Any OSV query failed | 1 (also with `--allow-unchecked`) |
-| Any direct dependency not checked (no package mapping) | 1, unless `--allow-unchecked` |
+| Any `source.json` lookup or OSV query failed | 1 (also with `--allow-unchecked`) |
+| Any direct dependency unmatchable | 1, unless `--allow-unchecked` |
 | Invalid `--severity` or `--ecosystem` value | 1 |
 
-`--allow-unchecked` keeps a job passing while auditing nothing. It accepts dependencies that have no package mapping: they are still listed, but do not fail the run. A failed lookup is never accepted. A project that passes only with `--allow-unchecked` has not been audited for those dependencies: read the `Checked N of M direct dependencies` line, or the `summary` object in the JSON output.
+`--allow-unchecked` accepts unmatchable dependencies: they are still listed, but do not fail the run. A failed lookup is never accepted. A project that passes only with `--allow-unchecked` has not been audited for those dependencies: read the `Queried N of M direct dependencies` line, or the `summary` object in the JSON output.
 
 ### CI/CD Integration
 
-The job fails whenever vulnerabilities are found, a query fails, or a direct dependency could not be checked. Use a published release candidate tag from [GitHub Releases](https://github.com/albertocavalcante/bz/releases).
+The job fails whenever vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable. Use a published release candidate tag from [GitHub Releases](https://github.com/albertocavalcante/bz/releases).
 
 ```yaml
 # GitHub Actions example
@@ -141,7 +134,7 @@ jobs:
         run: bz audit --severity=high
 ```
 
-Adding `--allow-unchecked` lets the job pass while some dependencies remain unchecked. Use it only when you accept that those dependencies are not audited.
+Adding `--allow-unchecked` lets the job pass while some dependencies remain unmatchable. Use it only when you accept that those dependencies are not audited.
 
 ```yaml
 # GitLab CI example
@@ -156,25 +149,28 @@ security_scan:
 
 ### JSON Output Schema
 
-From the same project (`bz audit --json`):
+From the same project (`bz audit --json --allow-unchecked`):
 
 ```json
 {
   "total": 3,
   "vulnerable": 0,
   "vulnerabilities": [],
-  "summary": { "scope": "direct", "total": 3, "checked": 0, "unchecked": 3, "failed": 0, "hidden": 0 },
-  "unchecked": [
-    { "module": "rules_go", "version": "0.50.1", "reason": "no package mapping: bz does not know which upstream package this module corresponds to" },
-    { "module": "rules_python", "version": "0.34.0", "reason": "no package mapping: bz does not know which upstream package this module corresponds to" },
-    { "module": "gazelle", "version": "0.38.0", "reason": "no package mapping: bz does not know which upstream package this module corresponds to" }
+  "summary": { "scope": "direct", "total": 3, "checked": 2, "unmatchable": 1, "failed": 0, "hidden": 0 },
+  "modules": [
+    { "module": "protobuf", "version": "29.3", "status": "checked",
+      "query": { "ecosystem": "GIT", "name": "https://github.com/protocolbuffers/protobuf", "version": "v29.3" } },
+    { "module": "rules_go", "version": "0.50.1", "status": "checked",
+      "query": { "ecosystem": "GIT", "name": "https://github.com/bazelbuild/rules_go", "version": "v0.50.1" } },
+    { "module": "bzip2", "version": "1.0.8", "status": "unmatchable",
+      "reason": "the source is on sourceware.org, not on github.com" }
   ]
 }
 ```
 
-With `--ecosystem`, `summary.ecosystem` holds the forced ecosystem.
+With `--ecosystem`, `summary.ecosystem` holds the forced ecosystem and each `query` names the module as the package.
 
-`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.hidden` counts findings below the `--severity` threshold, which are left out of `vulnerabilities`. `summary.unchecked` counts every dependency without vulnerability data, including the `summary.failed` ones whose query failed. The `unchecked` array lists them with the reason. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
+`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.hidden` counts findings below the `--severity` threshold, which are left out of `vulnerabilities`. `modules` lists every direct dependency with its `status`: `checked` (the `query` was answered), `unmatchable` or `failed`, with the `reason`. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
 
 ---
 
