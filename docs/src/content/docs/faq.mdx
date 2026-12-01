@@ -50,12 +50,12 @@ bz supports:
 
 ### Can I use private registries?
 
-Yes. Use authentication in your configuration:
+Not for reading. `registry.http` and `registry.git` do not accept an `auth` argument. Authentication is supported only for uploads, with `registry.http_put`:
 
 ```starlark
-private = registry.http(
+private = registry.http_put(
     url = "https://private.example.com",
-    auth = auth.bearer(token = env("REGISTRY_TOKEN")),
+    auth = auth.bearer_token(env = "REGISTRY_TOKEN"),
 )
 ```
 
@@ -94,7 +94,7 @@ bz mod sync --workflow dev --modules rules_go,gazelle
 
 Make sure your configuration file defines a workflow with that name:
 
-```starlark
+```starlark partial
 sync.workflow(
     name = "my-workflow",  # This is the name to use
     ...
@@ -105,7 +105,7 @@ sync.workflow(
 
 Check that your workflow has both `origin` and `destination` defined:
 
-```starlark
+```starlark partial
 sync.workflow(
     origin = bcr,        # Source registry
     destination = mirror,  # Destination registry

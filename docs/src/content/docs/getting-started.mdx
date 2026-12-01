@@ -46,7 +46,7 @@ bz version
    ```
 
    This creates a MODULE.bazel with:
-   ```starlark
+   ```starlark partial
    module(
        name = "my_project",
        version = "0.0.0",
@@ -63,7 +63,7 @@ bz version
    ```
 
    Your MODULE.bazel now includes:
-   ```starlark
+   ```starlark partial
    bazel_dep(name = "rules_go", version = "0.50.1")
    bazel_dep(name = "rules_python", version = "0.35.0")
    ```

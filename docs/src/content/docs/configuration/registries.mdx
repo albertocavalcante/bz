@@ -19,14 +19,9 @@ bcr = registry.http("https://bcr.bazel.build")
 internal = registry.http("https://registry.internal.example.com")
 ```
 
-### With Authentication
-
-```starlark
-private_registry = registry.http(
-    url = "https://private.example.com",
-    auth = auth.bearer(token = env("REGISTRY_TOKEN")),
-)
-```
+<Aside type="note">
+`registry.http` takes only `url`; it has no `auth` argument. Authentication is supported for uploads with `registry.http_put` (see [Publishers](/bz/configuration/publishers/)).
+</Aside>
 
 ## File Registry
 
@@ -63,12 +58,13 @@ bcr_fork = registry.git(
     branch = "custom-modules",
 )
 
-# With authentication
+# Private repository over SSH, using your own SSH key setup
 private_repo = registry.git(
-    url = "https://github.com/myorg/private-registry.git",
-    auth = auth.bearer(token = env("GITHUB_TOKEN")),
+    url = "git@github.com:myorg/private-registry.git",
 )
 ```
+
+`registry.git` has no `auth` argument.
 
 ## Registry Structure
 

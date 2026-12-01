@@ -116,7 +116,7 @@ team_registry = registry.git(
 # Production HTTP server
 prod_server = registry.http_put(
     url = "https://registry.example.com",
-    auth = auth.bearer(token = env("REGISTRY_TOKEN")),
+    auth = auth.bearer_token(env = "REGISTRY_TOKEN"),
 )
 
 # Modules to sync
@@ -153,11 +153,6 @@ sync.workflow(
         sync.skip_yanked(),
     ],
 )
-
-# Set defaults
-config.defaults(
-    verbose = True,
-)
 ```
 
 ## Loading Other Files
@@ -170,7 +165,7 @@ CORE_MODULES = ["rules_go", "rules_python"]
 BUILD_MODULES = ["bazel_skylib", "platforms"]
 ```
 
-```starlark
+```starlark partial
 # bz.star
 load("modules.star", "CORE_MODULES", "BUILD_MODULES")
 
