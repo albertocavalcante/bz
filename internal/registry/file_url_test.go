@@ -24,10 +24,20 @@ func TestFileURLPath(t *testing.T) {
 		{name: "lowercase drive with nested dirs", url: "file:///d:/a/b%20c", windows: true, want: `d:\a\b c`},
 		{name: "unc share on windows", url: "file://server/share/reg", windows: true, want: `\\server\share\reg`},
 		{name: "localhost on windows keeps the drive", url: "file://localhost/C:/reg", windows: true, want: `C:\reg`},
+		{name: "bare drive on windows", url: "file:///C:", windows: true, want: `C:\`},
+		{name: "bare drive with slash on windows", url: "file:///c:/", windows: true, want: `c:\`},
 		{name: "plain path on windows", url: "file:///reg", windows: true, want: "/reg"},
 		{
 			name: "host on unix", url: "file://server/share",
 			wantErr: "file URL \"file://server/share\": host \"server\" is not supported on this platform\nhelp: write file:///absolute/path, with three slashes and no host",
+		},
+		{
+			name: "single-letter host on windows", url: "file://C:/x", windows: true,
+			wantErr: "file URL \"file://C:/x\": host \"C\" looks like a drive letter, not a server\nhelp: write file:///C:/path for a drive, or file://server/share/path for a share",
+		},
+		{
+			name: "port on an empty host", url: "file://:80/x",
+			wantErr: "file URL \"file://:80/x\": a file URL cannot have a port\nhelp: write file:///absolute/path",
 		},
 		{
 			name: "unc without share", url: "file://server/", windows: true,

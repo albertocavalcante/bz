@@ -29,10 +29,15 @@ const (
 	httpTimeout = 30 * time.Second
 )
 
-// Maximum response body sizes for HTTP reads.
+// Maximum response body sizes for HTTP reads. A registry file (metadata.json,
+// MODULE.bazel, source.json, index.json) is KiB-sized and a listing of every
+// module is far below a MiB, so these only bound memory against a server that
+// never stops sending. A body over the limit is an error, not a prefix: a
+// registry that legitimately serves more cannot be read until the limit is
+// raised.
 const (
-	maxFetchResponseBytes     = 50 << 20 // 50 MB
-	maxDirectoryResponseBytes = 10 << 20 // 10 MB
+	maxFetchResponseBytes     = 50 << 20 // 50 MiB
+	maxDirectoryResponseBytes = 10 << 20 // 10 MiB
 )
 
 // nginx autoindex entry types.

@@ -218,17 +218,23 @@ func fileURLPath(raw string, windows bool) (string, error) {
 	if u.User != nil {
 		return fail("a file URL cannot have credentials", "write file:///absolute/path")
 	}
+	if u.Port() != "" {
+		return fail("a file URL cannot have a port", "write file:///absolute/path")
+	}
 	for _, r := range u.Path {
 		if unicode.IsControl(r) {
 			return fail("the path contains a control character", "remove it from the path")
 		}
 	}
 	host := u.Hostname()
-	if host == "localhost" || (host == "" && u.Port() == "") {
+	if host == "localhost" {
 		host = ""
 	}
 	p := u.Path
 	switch {
+	case windows && len(host) == 1:
+		return fail(fmt.Sprintf("host %q looks like a drive letter, not a server", host),
+			"write file:///"+host+":/path for a drive, or file://server/share/path for a share")
 	case host != "" && !windows:
 		return fail(fmt.Sprintf("host %q is not supported on this platform", host),
 			"write file:///absolute/path, with three slashes and no host")
@@ -242,8 +248,15 @@ func fileURLPath(raw string, windows bool) (string, error) {
 	case !strings.HasPrefix(p, "/"):
 		return fail("the path is not absolute", "write file:///absolute/path")
 	}
+	if windows && len(p) == 3 && isDriveLetter(p[1]) && p[2] == ':' {
+		return p[1:] + `\`, nil
+	}
 	if windows && len(p) >= 3 && isWindowsAbsolutePath(p[1:]) {
 		return strings.ReplaceAll(p[1:], "/", `\`), nil
 	}
 	return p, nil
+}
+
+func isDriveLetter(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
