@@ -109,8 +109,9 @@ func TestHTTPPublisher_DoesNotFollowRedirects(t *testing.T) {
 const (
 	redirectNote = "\nnote: bz does not follow redirects when publishing, so credentials reach only the configured URL" +
 		"\nhelp: if that server should receive the upload, point registry.http_put(url = ...) at it"
-	seeOtherNote = "\nnote: the server may have stored the upload, but bz does not follow redirects and cannot confirm it" +
-		"\nhelp: check whether the file exists on the server; bz counts only a 2xx answer to PUT as written"
+	seeOtherNote = "\nnote: the server may have stored the upload, but bz does not follow redirects and cannot confirm it; " +
+		"a later sync may skip this version, since it checks only whether MODULE.bazel exists" +
+		"\nhelp: make the server answer PUT with a 2xx status, such as 201 Created"
 )
 
 // Every 3xx reaches the publisher's own diagnostic. Its target is shown only
@@ -133,6 +134,8 @@ func TestHTTPPublisher_StatusErrors(t *testing.T) {
 		{"malformed", 307, "https://us er:pw@other.example.com/x?sig=TOKEN", "PUT %s/m/a.json: HTTP 307"},
 		{"no Location", 302, "", "PUT %s/m/a.json: HTTP 302"},
 		{"see other", 303, "https://other.example.com/x", "PUT %s/m/a.json: HTTP 303" + seeOtherNote},
+		{"multiple choices with Location", 300, "/elsewhere", "PUT %s/m/a.json: HTTP 300"},
+		{"not modified with Location", 304, "/elsewhere", "PUT %s/m/a.json: HTTP 304"},
 		{"error with Location", 500, "/elsewhere", "PUT %s/m/a.json: HTTP 500"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

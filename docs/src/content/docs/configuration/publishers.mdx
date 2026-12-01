@@ -90,7 +90,7 @@ Authorization: Bearer <token>
 
 bz never follows a redirect from an `http_put` destination, so credentials go only to the host in `url`. A `3xx` response to the existence check (`HEAD`) or the upload (`PUT`) fails that version, and the error names the redirect target when it is an `http` or `https` URL. If the registry has moved, or redirects `http` to `https`, set `url` to the new location.
 
-A `303 See Other` answer to an upload also fails the version: the server may have stored the file, but bz cannot confirm it. bz counts only a `2xx` answer to `PUT` as written.
+A `303 See Other` answer to an upload also fails the version: the server may have stored the file, but bz cannot confirm it. A later sync may then skip the version, because it checks only whether `MODULE.bazel` exists. Configure the server to answer `PUT` with a `2xx` status such as `201 Created`.
 
 ## Git Publisher
 

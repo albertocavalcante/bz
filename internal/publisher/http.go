@@ -210,8 +210,9 @@ func (p *HTTPPublisher) send(ctx context.Context, method string, u *neturl.URL, 
 func statusError(method string, u *neturl.URL, status int, location string) error {
 	if method == http.MethodPut && status == http.StatusSeeOther {
 		return fmt.Errorf("PUT %s: HTTP 303\n"+
-			"note: the server may have stored the upload, but bz does not follow redirects and cannot confirm it\n"+
-			"help: check whether the file exists on the server; bz counts only a 2xx answer to PUT as written",
+			"note: the server may have stored the upload, but bz does not follow redirects and cannot confirm it; "+
+			"a later sync may skip this version, since it checks only whether MODULE.bazel exists\n"+
+			"help: make the server answer PUT with a 2xx status, such as 201 Created",
 			displayURL(u))
 	}
 	target, ok := redirectTarget(u, status, location)
@@ -224,10 +225,17 @@ func statusError(method string, u *neturl.URL, status int, location string) erro
 		method, displayURL(u), status, target)
 }
 
-// redirectTarget renders the Location of a 3xx response when it resolves to
-// an http or https URL with a host (a URL with a host is never opaque).
+// redirectTarget renders the Location of a redirect when it resolves to an
+// http or https URL with a host (a URL with a host is never opaque). The
+// statuses are those net/http follows (net/http/client.go, redirectBehavior).
 func redirectTarget(u *neturl.URL, status int, location string) (string, bool) {
-	if status/100 != 3 || location == "" {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return "", false
+	}
+	if location == "" {
 		return "", false
 	}
 	loc, err := u.Parse(location)
