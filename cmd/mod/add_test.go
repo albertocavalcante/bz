@@ -132,27 +132,6 @@ func TestAddCmd_MultipleModules(t *testing.T) {
 	assert.Contains(t, string(content), `bazel_dep(name = "rules_python", version = "0.35.0")`)
 }
 
-func TestParseModuleArg(t *testing.T) {
-	tests := []struct {
-		input       string
-		wantName    string
-		wantVersion string
-	}{
-		{"rules_go@0.50.1", "rules_go", "0.50.1"},
-		{"rules_go", "rules_go", ""},
-		{"@scope/pkg@1.0.0", "@scope/pkg", "1.0.0"},
-		{"pkg@1.0.0-rc1", "pkg", "1.0.0-rc1"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			name, version := parseModuleArg(tt.input)
-			assert.Equal(t, tt.wantName, name)
-			assert.Equal(t, tt.wantVersion, version)
-		})
-	}
-}
-
 func TestAddCmd_ValidatesModuleExistsInRegistry(t *testing.T) {
 	// Create a local test registry with specific modules
 	root := t.TempDir()
@@ -397,7 +376,7 @@ func TestAddCmd_DryRunMultiple(t *testing.T) {
 func TestAddCmd_RefusesInvalidArgument(t *testing.T) {
 	const moduleContent = "module(name = \"test_module\", version = \"1.0.0\")\n"
 	const rule = `must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'`
-	const help = "\nhelp: write <module>@<version>, for example rules_go@0.50.1"
+	const help = "\nhelp: write <module> or <module>@<version>, for example rules_go@0.50.1"
 	tests := []struct {
 		name     string
 		arg      string
@@ -406,15 +385,15 @@ func TestAddCmd_RefusesInvalidArgument(t *testing.T) {
 	}{
 		{
 			"hostile version", `x@9.9.9", repo_name = "evil`, true,
-			`refusing to write module "x": invalid module version "9.9.9\", repo_name = \"evil": ` + rule + help,
+			`invalid module argument "x@9.9.9\", repo_name = \"evil": invalid module version "9.9.9\", repo_name = \"evil": ` + rule + help,
 		},
 		{
 			"hostile version with registry check", `x@9.9.9", repo_name = "evil`, false,
-			`refusing to write module "x": invalid module version "9.9.9\", repo_name = \"evil": ` + rule + help,
+			`invalid module argument "x@9.9.9\", repo_name = \"evil": invalid module version "9.9.9\", repo_name = \"evil": ` + rule + help,
 		},
 		{
 			"newline in version", "x@1.0\nevil", true,
-			`refusing to write module "x": invalid module version "1.0\nevil": ` + rule + help,
+			`invalid module argument "x@1.0\nevil": invalid module version "1.0\nevil": ` + rule + help,
 		},
 	}
 	for _, tc := range tests {

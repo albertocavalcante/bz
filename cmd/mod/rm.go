@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -73,17 +74,18 @@ func runRm(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Warn about modules not found
-	out := cmd.OutOrStdout()
+	var missing []string
 	for _, arg := range args {
-		if !found[arg] {
-			fmt.Fprintf(out, "Warning: %s not found in MODULE.bazel\n", arg)
+		if !found[arg] && !slices.Contains(missing, arg) {
+			missing = append(missing, arg)
 		}
 	}
-
-	if len(depsToRemove) == 0 {
-		return nil
+	if len(missing) > 0 {
+		return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nhelp: run `bz mod list` to see declared dependencies; nothing was removed",
+			strings.Join(missing, ", "), filepath.Base(modulePath))
 	}
+
+	out := cmd.OutOrStdout()
 
 	rootFile := filepath.Base(modulePath)
 

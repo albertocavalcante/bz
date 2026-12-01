@@ -94,7 +94,7 @@ Specify version with `@version` syntax. Without a version, the latest stable ver
 
 ### `bz mod rm`
 
-Remove dependencies from MODULE.bazel.
+Remove dependencies from MODULE.bazel. If any named module is not a `bazel_dep`, the command exits non-zero and removes nothing.
 
 ```bash
 bz mod rm rules_go
