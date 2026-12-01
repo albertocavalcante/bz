@@ -130,6 +130,10 @@ func applyConfig(cmd *cobra.Command) error {
 
 	_, warnings, err := cli.LoadEffective()
 	printWarnings(errOut, warnings)
+	if ignored := cli.IgnoredSystemConfig(); ignored != "" && cmd != doctorCmd {
+		// doctor reports it in its "config" check instead.
+		printWarnings(errOut, []string{ignoredSystemConfigWarning(ignored)})
+	}
 	switch {
 	case err == nil:
 		return nil
@@ -141,6 +145,16 @@ func applyConfig(cmd *cobra.Command) error {
 		return nil
 	}
 	return err
+}
+
+// ignoredSystemConfigWarning says that a Windows system config file is
+// no longer read, so settings such as offline mode are not lost silently.
+func ignoredSystemConfigWarning(ignored string) string {
+	msg := fmt.Sprintf("system config %s is no longer read on Windows; move its settings to your user config", bzconfig.DisplayPath(ignored))
+	if user := cli.UserConfigPath(); user != "" {
+		msg += " " + bzconfig.DisplayPath(user)
+	}
+	return msg
 }
 
 func printWarnings(w io.Writer, warnings []string) {

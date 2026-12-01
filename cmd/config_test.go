@@ -465,7 +465,8 @@ func TestRun_UnsafeUserConfigIsRefused(t *testing.T) {
 }
 
 // TestRun_DoctorReportsIgnoredWindowsSystemConfig: bz reads no system file
-// on Windows, so doctor names a leftover one and points at the user file.
+// on Windows, so every command warns about a leftover one and doctor names
+// it in its check, pointing at the user file.
 func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	_, userFile := configWorkspace(t, "", "")
 	programData := t.TempDir()
@@ -483,7 +484,12 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	defaultDoctorRegistryURL = registry.URL
 	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
 
-	stdout, _, _ := runCLI(t, "doctor", "--json")
+	_, stderr, code := runCLI(t, "version")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "Warning: system config "+ignored+" is no longer read on Windows; move its settings to your user config "+userFile+"\n", stderr)
+
+	stdout, stderr, _ := runCLI(t, "doctor", "--json")
+	assert.NotContains(t, stderr, "Warning:", "doctor reports it in its check, once")
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
 	require.Len(t, result.Checks, 6)

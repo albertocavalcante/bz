@@ -9,7 +9,8 @@ bz supports configuration via TOML files for persistent settings. This is useful
 
 ## Configuration Files
 
-bz reads up to three TOML files. Each one is optional.
+bz reads up to three TOML files, two on Windows, which has no system file. Each
+one is optional.
 
 | Layer | Linux and macOS | Windows |
 |-------|-----------------|---------|
@@ -21,7 +22,9 @@ bz reads up to three TOML files. Each one is optional.
 and bz cannot check who owns them yet, so a file there could change the
 registry for everyone. bz does not read `%ProgramData%\bz\config.toml`. Put
 shared defaults in each user's config (`%AppData%\bz\config.toml`) or in the
-project file. `bz doctor` names a leftover `%ProgramData%\bz\config.toml`.
+project file. While a leftover `%ProgramData%\bz\config.toml` exists, every
+command prints a warning that it is no longer read, and `bz doctor` names it in
+its configuration check.
 
 **Project file search.** Inside a Bazel workspace, bz looks for `.bz.toml` in the
 current directory and in each parent directory up to the workspace root. The root
