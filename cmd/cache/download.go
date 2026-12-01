@@ -357,7 +357,7 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 		return fmt.Errorf("open cache directory: %w", err)
 	}
 	defer root.Close()
-	return publishModule(root, name, version, files)
+	return publishModule(root, name, version, files, writeFileAtomic)
 }
 
 func printDownloadJSON(w io.Writer, result downloadResult) error {

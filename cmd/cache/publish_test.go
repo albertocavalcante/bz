@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -106,4 +107,65 @@ func TestWriteFileAtomic(t *testing.T) {
 	assert.DirExists(t, filepath.Join(dir, "d", "child"))
 
 	require.Error(t, writeFileAtomic(root, "missing/f", []byte("x")))
+}
+
+// failingWriter writes through writeFileAtomic but fails on the named file and
+// records the order of the files it was asked to write.
+func failingWriter(failOn string, order *[]string) fileWriter {
+	return func(root *os.Root, rel string, data []byte) error {
+		*order = append(*order, filepath.Base(rel))
+		if filepath.Base(rel) == failOn {
+			return errors.New("disk full")
+		}
+		return writeFileAtomic(root, rel, data)
+	}
+}
+
+func testFiles() moduleFiles {
+	return moduleFiles{metadata: []byte(`{}`), moduleBazel: []byte(`module(name = "m")`), source: []byte(`{}`)}
+}
+
+func TestPublishModule_WritesModuleBazelLast(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { root.Close() })
+	var order []string
+
+	require.NoError(t, publishModule(root, "m", "1.0.0", testFiles(), failingWriter("", &order)))
+
+	assert.Equal(t, []string{"source.json", "metadata.json", "MODULE.bazel"}, order)
+}
+
+func TestPublishModule_FailureAtTheCommitMarkerRemovesEverythingItCreated(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { root.Close() })
+	var order []string
+
+	err = publishModule(root, "m", "1.0.0", testFiles(), failingWriter("MODULE.bazel", &order))
+
+	require.EqualError(t, err, "write MODULE.bazel: disk full")
+	assert.Equal(t, []string{"source.json", "metadata.json", "MODULE.bazel"}, order)
+	assert.Empty(t, listDir(t, dir), "new module directory, version directory and written files are all gone")
+}
+
+func TestPublishModule_FailureKeepsADirectoryItDidNotCreate(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { root.Close() })
+	// Another download created this version and finished it.
+	other := filepath.Join(dir, "m", "1.0.0")
+	require.NoError(t, os.MkdirAll(other, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(other, "MODULE.bazel"), []byte("theirs"), 0o644))
+	var order []string
+
+	require.Error(t, publishModule(root, "m", "1.0.0", testFiles(), failingWriter("metadata.json", &order)))
+
+	got, err := os.ReadFile(filepath.Join(other, "MODULE.bazel"))
+	require.NoError(t, err)
+	assert.Equal(t, "theirs", string(got))
+	assert.Equal(t, []string{"MODULE.bazel", "source.json"}, listDir(t, other),
+		"nothing is removed from a directory this call did not create; its files were replaced atomically")
 }

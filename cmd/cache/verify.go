@@ -27,7 +27,8 @@ var verifyCmd = &cobra.Command{
 	Long: `Checks that cached MODULE.bazel files are readable and parseable
 across exact declared versions, including development dependencies, from the
 current MODULE.bazel file. Each module's metadata.json and any source.json
-must also be valid JSON. Bazel resolution and source archive availability require separate checks.
+must also be valid JSON.
+Bazel resolution and source archive availability require separate checks.
 
 Examples:
   bz cache verify
@@ -52,7 +53,15 @@ type verifyResult struct {
 	Skipped        int      `json:"skipped"`
 	CachedModules  []string `json:"cached_modules"`
 	MissingModules []string `json:"missing_modules"`
-	SkippedModules []string `json:"skipped_modules"`
+	// IncompleteModules says why a module listed in missing_modules has a
+	// readable MODULE.bazel but is still not complete.
+	IncompleteModules []incompleteModule `json:"incomplete_modules,omitempty"`
+	SkippedModules    []string           `json:"skipped_modules"`
+}
+
+type incompleteModule struct {
+	Module string `json:"module"`
+	Reason string `json:"reason"`
 }
 
 // moduleStatus represents the cache status of a single module.
@@ -116,6 +125,9 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		} else {
 			result.Missing++
 			result.MissingModules = append(result.MissingModules, modVer)
+			if s.problem != "" {
+				result.IncompleteModules = append(result.IncompleteModules, incompleteModule{Module: modVer, Reason: s.problem})
+			}
 		}
 	}
 	result.Complete = result.Missing == 0
@@ -206,10 +218,15 @@ func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
 func versionProblem(cache *registry.FileRegistry, ref depgraph.ModuleRef) string {
 	ctx := context.Background()
 	if _, err := cache.GetMetadata(ctx, ref.Name); err != nil {
-		if errors.Is(err, registry.ErrModuleNotFound) {
+		var syntax *json.SyntaxError
+		var typeErr *json.UnmarshalTypeError
+		switch {
+		case errors.Is(err, registry.ErrModuleNotFound):
 			return "metadata.json is missing"
+		case errors.As(err, &syntax), errors.As(err, &typeErr):
+			return "metadata.json is not valid JSON"
 		}
-		return "metadata.json is unreadable or not valid JSON"
+		return "metadata.json is unreadable"
 	}
 	source, err := cache.GetSource(ctx, ref.Name, ref.Version)
 	switch {

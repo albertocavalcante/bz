@@ -18,49 +18,94 @@ type moduleFiles struct {
 	source      []byte // nil when the registry has no source.json for the version
 }
 
-// publishModule writes a module version into the cache's modules directory.
-// Every file is written atomically; MODULE.bazel and source.json go before
-// metadata.json. If a write fails, directories this call created are removed,
-// so a failed download leaves no empty or half-filled version directory.
-func publishModule(root *os.Root, name, version string, files moduleFiles) (err error) {
-	versionDir := path.Join(name, version)
-	_, statModule := root.Stat(name)
-	_, statVersion := root.Stat(versionDir)
-	createdModule := errors.Is(statModule, fs.ErrNotExist)
-	createdVersion := errors.Is(statVersion, fs.ErrNotExist)
+// fileWriter writes one file into the cache; tests substitute a failing one.
+type fileWriter func(root *os.Root, rel string, data []byte) error
 
+// publishModule writes a module version into the cache's modules directory.
+// Every file is written atomically, and MODULE.bazel goes last: it is the
+// per-version commit marker, so a crash before it leaves a version that
+// verification and readers reject instead of one that looks whole.
+//
+// If a write fails, the files this call wrote and the directories it created
+// are removed, so a failed download leaves nothing behind. Directories are
+// created with Mkdir and "already exists" means someone else's: a concurrent
+// download of the same version is never cleaned up by this one, and removal
+// stops at the first directory that is not empty.
+func publishModule(root *os.Root, name, version string, files moduleFiles, write fileWriter) (err error) {
+	versionDir := path.Join(name, version)
+	createdModule, err := mkdirOwned(root, name)
+	if err != nil {
+		return fmt.Errorf("create directory: %w", err)
+	}
+	createdVersion, err := mkdirOwned(root, versionDir)
+	if err != nil {
+		cleanupPublish(root, name, versionDir, createdModule, false, nil)
+		return fmt.Errorf("create directory: %w", err)
+	}
+
+	var written []string
 	defer func() {
-		if err == nil {
-			return
-		}
-		if createdVersion {
-			_ = root.RemoveAll(versionDir)
-		}
-		if createdModule {
-			_ = root.Remove(name) // only succeeds while empty
+		if err != nil {
+			cleanupPublish(root, name, versionDir, createdModule, createdVersion, written)
 		}
 	}()
 
-	if err := root.MkdirAll(versionDir, 0o755); err != nil {
-		return fmt.Errorf("create directory: %w", err)
+	steps := []struct {
+		rel  string
+		data []byte
+		what string
+		skip bool
+	}{
+		{path.Join(versionDir, "source.json"), files.source, "source.json", files.source == nil},
+		{path.Join(name, "metadata.json"), files.metadata, "metadata", false},
+		{path.Join(versionDir, "MODULE.bazel"), files.moduleBazel, "MODULE.bazel", false},
 	}
-	if err := writeFileAtomic(root, path.Join(versionDir, "MODULE.bazel"), files.moduleBazel); err != nil {
-		return fmt.Errorf("write MODULE.bazel: %w", err)
-	}
-	if files.source != nil {
-		if err := writeFileAtomic(root, path.Join(versionDir, "source.json"), files.source); err != nil {
-			return fmt.Errorf("write source.json: %w", err)
+	for _, step := range steps {
+		if step.skip {
+			continue
 		}
-	}
-	if err := writeFileAtomic(root, path.Join(name, "metadata.json"), files.metadata); err != nil {
-		return fmt.Errorf("write metadata: %w", err)
+		if err := write(root, step.rel, step.data); err != nil {
+			return fmt.Errorf("write %s: %w", step.what, err)
+		}
+		written = append(written, step.rel)
 	}
 	return nil
+}
+
+// mkdirOwned creates dir and reports whether this call created it.
+func mkdirOwned(root *os.Root, dir string) (bool, error) {
+	err := root.Mkdir(dir, 0o755)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrExist):
+		return false, nil
+	}
+	return false, err
+}
+
+// cleanupPublish undoes a failed publish. Only what this call created goes:
+// a version directory that existed before may hold a complete older version.
+func cleanupPublish(root *os.Root, name, versionDir string, createdModule, createdVersion bool, written []string) {
+	for _, rel := range written {
+		inVersion := path.Dir(rel) == versionDir
+		if (inVersion && createdVersion) || (!inVersion && createdModule) {
+			_ = root.Remove(rel)
+		}
+	}
+	if createdVersion {
+		_ = root.Remove(versionDir) // fails, harmlessly, if another download added files
+	}
+	if createdModule {
+		_ = root.Remove(name)
+	}
 }
 
 // writeFileAtomic writes data to rel inside root through a temporary file in
 // the same directory, then renames it into place. A reader sees the old file
 // or the whole new one, never a prefix, and a failed write leaves no file.
+// On Windows the rename can fail while another process has the target open;
+// that surfaces as a write error and the download is reported as failed.
 func writeFileAtomic(root *os.Root, rel string, data []byte) error {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {

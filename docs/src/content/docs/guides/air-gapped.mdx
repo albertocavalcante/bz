@@ -36,6 +36,8 @@ The simplest approach uses bz's built-in cache commands:
    bz cache verify
    ```
 
+   Verification also requires each module's `metadata.json` and any `source.json` to be valid JSON. A cache written by an earlier `bz` stays valid. A hand-copied cache, or a `source.json` that is really an HTML error page, is now reported as incomplete with the reason; run `bz cache download` again to replace it.
+
 3. **Transfer the cache:**
 
    ```bash
