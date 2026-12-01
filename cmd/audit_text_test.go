@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/osv"
 )
 
@@ -65,14 +64,18 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 
 // MODULE.bazel loading rejects such names and versions today; the coverage
 // list escapes them anyway.
-func TestPrintAuditCoverage_EscapesUncheckedModules(t *testing.T) {
+func TestPrintAuditCoverage_EscapesModules(t *testing.T) {
 	var buf bytes.Buffer
+	modules := []ModuleCoverage{
+		{Module: "m", Version: "1.0", Status: statusChecked, Query: &Upstream{Ecosystem: osvGIT, Name: "https://github.com/a/b", Version: "v1\x1b[2J"}},
+		{Module: "a\x1b[2Jb", Version: "1.0\a", Status: statusUnmatchable, Reason: "no\x07pe"},
+	}
 
-	printAuditCoverage(&buf, nil, []UncheckedModule{{Module: "a\x1b[2Jb", Version: "1.0\a"}}, AuditSummary{Total: 1, Unchecked: 1}, osv.SeverityUnknown)
+	printAuditCoverage(&buf, nil, modules, AuditSummary{Total: 2, Checked: 1, Unmatchable: 1}, osv.SeverityUnknown)
 
-	assert.Equal(t, "Checked 0 of 1 direct dependency.\n"+
-		"Not checked (1): "+reasonNoMapping+"\n"+
-		`  - a\x1b[2Jb@1.0\x07`+"\n"+
-		"help: vulnerability matching for Bazel modules is not available yet; --allow-unchecked accepts that and audits nothing\n"+
-		cli.Warning("No direct dependency could be checked; no vulnerability data was obtained.")+"\n", buf.String())
+	assert.Equal(t, "Queried 1 of 2 direct dependencies at their upstream GitHub tags:\n"+
+		`  - m@1.0: https://github.com/a/b at v1\x1b[2J`+"\n"+
+		"Unmatchable (1):\n"+
+		`  - a\x1b[2Jb@1.0\x07: no\x07pe`+"\n"+
+		"No OSV records found for the 1 direct dependency that could be queried, at its upstream tag; this does not show the modules are free of vulnerabilities.\n", buf.String())
 }

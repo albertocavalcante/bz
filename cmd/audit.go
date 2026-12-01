@@ -36,24 +36,26 @@ var osvClient osv.Client = osv.NewClient()
 
 var auditCmd = &cobra.Command{
 	Use:   "audit",
-	Short: "Scan dependencies for security vulnerabilities (no module can be matched yet)",
-	Long: `Scan all dependencies in MODULE.bazel for known security vulnerabilities
-using the Open Source Vulnerabilities (OSV) database.
+	Short: "Scan direct dependencies for known vulnerabilities in OSV",
+	Long: `Scan the direct dependencies in MODULE.bazel for known security
+vulnerabilities using the Open Source Vulnerabilities (OSV) database.
 
-OSV files records under upstream package names (for example the Go module
-github.com/bazelbuild/rules_go), not under Bazel module names, and bz does not
-know which upstream package a module corresponds to. Without --ecosystem, no
-module can be checked: each is listed as not checked and the run fails.
---allow-unchecked makes it pass while auditing nothing.
+OSV files records under upstream names, not Bazel module names. bz reads each
+module's source.json from the registry and, when it fetches a GitHub release
+asset, tag archive or git_repository tag, queries OSV's GIT ecosystem for that
+repository at that tag. Other modules are listed as unmatchable, with the
+reason. OSV knows only the repositories and tags its records name, so finding
+nothing does not show a module is free of vulnerabilities.
 
---ecosystem queries that OSV ecosystem for every module, using the Bazel module
-name as the package name. It only finds modules whose name equals the upstream
-package name, so finding nothing does not show the modules are free of
-vulnerabilities; bz says so and prints a note on stderr.
+--ecosystem instead queries that OSV ecosystem for every module, using the
+Bazel module name as the package name. It only finds modules whose name equals
+the upstream package name; bz says so and prints a note on stderr.
 
-Only the direct dependencies in MODULE.bazel are audited; transitive
-dependencies are not. Every run reports "Checked N of M direct dependencies"
-and lists each one that was not checked, with the reason.
+A module pinned by single_version_override is queried at the pinned version;
+other overridden modules (git, archive, local_path, multiple_version, or an
+override that names a registry) are unmatchable. Transitive dependencies are not
+audited. Every run reports how many direct dependencies were queried and lists
+each one that was not, with the reason.
 
 --fix adds a "Fixed In" column, the record's lowest fixed version above the
 module's version, and suggests per module the lowest non-yanked registry
@@ -63,16 +65,15 @@ events can be compared. It prints "bz mod update <module>" when the version
 that command moves to is also unaffected; otherwise it says why not.
 --json includes the same suggestions under "fixes".
 
-Exit status is non-zero when vulnerabilities are found, when any OSV query
-fails, or when any module could not be checked. --allow-unchecked accepts
-modules that have no package mapping; failed queries and vulnerabilities still
-fail the run.
+Exit status is non-zero when vulnerabilities are found, when any lookup fails,
+or when any module is unmatchable. --allow-unchecked accepts unmatchable
+modules; failed lookups and vulnerabilities still fail the run.
 
 Examples:
-  bz audit                        # Lists every module as not checked (no mapping yet)
+  bz audit                        # Query each module's upstream repository at its tag
   bz audit --json                 # Output as JSON
   bz audit --severity=high        # Only show high/critical vulnerabilities
-  bz audit --allow-unchecked      # Do not fail on modules with no package mapping
+  bz audit --allow-unchecked      # Do not fail on unmatchable modules
   bz audit --fix                  # Suggest registry versions that fix the findings
   bz audit --ecosystem=Go         # Query every module as a Go package named after the module`,
 	RunE:          runAudit,
@@ -86,18 +87,18 @@ func configureAuditCmd() {
 	auditCmd.Flags().BoolVar(&auditFix, "fix", false, "Suggest registry versions that fix the vulnerabilities (reads the registry)")
 	auditCmd.Flags().StringVar(&auditEcosystem, "ecosystem", "", "OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven)")
 	auditCmd.Flags().BoolVar(&auditUnverified, "ecosystem-unverified", false, "Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing)")
-	auditCmd.Flags().BoolVar(&auditAllowUnchecked, "allow-unchecked", false, "Do not fail when modules could not be checked (failed queries and vulnerabilities still fail)")
+	auditCmd.Flags().BoolVar(&auditAllowUnchecked, "allow-unchecked", false, "Do not fail on unmatchable modules (failed lookups and vulnerabilities still fail)")
 	rootCmd.AddCommand(auditCmd)
 }
 
 // AuditResult represents the JSON output structure for audit results.
 type AuditResult struct {
-	Total           int               `json:"total"`
-	Vulnerable      int               `json:"vulnerable"`
-	Vulnerabilities []AuditVuln       `json:"vulnerabilities"`
-	Summary         AuditSummary      `json:"summary"`
-	Unchecked       []UncheckedModule `json:"unchecked"`
-	Fixes           []AuditFix        `json:"fixes,omitempty"`
+	Total           int              `json:"total"`
+	Vulnerable      int              `json:"vulnerable"`
+	Vulnerabilities []AuditVuln      `json:"vulnerabilities"`
+	Summary         AuditSummary     `json:"summary"`
+	Modules         []ModuleCoverage `json:"modules"`
+	Fixes           []AuditFix       `json:"fixes,omitempty"`
 }
 
 // AuditVuln represents a single vulnerability finding.
@@ -158,25 +159,16 @@ func wasWere(n int) string {
 	return "were"
 }
 
-// UncheckedModule is a module for which no vulnerability data was obtained.
-type UncheckedModule struct {
-	Module  string `json:"module"`
-	Version string `json:"version"`
-	Reason  string `json:"reason"`
-}
-
-// AuditSummary states how much of the dependency set was actually checked.
-// Unchecked counts every module without vulnerability data, including the
-// Failed ones.
+// AuditSummary counts the direct dependencies by coverage status.
 type AuditSummary struct {
 	// Scope says what Total counts: only direct dependencies are audited.
 	Scope string `json:"scope"`
 	// Ecosystem is set when --ecosystem forced it for every module.
-	Ecosystem string `json:"ecosystem,omitempty"`
-	Total     int    `json:"total"`
-	Checked   int    `json:"checked"`
-	Unchecked int    `json:"unchecked"`
-	Failed    int    `json:"failed"`
+	Ecosystem   string `json:"ecosystem,omitempty"`
+	Total       int    `json:"total"`
+	Checked     int    `json:"checked"`
+	Unmatchable int    `json:"unmatchable"`
+	Failed      int    `json:"failed"`
 	// Hidden counts findings below the --severity threshold.
 	Hidden int `json:"hidden"`
 }
@@ -213,8 +205,8 @@ func runAudit(cmd *cobra.Command, args []string) error {
 
 	var reg registry.Registry
 	var registrySetting string
-	if auditFix {
-		if reg, registrySetting, err = fixRegistry(); err != nil {
+	if ecosystem == "" || auditFix {
+		if reg, registrySetting, err = openAuditRegistry(); err != nil {
 			return err
 		}
 	}
@@ -232,57 +224,43 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	ctx := cmdutil.CommandContext(cmd)
 
 	var allVulns []AuditVuln
-	var unchecked []UncheckedModule
+	var modules []ModuleCoverage
 	var fixes []AuditFix
 	summary := AuditSummary{Scope: auditScope, Ecosystem: ecosystem, Total: len(f.Deps)}
 
 	for _, dep := range f.Deps {
-		name := dep.Name.String()
-		version := dep.Version.String()
-
-		if ecosystem == "" {
-			unchecked = append(unchecked, UncheckedModule{Module: name, Version: version, Reason: reasonNoMapping})
-			continue
+		cov := planQuery(ctx, f, reg, ecosystem, dep.Name.String(), dep.Version.String())
+		var vulns []osv.Vulnerability
+		if cov.Query != nil {
+			var err error
+			if vulns, err = osvClient.Query(ctx, cov.Query.Name, cov.Query.Version, cov.Query.Ecosystem); err != nil {
+				cov.Status, cov.Reason = statusFailed, "query failed: "+err.Error()
+			} else {
+				cov.Status = statusChecked
+			}
 		}
-
-		vulns, err := osvClient.Query(ctx, name, version, ecosystem)
-		if err != nil {
-			unchecked = append(unchecked, UncheckedModule{Module: name, Version: version, Reason: "query failed: " + err.Error()})
+		modules = append(modules, cov)
+		switch cov.Status {
+		case statusChecked:
+			summary.Checked++
+		case statusFailed:
 			summary.Failed++
 			continue
+		default:
+			summary.Unmatchable++
+			continue
 		}
 
-		summary.Checked++
-
-		var shown []*osv.Vulnerability
-		for i := range vulns {
-			v := &vulns[i]
-			if severityFiltered(v.Severity, minSeverity) {
-				summary.Hidden++
-				continue
-			}
-			shown = append(shown, v)
-			// An error leaves Fixed empty; the --fix suggestion explains it.
-			fixed, _ := fixedVersion(v, version)
-			allVulns = append(allVulns, AuditVuln{
-				Module:   name,
-				Version:  version,
-				ID:       v.ID,
-				Summary:  v.Summary,
-				Severity: string(v.Severity),
-				Fixed:    fixed,
-				Link:     v.Link,
-				Aliases:  v.Aliases,
-			})
-		}
-		if reg != nil && len(shown) > 0 {
-			fixes = append(fixes, moduleFix(ctx, f, reg, name, version, shown, registrySetting))
+		shown, found, hidden := findings(cov, vulns, minSeverity)
+		allVulns = append(allVulns, found...)
+		summary.Hidden += hidden
+		if auditFix && len(shown) > 0 {
+			fixes = append(fixes, moduleFix(ctx, f, reg, cov, shown, registrySetting))
 		}
 	}
-	summary.Unchecked = len(unchecked)
 
 	if auditJSON {
-		if err := printAuditJSON(out, allVulns, unchecked, fixes, summary); err != nil {
+		if err := printAuditJSON(out, allVulns, modules, fixes, summary); err != nil {
 			return err
 		}
 	} else {
@@ -290,15 +268,45 @@ func runAudit(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		printAuditFixes(out, fixes)
-		printAuditCoverage(out, allVulns, unchecked, summary, minSeverity)
+		printAuditCoverage(out, allVulns, modules, summary, minSeverity)
 	}
 
-	// Exit 0 with a forced ecosystem proves nothing: say so where CI logs show it.
-	if ecosystem != "" && len(allVulns) == 0 && summary.Failed == 0 {
+	verdict := auditVerdict(len(allVulns), summary)
+	// An empty answer proves little: say so where CI logs show the exit status.
+	switch {
+	case verdict != nil || summary.Checked == 0:
+	case ecosystem != "":
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: --ecosystem=%s queries module names as package names; exit status 0 does not mean the modules were audited\n", ecosystem)
+	default:
+		fmt.Fprintln(cmd.ErrOrStderr(), "note: OSV knows only the repositories and tags its records name; exit status 0 does not mean the modules are free of vulnerabilities")
 	}
+	return verdict
+}
 
-	return auditVerdict(len(allVulns), summary)
+// findings turns one module's OSV records into reported findings, leaving out
+// those below the --severity threshold; shown are the records reported.
+func findings(cov ModuleCoverage, vulns []osv.Vulnerability, threshold osv.Severity) (shown []*osv.Vulnerability, found []AuditVuln, hidden int) {
+	for i := range vulns {
+		v := &vulns[i]
+		if severityFiltered(v.Severity, threshold) {
+			hidden++
+			continue
+		}
+		shown = append(shown, v)
+		// An error leaves Fixed empty; the --fix suggestion explains it.
+		fixed, _ := fixedVersion(v, cov.Version)
+		found = append(found, AuditVuln{
+			Module:   cov.Module,
+			Version:  cov.Version,
+			ID:       v.ID,
+			Summary:  v.Summary,
+			Severity: string(v.Severity),
+			Fixed:    fixed,
+			Link:     v.Link,
+			Aliases:  v.Aliases,
+		})
+	}
+	return shown, found, hidden
 }
 
 // resolveEcosystem validates --ecosystem. A name outside bz's list is an error
@@ -325,23 +333,19 @@ func resolveEcosystem(stderr io.Writer) (string, error) {
 	return auditEcosystem, nil
 }
 
-// reasonNoMapping explains modules bz cannot query: OSV matches on upstream
-// package name (https://ossf.github.io/osv-schema/#affectedpackage-field).
-const reasonNoMapping = "no package mapping: bz does not know which upstream package this module corresponds to"
-
 // auditVerdict turns the findings and coverage into the command's exit status.
-// Vulnerabilities and failed queries always fail the run; modules with no
-// package mapping fail it unless --allow-unchecked is set.
+// Vulnerabilities and failed lookups always fail the run; unmatchable modules
+// fail it unless --allow-unchecked is set.
 func auditVerdict(vulns int, s AuditSummary) error {
 	var parts []string
 	if vulns > 0 {
 		parts = append(parts, vulnsN(vulns)+" found")
 	}
 	if s.Failed > 0 {
-		parts = append(parts, fmt.Sprintf("OSV queries failed for %d of %s", s.Failed, deps(s.Total)))
+		parts = append(parts, fmt.Sprintf("lookups failed for %d of %s", s.Failed, deps(s.Total)))
 	}
-	if n := s.Unchecked - s.Failed; n > 0 && !auditAllowUnchecked {
-		parts = append(parts, fmt.Sprintf("%d of %s %s not checked (use --allow-unchecked to accept this)", n, deps(s.Total), wasWere(n)))
+	if n := s.Unmatchable; n > 0 && !auditAllowUnchecked {
+		parts = append(parts, fmt.Sprintf("%d of %s %s unmatchable (use --allow-unchecked to accept this)", n, deps(s.Total), wasWere(n)))
 	}
 	if len(parts) == 0 {
 		return nil
@@ -349,55 +353,59 @@ func auditVerdict(vulns int, s AuditSummary) error {
 	return errors.New(strings.Join(parts, "; "))
 }
 
-// printAuditCoverage states what was and was not checked, so a clean-looking
-// result can never be mistaken for full coverage. With a forced ecosystem the
-// module names are only guesses at package names, so it says "queried" and never
-// claims the absence of records means the modules are clean.
-func printAuditCoverage(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule, s AuditSummary, threshold osv.Severity) {
+// printAuditCoverage states what was and was not queried, so a clean-looking
+// result can never be mistaken for full coverage. It says "queried", never
+// "checked" or "clean": OSV answers only for what its records name.
+func printAuditCoverage(w io.Writer, vulns []AuditVuln, modules []ModuleCoverage, s AuditSummary, threshold osv.Severity) {
 	if len(vulns) > 0 {
 		fmt.Fprintln(w)
 	}
-	verb, not := "Checked", "Not checked"
 	if s.Ecosystem != "" {
-		verb, not = "Queried", "Not queried"
 		as := fmt.Sprintf("as %s packages", s.Ecosystem)
 		if s.Total == 1 {
 			as = fmt.Sprintf("as a %s package", s.Ecosystem)
 		}
-		fmt.Fprintf(w, "%s %d of %s %s named after the module.\n", verb, s.Checked, deps(s.Total), as)
+		fmt.Fprintf(w, "Queried %d of %s %s named after the module.\n", s.Checked, deps(s.Total), as)
 	} else {
-		fmt.Fprintf(w, "%s %d of %s.\n", verb, s.Checked, deps(s.Total))
-	}
-	switch {
-	case s.Unchecked == 0:
-	case s.Ecosystem == "":
-		// Without an ecosystem every module has the same reason: state it once.
-		fmt.Fprintf(w, "%s (%d): %s\n", not, s.Unchecked, reasonNoMapping)
-		for _, u := range unchecked {
-			fmt.Fprintf(w, "  - %s@%s\n", display.Escape(u.Module), display.Escape(u.Version))
+		// OSV matches the repository name case-sensitively and answers an
+		// unknown tag as if it were clean, so show what was asked.
+		at, end := "their upstream GitHub tags", "."
+		if s.Total == 1 {
+			at = "its upstream GitHub tag"
 		}
-		fmt.Fprintln(w, "help: vulnerability matching for Bazel modules is not available yet; --allow-unchecked accepts that and audits nothing")
-	default:
-		fmt.Fprintf(w, "%s (%d):\n", not, s.Unchecked)
-		for _, u := range unchecked {
-			fmt.Fprintf(w, "  - %s@%s: %s\n", display.Escape(u.Module), display.Escape(u.Version), display.Escape(u.Reason))
+		if s.Checked > 0 {
+			end = ":"
+		}
+		fmt.Fprintf(w, "Queried %d of %s at %s%s\n", s.Checked, deps(s.Total), at, end)
+		for _, m := range modules {
+			if m.Status == statusChecked {
+				fmt.Fprintf(w, "  - %s@%s: %s at %s\n", display.Escape(m.Module), display.Escape(m.Version), display.Escape(m.Query.Name), display.Escape(m.Query.Version))
+			}
+		}
+	}
+	for _, group := range []struct {
+		status, title string
+		n             int
+	}{{statusUnmatchable, "Unmatchable", s.Unmatchable}, {statusFailed, "Failed", s.Failed}} {
+		if group.n == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "%s (%d):\n", group.title, group.n)
+		for _, m := range modules {
+			if m.Status == group.status {
+				fmt.Fprintf(w, "  - %s@%s: %s\n", display.Escape(m.Module), display.Escape(m.Version), display.Escape(m.Reason))
+			}
 		}
 	}
 	if s.Hidden > 0 {
 		fmt.Fprintf(w, "%s below the %s threshold %s not shown.\n", vulnsN(s.Hidden), threshold, wasWere(s.Hidden))
 	}
-	if len(vulns) > 0 {
-		return
+	if len(vulns) == 0 {
+		printNoRecords(w, s, threshold)
 	}
-	if s.Ecosystem != "" {
-		printForcedNoRecords(w, s, threshold)
-		return
-	}
-	// Without an ecosystem nothing is queried, so there is never a clean result to report.
-	fmt.Fprintln(w, cli.Warning("No direct dependency could be checked; no vulnerability data was obtained."))
 }
 
-func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule, fixes []AuditFix, summary AuditSummary) error {
+func printAuditJSON(w io.Writer, vulns []AuditVuln, modules []ModuleCoverage, fixes []AuditFix, summary AuditSummary) error {
 	summary.Scope = auditScope
 	// Count unique vulnerable modules
 	vulnModules := make(map[string]bool)
@@ -411,11 +419,11 @@ func printAuditJSON(w io.Writer, vulns []AuditVuln, unchecked []UncheckedModule,
 		Vulnerable:      len(vulnModules),
 		Vulnerabilities: vulns,
 		Summary:         summary,
-		Unchecked:       unchecked,
+		Modules:         modules,
 		Fixes:           fixes,
 	}
-	if result.Unchecked == nil {
-		result.Unchecked = []UncheckedModule{}
+	if result.Modules == nil {
+		result.Modules = []ModuleCoverage{}
 	}
 
 	if result.Vulnerabilities == nil {
@@ -476,9 +484,9 @@ func colorizeSeverity(severity string) string {
 	}
 }
 
-// printForcedNoRecords words the empty result of a forced ecosystem so it only
-// claims what was actually queried; failed queries produced no data at all.
-func printForcedNoRecords(w io.Writer, s AuditSummary, threshold osv.Severity) {
+// printNoRecords words an empty result so it only claims what was actually
+// queried; failed and unmatchable modules produced no data at all.
+func printNoRecords(w io.Writer, s AuditSummary, threshold osv.Severity) {
 	if s.Checked == 0 {
 		fmt.Fprintln(w, "No direct dependency could be queried; no OSV data was obtained.")
 		return
@@ -486,6 +494,18 @@ func printForcedNoRecords(w io.Writer, s AuditSummary, threshold osv.Severity) {
 	found := "No OSV records found"
 	if threshold != osv.SeverityUnknown {
 		found = fmt.Sprintf("No OSV records at or above %s found", threshold)
+	}
+	if s.Ecosystem == "" {
+		where := "for these repositories and tags"
+		if s.Checked < s.Total {
+			at := "at their upstream tags"
+			if s.Checked == 1 {
+				at = "at its upstream tag"
+			}
+			where = fmt.Sprintf("for the %s that could be queried, %s", deps(s.Checked), at)
+		}
+		fmt.Fprintf(w, "%s %s; this does not show the modules are free of vulnerabilities.\n", found, where)
+		return
 	}
 	if s.Checked == s.Total {
 		fmt.Fprintf(w, "%s under these names in %s; this does not show the modules are free of vulnerabilities.\n", found, s.Ecosystem)

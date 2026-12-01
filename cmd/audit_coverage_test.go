@@ -97,11 +97,11 @@ func TestAudit_AllQueriesFail(t *testing.T) {
 
 		assert.Equal(t, 1, code, "allow-unchecked=%v", allow)
 		assert.Equal(t, "Queried 0 of 2 direct dependencies as Go packages named after the module.\n"+
-			"Not queried (2):\n"+
+			"Failed (2):\n"+
 			"  - rules_go@0.50.1: query failed: OSV API returned status 500: boom\n"+
 			"  - gazelle@0.38.0: query failed: OSV API returned status 500: boom\n"+
 			"No direct dependency could be queried; no OSV data was obtained.\n", stdout)
-		assert.Equal(t, "Error: OSV queries failed for 2 of 2 direct dependencies\n", stderr)
+		assert.Equal(t, "Error: lookups failed for 2 of 2 direct dependencies\n", stderr)
 	}
 }
 
@@ -116,11 +116,10 @@ func TestAudit_AllQueriesFailJSON(t *testing.T) {
 
 	var got AuditResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
-	assert.Equal(t, AuditSummary{Scope: "direct", Ecosystem: "Go", Total: 2, Checked: 0, Unchecked: 2, Failed: 2}, got.Summary)
-	require.Len(t, got.Unchecked, 2)
-	assert.Equal(t, "rules_go", got.Unchecked[0].Module)
-	assert.Equal(t, "0.50.1", got.Unchecked[0].Version)
-	assert.Contains(t, got.Unchecked[0].Reason, "query failed:")
+	assert.Equal(t, AuditSummary{Scope: "direct", Ecosystem: "Go", Total: 2, Checked: 0, Unmatchable: 0, Failed: 2}, got.Summary)
+	require.Len(t, got.Modules, 2)
+	assert.Equal(t, ModuleCoverage{Module: "rules_go", Version: "0.50.1", Status: "failed",
+		Query: &Upstream{Ecosystem: "Go", Name: "rules_go", Version: "0.50.1"}, Reason: "query failed: OSV API returned status 500: boom"}, got.Modules[0])
 	assert.Equal(t, 2, got.Total)
 	assert.NotNil(t, got.Vulnerabilities)
 }
@@ -150,10 +149,10 @@ func TestAudit_PartialFailure(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Queried 1 of 2 direct dependencies as Go packages named after the module.\n"+
-		"Not queried (1):\n"+
+		"Failed (1):\n"+
 		"  - gazelle@0.38.0: query failed: OSV API returned status 502: \n"+
 		"No OSV records found for the 1 direct dependency that could be queried, under its name in Go; this does not show the modules are free of vulnerabilities.\n", stdout)
-	assert.Equal(t, "Error: OSV queries failed for 1 of 2 direct dependencies\n", stderr)
+	assert.Equal(t, "Error: lookups failed for 1 of 2 direct dependencies\n", stderr)
 }
 
 func TestAudit_PartialFailureJSON(t *testing.T) {
@@ -163,7 +162,7 @@ func TestAudit_PartialFailureJSON(t *testing.T) {
 	stdout, stderr, code := runCLI(t, "audit", "--json", "--ecosystem=Go")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Error: OSV queries failed for 1 of 2 direct dependencies\n", stderr)
+	assert.Equal(t, "Error: lookups failed for 1 of 2 direct dependencies\n", stderr)
 	assert.Equal(t, `{
   "total": 2,
   "vulnerable": 0,
@@ -173,14 +172,30 @@ func TestAudit_PartialFailureJSON(t *testing.T) {
     "ecosystem": "Go",
     "total": 2,
     "checked": 1,
-    "unchecked": 1,
+    "unmatchable": 0,
     "failed": 1,
     "hidden": 0
   },
-  "unchecked": [
+  "modules": [
+    {
+      "module": "rules_go",
+      "version": "0.50.1",
+      "status": "checked",
+      "query": {
+        "ecosystem": "Go",
+        "name": "rules_go",
+        "version": "0.50.1"
+      }
+    },
     {
       "module": "gazelle",
       "version": "0.38.0",
+      "status": "failed",
+      "query": {
+        "ecosystem": "Go",
+        "name": "gazelle",
+        "version": "0.38.0"
+      },
       "reason": "query failed: OSV API returned status 502: "
     }
   ]
@@ -281,10 +296,14 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	assert.Equal(t, "Error: 1 vulnerability found\n", stderr)
 
 	osvServer(t, http.StatusOK, `{}`)
+	auditRegistry(t, "rules_go", `{"versions":["0.50.1"]}`)
 	stdout, stderr, code = runCLI(t, "audit")
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stdout, "Checked 0 of 1 direct dependency.\nNot checked (1): no package mapping")
-	assert.Equal(t, "Error: 1 of 1 direct dependency was not checked (use --allow-unchecked to accept this)\n", stderr)
+	assert.Equal(t, "Queried 0 of 1 direct dependency at its upstream GitHub tag.\n"+
+		"Unmatchable (1):\n"+
+		"  - rules_go@0.50.1: the registry has no source.json for this version\n"+
+		"No direct dependency could be queried; no OSV data was obtained.\n", stdout)
+	assert.Equal(t, "Error: 1 of 1 direct dependency was unmatchable (use --allow-unchecked to accept this)\n", stderr)
 }
 
 func TestAudit_SeverityThresholdWording(t *testing.T) {

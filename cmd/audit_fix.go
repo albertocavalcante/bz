@@ -180,19 +180,39 @@ func fixedVersion(v *osv.Vulnerability, current string) (string, error) {
 	return best, nil
 }
 
-// moduleFix is the --fix suggestion for a module declared in f. An overridden
-// module gets the override as the reason: bz mod update leaves it alone.
-func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, name, current string, vulns []*osv.Vulnerability, registrySetting string) AuditFix {
-	if ov, ok := f.VersionOverride(name); ok {
-		return AuditFix{Module: name, Version: current, Problem: fmt.Sprintf("overridden (%s) at %s, so bz mod update leaves it alone: %s",
-			ov.Kind(), ov.Location(filepath.Base(f.Path)), ov.SkipReason())}
+// moduleFix is the --fix suggestion for a module declared in f. bz mod update
+// leaves overridden modules alone, and the only overridden modules planQuery
+// queries are pinned by a single_version_override without a registry, so those
+// get the override to edit instead of a command.
+func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, cov ModuleCoverage, vulns []*osv.Vulnerability, registrySetting string) AuditFix {
+	name, current := cov.Module, cov.Version
+	ov, overridden := f.VersionOverride(name)
+	edit := ""
+	if overridden {
+		edit = fmt.Sprintf("edit the %s_override at %s, which bz mod update leaves alone", ov.Type, ov.Location(filepath.Base(f.Path)))
 	}
-	return suggestFix(ctx, reg, name, current, vulns, registrySetting)
+	if cov.Query != nil && cov.Query.Ecosystem == osvGIT {
+		problem := "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"
+		if edit != "" {
+			problem += "; to change it, " + edit
+		}
+		return AuditFix{Module: name, Version: current, Problem: problem}
+	}
+	if !overridden {
+		return suggestFix(ctx, reg, name, current, vulns, registrySetting)
+	}
+	fix := suggestFix(ctx, reg, name, current, vulns, "")
+	fix.Latest, fix.Command, fix.Note = "", "", ""
+	if fix.Target != "" {
+		fix.Problem = "to move to it, " + edit
+	}
+	return fix
 }
 
-// fixRegistry opens the registry --fix reads, the one bz mod update would
-// use, and names the flag or variable that chose it, if any.
-func fixRegistry() (registry.Registry, string, error) {
+// openAuditRegistry opens the registry audit reads source.json and versions from,
+// the one bz mod update would use, and names the flag or variable that chose
+// it, if any.
+func openAuditRegistry() (registry.Registry, string, error) {
 	url, setting := cli.GetRegistry(), ""
 	switch {
 	case cli.Global.Registry != "":
@@ -253,7 +273,7 @@ func suggestFix(ctx context.Context, reg registry.Registry, name, current string
 		return fix
 	}
 	fix.Latest = latest
-	// lowestUnaffected found a target, so every range parsed: this cannot fail.
+	// lowestUnaffected already evaluated latest, so this cannot fail.
 	switch ok, _ := unaffected(latest); {
 	case !ok:
 		fix.Problem = fmt.Sprintf("bz mod update would move to %s, which is still affected; set the version in MODULE.bazel", latest)
