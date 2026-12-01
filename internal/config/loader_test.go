@@ -550,5 +550,5 @@ func TestLoader_GlobIsNotAvailable(t *testing.T) {
 
 	_, err := NewLoader().Load(configPath)
 
-	require.EqualError(t, err, "executing config file: "+configPath+":1:8: undefined: glob")
+	require.EqualError(t, err, "executing config file: "+configPath+":1:8: undefined: glob\n  help: glob() was removed; list module names explicitly in modules = [...]")
 }

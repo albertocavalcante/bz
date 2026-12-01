@@ -28,8 +28,8 @@
 //
 // Builtins are functions available at the top level:
 //
-//	fn := starlark.NewBuiltin("glob", globImpl)
-//	interp := starlark.New(starlark.WithBuiltin("glob", fn))
+//	fn := starlark.NewBuiltin("upper", upperImpl)
+//	interp := starlark.New(starlark.WithBuiltin("upper", fn))
 //
 // # Error Handling
 //

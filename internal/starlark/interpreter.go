@@ -29,7 +29,7 @@ const defaultMaxSteps = 50_000_000
 // Design goals:
 //   - Reusable across different config use cases
 //   - Easy to add custom modules (like "registry", "sync", "auth")
-//   - Easy to add global builtins (like "glob", "env")
+//   - Easy to add global builtins (like "env")
 //   - Good error messages with source locations
 type Interpreter struct {
 	// predeclared holds all global values (modules, builtins, and other values)
@@ -79,14 +79,14 @@ func WithModule(name string, members starlark.StringDict) Option {
 //
 // Example:
 //
-//	globFn := starlark.NewBuiltin("glob", func(thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+//	upperFn := starlark.NewBuiltin("upper", func(thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 //	    // implementation
 //	})
-//	interp := starlark.New(starlark.WithBuiltin("glob", globFn))
+//	interp := starlark.New(starlark.WithBuiltin("upper", upperFn))
 //
 // In Starlark:
 //
-//	files = glob("*.go")
+//	name = upper("go")
 func WithBuiltin(name string, fn *starlark.Builtin) Option {
 	return func(i *Interpreter) {
 		i.predeclared[name] = fn
@@ -151,7 +151,7 @@ func WithPrint(fn func(thread *starlark.Thread, msg string)) Option {
 //
 //	interp := starlark.New(
 //	    starlark.WithModule("registry", registryModule),
-//	    starlark.WithBuiltin("glob", globFn),
+//	    starlark.WithBuiltin("upper", upperFn),
 //	    starlark.WithPredeclared("DEBUG", starlark.Bool(true)),
 //	)
 func New(opts ...Option) *Interpreter {

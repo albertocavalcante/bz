@@ -83,12 +83,19 @@ func (l *Loader) Load(filename string) (*Config, error) {
 	return l.extractConfig(thread), nil
 }
 
-// withRemovedConfigHelp explains the error a config file gets when it still
-// calls the removed config.defaults().
+// removedBuiltinHelp maps the error for a name that earlier versions defined
+// to the way to get the same result now.
+var removedBuiltinHelp = map[string]string{
+	"undefined: config": "config.defaults() was removed; set defaults in .bzconfig.toml",
+	"undefined: glob":   "glob() was removed; list module names explicitly in modules = [...]",
+}
+
+// withRemovedConfigHelp adds a help line to the error a config file gets when
+// it still uses a removed builtin.
 func withRemovedConfigHelp(err error) error {
 	var se *bzstarlark.Error
-	if errors.As(err, &se) && se.Message == "undefined: config" && se.Help == "" {
-		se.Help = "config.defaults() was removed; set defaults in .bzconfig.toml"
+	if errors.As(err, &se) && se.Help == "" {
+		se.Help = removedBuiltinHelp[se.Message]
 	}
 	return err
 }
