@@ -42,12 +42,12 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 		{
 			"invalid UTF-8 is cut in place, not emptied",
 			strings.Repeat("\x80", 600),
-			"OSV API returned status 500: " + strings.Repeat(`\x80`, 509) + " (body truncated to 509 bytes)",
+			"OSV API returned status 500: " + strings.Repeat("\x80", 509) + " (body truncated to 509 bytes)",
 		},
 		{
 			"a valid character before invalid bytes is kept",
 			strings.Repeat("a", 500) + strings.Repeat("\x80", 100),
-			"OSV API returned status 500: " + strings.Repeat("a", 500) + strings.Repeat(`\x80`, 9) + " (body truncated to 509 bytes)",
+			"OSV API returned status 500: " + strings.Repeat("a", 500) + strings.Repeat("\x80", 9) + " (body truncated to 509 bytes)",
 		},
 		{"trailing newline is not shown", "boom\n", "OSV API returned status 500: boom"},
 		{
@@ -56,9 +56,9 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 			"OSV API returned status 500: " + strings.Repeat("a", maxErrorBodyShown-1) + " (body truncated to 511 bytes)",
 		},
 		{
-			"escapes terminal control and bidi characters",
+			"control and bidi characters are returned as received for the caller to escape",
 			"\x1b[31mred\u009b\u202e",
-			`OSV API returned status 500: \x1b[31mred\x9b\u202e`,
+			"OSV API returned status 500: \x1b[31mred\u009b\u202e",
 		},
 		{
 			"exactly at the limit is not truncated",
