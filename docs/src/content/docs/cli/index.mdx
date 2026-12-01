@@ -562,8 +562,9 @@ For air-gapped environments, bz provides cache management commands.
 
 Download modules and their transitive dependencies to the local cache.
 Root dependencies follow the same rule as `bz cache verify`. A dependency with
-no `bazel_dep` version and an override that supplies the module is skipped, and
-so is one whose override names its own `registry`, which bz does not query; they
+no usable version (no `bazel_dep` version and no pinned one) and an override that
+supplies the module is skipped, and so is one whose override names its own
+`registry`, which bz does not query; they
 are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
 counted neither as downloads nor as failures. If every dependency is skipped the
 command prints `Nothing to download: ...` instead of "No dependencies found".

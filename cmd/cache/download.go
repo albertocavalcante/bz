@@ -178,7 +178,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			if !fetch {
 				overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
 				if !downloadJSON {
-					fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(ov, version))
+					fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(version))
 				}
 				continue
 			}
@@ -254,7 +254,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 }
 
 // downloadSkipReason says why module.File.RootFetch skipped a root dependency.
-func downloadSkipReason(ov module.Override, version string) string {
+func downloadSkipReason(version string) string {
 	if version == "" {
 		return "it has no bazel_dep version and the override supplies the module"
 	}
