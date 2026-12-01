@@ -147,7 +147,7 @@ func innermostPosition(stack starlark.CallStack) syntax.Position {
 
 // stackOverflowMessage is the error go.starlark.net returns when the call
 // depth limit is exceeded (starlark/interp.go, CallInternal).
-const memoryLimitMessage = "Starlark computation cancelled: " + memoryLimitReason
+const memoryLimitMessage = "Starlark computation cancelled: " + memoryLimitReason //nolint:misspell // upstream spelling
 
 const stackOverflowMessage = "Starlark stack overflow"
 

@@ -105,7 +105,7 @@ func WithTrustedConfig() Option {
 }
 
 // WithMemoryBudget sets how many bytes the heap may grow while a file executes
-// before the script is cancelled. See watchMemory for how approximate that is.
+// before the script is canceled. See watchMemory for how approximate that is.
 func WithMemoryBudget(bytes uint64) Option {
 	return func(i *Interpreter) { i.memoryBudget = bytes }
 }
