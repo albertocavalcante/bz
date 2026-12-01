@@ -250,12 +250,11 @@ func resolveError(err error, modulePath, registryURL, resolverURL, cacheDir stri
 		// A refused redirect explains itself.
 		return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
 	}
-	// bz follows include() in the root module and in local_path_override
-	// targets, so an unsupported include() is in a registry module's file,
-	// where Bazel rejects it too (ModuleFileFunction.compute, Bazel 9.3.3).
-	if unsupported := (*gobzlmod.UnsupportedInputError)(nil); errors.As(err, &unsupported) && unsupported.Directive == "include" {
+	// A module file Bazel rejects, such as a registry module calling
+	// include(), is a dependency's: bz reads the root module itself.
+	if bad := (*gobzlmod.BadModuleError)(nil); errors.As(err, &bad) {
 		return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
-			"help: a module from a registry cannot use include(); report it to the module's maintainers or to the registry",
+			"help: Bazel rejects this module file too; report it to the module's maintainers or to the registry",
 			modulePath, cause)
 	}
 	if errors.Is(err, errors.ErrUnsupported) {
