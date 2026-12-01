@@ -16,6 +16,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -301,7 +302,7 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, bzconfig.RedactURL(registryURL), help)
+		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, httpclient.DisplayURL(registryURL), help)
 	}
 	if !slices.Contains(meta.Versions, want) {
 		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, current, want))

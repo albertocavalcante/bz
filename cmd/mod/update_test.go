@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 	"github.com/albertocavalcante/bz/internal/version"
 )
@@ -1021,4 +1022,18 @@ func TestUpdateCmd_ChosenVersionForVersionlessDep(t *testing.T) {
 			assert.Equal(t, string(before), string(after))
 		})
 	}
+}
+
+// The registry is named without credentials, query or fragment, which can
+// hold tokens.
+func TestChosenUpgrade_RegistryIsShownWithoutSecrets(t *testing.T) {
+	oldRegistry := registryFlag
+	registryFlag = "https://user:s3cret@registry.example/bcr?token=s3cret#frag"
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	_, _, err := chosenUpgrade("rules_go", "0.46.0", "0.48.0", "MODULE.bazel:3:1", &registry.Metadata{Versions: []string{"0.46.0", "0.50.1"}})
+
+	require.EqualError(t, err, "cannot update rules_go to 0.48.0: the registry has no such version\n"+
+		`note: registry "https://xxxxx@registry.example/bcr"`+"\n"+
+		"help: the nearest newer versions it has are 0.50.1")
 }
