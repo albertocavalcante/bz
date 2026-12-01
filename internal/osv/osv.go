@@ -258,7 +258,9 @@ func statusError(resp *http.Response) error {
 	note := ""
 	if len(body) > maxErrorBodyShown {
 		cut := maxErrorBodyShown
-		for cut > 0 && !utf8.RuneStart(body[cut]) {
+		// A character is at most UTFMax bytes: back off at most that far, so
+		// a body that is not UTF-8 is cut where it is rather than emptied.
+		for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(body[cut]); i++ {
 			cut--
 		}
 		body = body[:cut]

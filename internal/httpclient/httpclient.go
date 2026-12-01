@@ -60,6 +60,8 @@ func (p RedirectPolicy) CheckRedirect(req *http.Request, via []*http.Request) er
 	if len(via) >= MaxRedirects {
 		return fmt.Errorf("stopped after %d redirects", MaxRedirects)
 	}
+	// net/http always passes the original request; the guard only satisfies
+	// static index checks.
 	if len(via) == 0 {
 		return errors.New("redirect without a previous request")
 	}

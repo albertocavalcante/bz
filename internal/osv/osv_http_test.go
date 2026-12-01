@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,6 +40,16 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 	}{
 		{"short", "boom", "OSV API returned status 500: boom"},
 		{"empty", "", "OSV API returned status 500: "},
+		{
+			"invalid UTF-8 is cut in place, not emptied",
+			strings.Repeat("\x80", 600),
+			"OSV API returned status 500: " + strconv.Quote(strings.Repeat("\x80", 509)) + " (body truncated to 509 bytes)",
+		},
+		{
+			"a valid character before invalid bytes is kept",
+			strings.Repeat("a", 500) + strings.Repeat("\x80", 100),
+			"OSV API returned status 500: " + strconv.Quote(strings.Repeat("a", 500)+strings.Repeat("\x80", 9)) + " (body truncated to 509 bytes)",
+		},
 		{"trailing newline is not shown", "boom\n", "OSV API returned status 500: boom"},
 		{
 			"cut at a character boundary",
