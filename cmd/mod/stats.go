@@ -27,6 +27,10 @@ var statsCmd = &cobra.Command{
 Shows counts of direct and transitive dependencies, total modules,
 maximum dependency depth, and dev dependencies.
 
+Direct dependencies counts bazel_dep calls; total modules counts distinct
+name and version pairs, so one module under two repo names is two direct
+dependencies and one module.
+
 Examples:
   bz mod stats
   bz mod stats --json

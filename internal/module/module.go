@@ -46,6 +46,10 @@ type File struct {
 	// Raw AST for advanced use cases
 	raw *ast.ModuleFile
 
+	// depSites is every evaluation of a bazel_dep, in evaluation order. It is
+	// only set for files loaded from a workspace.
+	depSites []depSite
+
 	// origins records where statements that came from included files were
 	// declared. Statements of the root file have no entry.
 	origins map[ast.Statement]Origin
@@ -118,12 +122,12 @@ func (f *File) HasExtensions() bool {
 // Any include failure fails the load.
 func Load(path string) (*File, error) {
 	result, err := ast.ParseFile(path)
-	f, err := loadParsed(path, result, err)
+	f, err := loadWorkspaceRoot(path, result, err)
 	if err != nil {
 		return nil, err
 	}
 	if len(f.Includes) == 0 {
-		return f, f.checkRootDeps()
+		return f, nil
 	}
 	return expandIncludes(path, result)
 }
@@ -149,19 +153,29 @@ func loadExpanded(path string, x *ast.ExpandedFile, err error) (*File, error) {
 		return nil, parseErrorf(x.Errors[0])
 	}
 	f := fromExpanded(path, x)
-	if err := checkDuplicateDeps(expandedDepSites(x)); err != nil {
+	f.depSites = expandedDepSites(x)
+	if err := checkDuplicateDeps(f.depSites); err != nil {
 		return nil, err
 	}
 	return f, nil
 }
 
-// checkRootDeps applies checkDuplicateDeps to a file without include().
-func (f *File) checkRootDeps() error {
-	sites := make([]depSite, len(f.Deps))
-	for i, d := range f.Deps {
-		sites[i] = depSite{dep: d, file: moduleFileName}
+// loadWorkspaceRoot parses the root file of a workspace and rejects a repo
+// name that two of its own bazel_dep calls use. Includes are checked once
+// they are expanded.
+func loadWorkspaceRoot(path string, result *ast.ParseResult, err error) (*File, error) {
+	f, err := loadParsed(path, result, err)
+	if err != nil {
+		return nil, err
 	}
-	return checkDuplicateDeps(sites)
+	f.depSites = make([]depSite, len(f.Deps))
+	for i, d := range f.Deps {
+		f.depSites[i] = depSite{dep: d, src: f.raw, file: moduleFileName}
+	}
+	if err := checkDuplicateDeps(f.depSites); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 func expandedDepSites(x *ast.ExpandedFile) []depSite {
@@ -172,7 +186,7 @@ func expandedDepSites(x *ast.ExpandedFile) []depSite {
 			if len(es.Chain) > 0 {
 				file = es.File.Path
 			}
-			sites = append(sites, depSite{dep: dep, file: file, chain: es.Chain})
+			sites = append(sites, depSite{dep: dep, src: es.File, file: file, chain: es.Chain})
 		}
 	}
 	return sites

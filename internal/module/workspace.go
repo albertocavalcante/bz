@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	ast "github.com/albertocavalcante/go-bzlmod-ast"
 )
 
 // Workspace is a loaded MODULE.bazel together with the directory it lives in.
@@ -153,12 +155,29 @@ func (w *Workspace) openCapturedFile(rel string) (*os.File, error) {
 }
 
 // Declarations returns where each bazel_dep named name is declared, in
-// evaluation order.
+// evaluation order. A file included more than once is reported once.
 func (f *File) Declarations(name string) []Origin {
 	var out []Origin
+	seen := map[*ast.BazelDep]bool{}
 	for _, d := range f.Deps {
-		if d.Name.String() == name {
-			out = append(out, f.OriginOf(d))
+		if d.Name.String() != name || seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, f.OriginOf(d))
+	}
+	return out
+}
+
+// UniqueDeps returns Deps without the repeats a file included more than once
+// produces.
+func (f *File) UniqueDeps() []*ast.BazelDep {
+	seen := map[*ast.BazelDep]bool{}
+	out := make([]*ast.BazelDep, 0, len(f.Deps))
+	for _, d := range f.Deps {
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
 		}
 	}
 	return out
@@ -194,11 +213,17 @@ func (e *AlreadyDeclaredError) Error() string {
 }
 
 // AddDeps appends deps to the root MODULE.bazel, using its line endings. It
-// refuses a module that is already declared in the root or any included file.
+// refuses a module that is already declared in the root or any included file,
+// and one whose repo name an existing bazel_dep already uses.
 func (w *Workspace) AddDeps(deps []DepSpec) error {
 	for _, d := range deps {
 		if decls := w.File.Declarations(d.Name); len(decls) > 0 {
 			return &AlreadyDeclaredError{Name: d.Name, File: w.RelPath(decls[0]), Line: decls[0].Pos.Start.Line}
+		}
+	}
+	for _, d := range deps {
+		if s, ok := w.File.repoNameSite(d.Name); ok {
+			return &RepoNameInUseError{Module: d.Name, RepoName: d.Name, UsedAt: s.String()}
 		}
 	}
 	rel := filepath.Base(w.File.Path)

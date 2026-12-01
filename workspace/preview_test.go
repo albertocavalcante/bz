@@ -170,3 +170,17 @@ func TestPreviewVersionCancellation(t *testing.T) {
 	require.Equal(t, workspace.Edit{}, edit)
 	require.Equal(t, 1, tree.opens["MODULE.bazel"], "a canceled call may not open another file")
 }
+
+func TestPreviewVersion_NodepFileIncludedTwiceCountsOnce(t *testing.T) {
+	t.Parallel()
+	tree := fstest.MapFS{
+		"MODULE.bazel":   {Data: []byte("include(\"//:d.MODULE.bazel\")\ninclude(\"//:d.MODULE.bazel\")\n")},
+		"d.MODULE.bazel": {Data: []byte("bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n")},
+	}
+
+	edit, err := workspace.PreviewVersion(t.Context(), tree, "b", "2")
+
+	require.NoError(t, err)
+	require.Equal(t, "d.MODULE.bazel", edit.Path)
+	require.Equal(t, "bazel_dep(name = \"b\", version = \"2\", repo_name = None)\n", string(edit.After))
+}

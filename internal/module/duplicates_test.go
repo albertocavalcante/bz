@@ -97,6 +97,51 @@ func TestLoad_AcceptsSameModuleUnderDifferentRepoNames(t *testing.T) {
 	assert.Len(t, f.Deps, 4)
 }
 
+func TestLoad_AcceptsComputedRepoName(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel": "REPO = \"a2\"\nbazel_dep(name = \"a\", version = \"1\")\nbazel_dep(name = \"a\", version = \"1\", repo_name = REPO)\n",
+	})
+
+	f, err := Load(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+	assert.Len(t, f.Deps, 2)
+}
+
+func TestLoad_NodepFileIncludedTwiceIsAccepted(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel":     "include(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\", repo_name = None)\n",
+	})
+
+	f, err := Load(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+	assert.Len(t, f.UniqueDeps(), 1)
+}
+
+func TestAddDeps_RefusesRepoNameUsedByAnotherModule(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel":     "bazel_dep(name = \"b\", version = \"1\", repo_name = \"a\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"c\", version = \"1\", repo_name = \"z\")\n",
+	})
+	ws, err := OpenWorkspace(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+	defer ws.Close()
+
+	err = ws.AddDeps([]DepSpec{{Name: "a", Version: "1.0"}})
+	require.EqualError(t, err, "cannot add a: the repo name \"a\" is already used by the bazel_dep at MODULE.bazel:1:1\n"+
+		"  note: Bazel rejects a repo name used by two bazel_dep() calls\n"+
+		"  help: edit MODULE.bazel to give the existing dependency another repo_name, then add a again")
+
+	err = ws.AddDeps([]DepSpec{{Name: "z", Version: "1.0"}})
+	require.EqualError(t, err, "cannot add z: the repo name \"z\" is already used by the bazel_dep at d/x.MODULE.bazel:1:1 (included at MODULE.bazel:2:1)\n"+
+		"  note: Bazel rejects a repo name used by two bazel_dep() calls\n"+
+		"  help: edit MODULE.bazel to give the existing dependency another repo_name, then add z again")
+
+	require.NoError(t, ws.AddDeps([]DepSpec{{Name: "fresh", Version: "1.0"}}))
+}
+
 func TestLoadContent_DoesNotCheckRepoNames(t *testing.T) {
 	t.Parallel()
 	f, err := LoadContent("registry/MODULE.bazel", []byte("bazel_dep(name = \"a\", version = \"1\")\nbazel_dep(name = \"a\", version = \"1\")\n"))

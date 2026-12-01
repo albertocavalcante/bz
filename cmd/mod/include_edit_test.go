@@ -87,6 +87,21 @@ func TestRm_RefusesFileIncludedTwice(t *testing.T) {
 	}
 }
 
+func TestRm_NodepFileIncludedTwiceIsEditedAndReportedOnce(t *testing.T) {
+	dir := includeWorkspace(t, map[string]string{
+		"MODULE.bazel":     "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"b\", version = \"1\", repo_name = None)\nbazel_dep(name = \"c\", version = \"2\", repo_name = None)\n",
+	})
+	var out bytes.Buffer
+	rmCmd.SetOut(&out)
+	t.Cleanup(func() { rmCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, rmCmd.RunE(rmCmd, []string{"b"}))
+
+	assert.Equal(t, "Removed b (from d/x.MODULE.bazel)\n", out.String())
+	assert.Equal(t, "bazel_dep(name = \"c\", version = \"2\", repo_name = None)\n", readRel(t, dir, "d/x.MODULE.bazel"))
+}
+
 func TestRmAndUpdate_RefuseDependencyDeclaredInTwoFiles(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"b": {Versions: []string{"1.0.0", "2.0.0"}}})
 	files := map[string]string{

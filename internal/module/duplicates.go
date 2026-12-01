@@ -4,12 +4,14 @@ import (
 	"fmt"
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
+	"github.com/albertocavalcante/go-bzlmod-ast/third_party/buildtools/build"
 )
 
 // depSite is one evaluation of a bazel_dep statement. A file included twice
 // yields two sites for the same statement.
 type depSite struct {
 	dep   *ast.BazelDep
+	src   *ast.ModuleFile // the file that declares dep
 	file  string
 	chain []ast.IncludeSite
 }
@@ -27,22 +29,49 @@ func (s depSite) String() string {
 	return fmt.Sprintf("%s (included at %s:%d:%d)", loc, includer, site.Pos.Start.Line, site.Pos.Start.Column)
 }
 
-// repoName is the name the dependency is visible under, or "" for a nodep
-// dependency (repo_name = None), which creates no repo.
-func repoName(d *ast.BazelDep) string {
+// repoName is the name the dependency is visible under. It is "" when the
+// dependency creates no repo (repo_name = None) or when repo_name is not a
+// string literal: the value is unknown, and a file Bazel accepts must never be
+// rejected on a guess.
+func (s depSite) repoName() string {
+	d := s.dep
 	switch {
 	case d.IsNodepDep:
 		return ""
 	case d.RepoName.String() != "":
 		return d.RepoName.String()
+	case s.hasComputedRepoName():
+		return ""
 	default:
 		return d.Name.String()
 	}
 }
 
+// hasComputedRepoName reports whether the bazel_dep call passes repo_name as
+// something other than a string literal, which go-bzlmod-ast leaves empty.
+func (s depSite) hasComputedRepoName() bool {
+	for _, stmt := range s.src.Raw().Stmt {
+		call, ok := stmt.(*build.CallExpr)
+		if !ok || startLine(call) != s.dep.Pos.Start.Line {
+			continue
+		}
+		for _, arg := range call.List {
+			kw, ok := arg.(*build.AssignExpr)
+			if !ok {
+				continue
+			}
+			if id, ok := kw.LHS.(*build.Ident); ok && id.Name == "repo_name" {
+				_, literal := kw.RHS.(*build.StringExpr)
+				return !literal
+			}
+		}
+	}
+	return false
+}
+
 // DuplicateDepError reports two bazel_dep evaluations that use the same repo
 // name. Bazel rejects this in ModuleThreadContext.addRepoNameUsage, called from
-// ModuleFileGlobals.bazelDep (Bazel 8.2.1): "The repo name '%s' is already
+// ModuleFileGlobals.bazelDep (Bazel 8.2.1, tag 615b63d): "The repo name '%s' is already
 // being used by a bazel_dep at %s". include() has no deduplication, so a file
 // included twice fails the same way.
 type DuplicateDepError struct {
@@ -56,19 +85,42 @@ func (e *DuplicateDepError) Error() string {
 	if e.SameStmt {
 		help = "include the file only once"
 	}
-	return fmt.Sprintf("%s: the repo name %q is already used by the bazel_dep at %s\n  note: Bazel rejects a repo name used by two bazel_dep() calls\n  help: %s",
-		e.Then, e.RepoName, e.First, help)
+	return fmt.Sprintf("%s: the repo name %q is already used by the bazel_dep at %s\n  note: %s\n  help: %s",
+		e.Then, e.RepoName, e.First, repoNameNote, help)
 }
 
 // Unwrap lets callers that match ErrAmbiguousDep keep working.
 func (e *DuplicateDepError) Unwrap() error { return ErrAmbiguousDep }
+
+const repoNameNote = "Bazel rejects a repo name used by two bazel_dep() calls"
+
+// RepoNameInUseError reports a bazel_dep that cannot be added because an
+// existing one already uses its repo name.
+type RepoNameInUseError struct {
+	Module, RepoName, UsedAt string
+}
+
+func (e *RepoNameInUseError) Error() string {
+	return fmt.Sprintf("cannot add %s: the repo name %q is already used by the bazel_dep at %s\n  note: %s\n  help: edit MODULE.bazel to give the existing dependency another repo_name, then add %s again",
+		e.Module, e.RepoName, e.UsedAt, repoNameNote, e.Module)
+}
+
+// repoNameSite returns the first bazel_dep that uses repo name name.
+func (f *File) repoNameSite(name string) (depSite, bool) {
+	for _, s := range f.depSites {
+		if s.repoName() == name {
+			return s, true
+		}
+	}
+	return depSite{}, false
+}
 
 // checkDuplicateDeps returns the first bazel_dep, in evaluation order, whose
 // repo name an earlier one already uses.
 func checkDuplicateDeps(sites []depSite) error {
 	first := map[string]depSite{}
 	for _, s := range sites {
-		name := repoName(s.dep)
+		name := s.repoName()
 		if name == "" {
 			continue
 		}
@@ -85,4 +137,9 @@ func checkDuplicateDeps(sites []depSite) error {
 		}
 	}
 	return nil
+}
+
+func startLine(e build.Expr) int {
+	start, _ := e.Span()
+	return start.Line
 }
