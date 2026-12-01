@@ -45,7 +45,6 @@ type App struct {
 	infoItem *ModuleItem
 
 	searchQuery   string
-	hasDeps       bool
 	missingModule bool
 }
 
@@ -127,7 +126,7 @@ func (a App) filtering() bool {
 }
 
 func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
-	if msg.String() != "ctrl+c" && a.filtering() {
+	if a.filtering() {
 		return a, nil, false
 	}
 
@@ -141,9 +140,7 @@ func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		}
 		if a.state == StateSearch {
 			a.state = StateList
-			if a.hasDeps {
-				a.list = a.deps
-			}
+			a.list = a.deps
 			if a.width > 0 && a.height > 0 {
 				a.list.SetSize(a.width, a.height)
 			}
@@ -168,7 +165,6 @@ func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		a.state = StateSearch
 		a.searchQuery = query
 		a.deps = a.list
-		a.hasDeps = true
 		a.list = NewListModel(fmt.Sprintf("Search: %s", query), nil, a.styles)
 		if a.width > 0 && a.height > 0 {
 			a.list.SetSize(a.width, a.height)
