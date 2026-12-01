@@ -60,6 +60,9 @@ func (p RedirectPolicy) CheckRedirect(req *http.Request, via []*http.Request) er
 	if len(via) >= MaxRedirects {
 		return fmt.Errorf("stopped after %d redirects", MaxRedirects)
 	}
+	if len(via) == 0 {
+		return errors.New("redirect without a previous request")
+	}
 	first, prev := via[0].URL, via[len(via)-1].URL
 	if p.allowed(first, prev, req.URL) {
 		return nil
