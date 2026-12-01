@@ -1,6 +1,11 @@
 package modulearg
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/bz/internal/coord"
+)
 
 func TestParse(t *testing.T) {
 	t.Parallel()
@@ -81,4 +86,33 @@ func TestParseStrict(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzParseStrict(f *testing.F) {
+	for _, seed := range []string{
+		"rules_go@0.50.1", "rules_go", "pkg@1.0.0-rc1", "x@A", "  rules_go@1.0 \n", "",
+		"@1.0", "a@b@c", "a@", "@scope/pkg", "Rules@1.0", "a@1..0", "protobuf@29.0.bcr.1",
+		"bazel_skylib@1.7.1+build.5", "a@1.0\x00", "a@é",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, arg string) {
+		name, version, err := ParseStrict(arg)
+		if err != nil {
+			return
+		}
+		if err := coord.ValidateModuleName(name); err != nil {
+			t.Fatalf("ParseStrict(%q) returned name %q rejected by coord: %v", arg, name, err)
+		}
+		want := name
+		if version != "" {
+			if err := coord.ValidateVersion(version); err != nil {
+				t.Fatalf("ParseStrict(%q) returned version %q rejected by coord: %v", arg, version, err)
+			}
+			want = name + "@" + version
+		}
+		if want != strings.TrimSpace(arg) {
+			t.Fatalf("ParseStrict(%q) = (%q, %q), which rebuilds to %q", arg, name, version, want)
+		}
+	})
 }
