@@ -230,7 +230,7 @@ func TestLicensesCmd_TerminalEscapesInLicenseAreQuoted(t *testing.T) {
 	assert.Equal(t, "License        Count\n-------        -----\n\"MIT\\x1b[31m\"  1\n", stdout)
 }
 
-func TestLicensesCmd_NoAssertionAndNoneAreUnknown(t *testing.T) {
+func TestLicensesCmd_NoAssertionAndUnknownValuesAreUnknown(t *testing.T) {
 	for _, value := range []string{"NOASSERTION", "unknown"} {
 		t.Run(value, func(t *testing.T) {
 			_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: value}}, nil,
@@ -290,4 +290,27 @@ func TestLicensesCmd_UncheckedHelpSeparatesFetchFromMalformed(t *testing.T) {
 	require.EqualError(t, err, "license policy violation: 2 of 2 modules failed the check\n"+
 		"  - bad@1.0: license data is malformed: source.json: license is not a string\n"+
 		"  - gone@1.0: license lookup failed: fetch source.json: version not found")
+}
+
+func TestLicensesCmd_LowercaseNoneIsStillNone(t *testing.T) {
+	_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "none"}}, nil,
+		licensesRun{check: true, deny: "GPL-3.0-only", allowUnknown: true})
+	require.EqualError(t, err, "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"none\" (the module declares it has no license)")
+}
+
+func TestLicensesCmd_MalformedSourceJSONIsUncheckedAndTaggedInJSON(t *testing.T) {
+	damage := func(registryDir string) {
+		require.NoError(t, os.WriteFile(filepath.Join(registryDir, "modules", "m", "1.0", "source.json"), []byte(`{not json`), 0o644))
+	}
+	stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, damage, licensesRun{json: true})
+	require.Error(t, err)
+	var got LicensesOutput
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	assert.Equal(t, "malformed", got.Modules[0].ErrorKind)
+	assert.Contains(t, got.Modules[0].Error, "parse source.json:")
+
+	stdout, _, err = runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, removeSource("m", "1.0"), licensesRun{json: true})
+	require.Error(t, err)
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	assert.Equal(t, "fetch", got.Modules[0].ErrorKind)
 }

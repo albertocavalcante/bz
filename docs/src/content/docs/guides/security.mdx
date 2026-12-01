@@ -214,7 +214,7 @@ Enforce license policies using `--check` with `--allow` or `--deny`:
 <Tabs>
 <TabItem label="Deny List">
 ```bash
-# Fail if any GPL, LGPL or AGPL license is found (current and deprecated identifiers)
+# Fail on the common GPL, LGPL and AGPL identifiers (current and deprecated); add any others you need
 bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0
 ```
 
@@ -238,7 +238,7 @@ license policy violation: 1 of 4 modules failed the check
 ```
 Exit code: 1
 
-`--allow` and `--deny` compare single license identifiers exactly (ignoring case). bz does not validate values against the SPDX License List, so `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later` and a misspelling like `GPLv3` matches nothing: list every identifier you mean in `--deny`, current and deprecated, and prefer `--allow` for compliance gates. A compound value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not evaluated" instead of being guessed at. `NOASSERTION` and `unknown` count as `Unknown`; `NONE` means the module declares no license, is shown as `NONE`, and always fails `--check`, even with `--allow-unknown`.
+`--allow` and `--deny` compare single license identifiers exactly (ignoring case). bz does not validate values against the SPDX License List, so `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later` and a misspelling like `GPLv3` matches nothing: list every identifier you mean in `--deny`, current and deprecated, and prefer `--allow` for compliance gates. A compound value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not a single license identifier" instead of being guessed at. `NOASSERTION` and `unknown` count as `Unknown`; `NONE` means the module declares no license, is shown as `NONE`, and always fails `--check`, even with `--allow-unknown`.
 </TabItem>
 </Tabs>
 

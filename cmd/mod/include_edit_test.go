@@ -425,7 +425,7 @@ func TestUpdateDryRun_NodepFileIncludedTwiceIsQueriedOnce(t *testing.T) {
 	updateDryRun = true
 	t.Cleanup(func() { updateCmd.SetOut(os.Stdout); updateCmd.SetErr(os.Stderr); updateDryRun = false })
 
-	_ = updateCmd.RunE(updateCmd, nil)
+	require.NoError(t, updateCmd.RunE(updateCmd, nil))
 
 	assert.Equal(t, "q: error fetching metadata: module not found\nNo verified dependency updates found.\n", out.String()+errOut.String())
 }

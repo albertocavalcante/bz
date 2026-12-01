@@ -44,9 +44,9 @@ fails when any module is unchecked, and when any license is Unknown unless
 --allow-unknown is given. --allow and --deny compare single license
 identifiers exactly (case-insensitively), such as MIT; bz does not validate
 values against the SPDX License List, so GPL-3.0 does not match GPL-3.0-only
-or GPL-3.0-or-later and a misspelling such as GPLv3 matches nothing. Use the
-identifiers in --deny: list every identifier you mean, current and
-deprecated. Prefer --allow for compliance gates. A compound expression (OR,
+or GPL-3.0-or-later and a misspelling such as GPLv3 matches nothing. In --deny,
+list every identifier you mean, current and deprecated. Prefer --allow for
+compliance gates. A compound expression (OR,
 AND, WITH, "+", "/", ",") is reported as not evaluated and fails the check.
 NOASSERTION and "unknown" count as Unknown. NONE means the module has no
 license: it is shown as NONE and always fails --check, even with
@@ -81,9 +81,9 @@ type ModuleLicense struct {
 	License string `json:"license"`
 	// Error is set, and License empty, when the lookup failed.
 	Error string `json:"error,omitempty"`
-	// malformed marks a lookup that reached the registry but got data bz
-	// cannot read, as opposed to one that failed in transit.
-	malformed bool
+	// ErrorKind is "malformed" when the registry served source.json data bz
+	// cannot read, and "fetch" when the lookup failed in transit.
+	ErrorKind string `json:"error_kind,omitempty"`
 }
 
 // LicensesOutput holds the complete licenses output.
@@ -185,7 +185,7 @@ func uncheckedHelp(licenses []ModuleLicense) string {
 	for _, lic := range licenses {
 		switch {
 		case lic.Error == "":
-		case lic.malformed:
+		case lic.ErrorKind == "malformed":
 			malformed++
 		default:
 			fetch++
@@ -266,7 +266,10 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 		var err error
 		if ml.License, err = getLicense(ctx, reg, ml.Name, ml.Version); err != nil {
 			ml.Error = err.Error()
-			ml.malformed = errors.As(err, new(malformedSourceError))
+			ml.ErrorKind = "fetch"
+			if errors.As(err, new(malformedSourceError)) {
+				ml.ErrorKind = "malformed"
+			}
 		}
 		licenses = append(licenses, ml)
 	}
@@ -427,7 +430,7 @@ func checkLicenses(licenses []ModuleLicense) *CheckResult {
 	for _, lic := range licenses {
 		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
 		switch {
-		case lic.Error != "" && lic.malformed:
+		case lic.Error != "" && lic.ErrorKind == "malformed":
 			v.Reason = "license data is malformed: " + bzconfig.DisplayPath(lic.Error)
 		case lic.Error != "":
 			v.Reason = "license lookup failed: " + bzconfig.DisplayPath(lic.Error)

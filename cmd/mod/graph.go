@@ -124,12 +124,12 @@ func runGraph(cmd *cobra.Command, args []string) error {
 			name := dep.Name.String()
 			version := dep.Version.String()
 			ov, overridden := f.VersionOverride(name)
-			if overridden && !ov.FromDefaultRegistry() {
-				root.Dependencies = append(root.Dependencies, &GraphNode{Name: name, Version: version, Override: ov.Kind()})
-				continue
-			}
 			if overridden {
 				version = ov.ResolvedVersion(version)
+				if !ov.FromDefaultRegistry() || version == "" {
+					root.Dependencies = append(root.Dependencies, &GraphNode{Name: name, Version: version, Override: ov.Kind()})
+					continue
+				}
 			}
 			child := buildGraph(ctx, reg, name, version, visited, visiting, 1)
 			if overridden {

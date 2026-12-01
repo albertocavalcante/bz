@@ -302,7 +302,8 @@ A root dependency with an override is labelled `name [overridden (kind)]`
 `single_version_override`, expanded at its pinned version, or a
 `multiple_version_override`, without a `registry`), its dependencies are shown.
 If it comes from elsewhere (`git`, `archive`, `local_path`, or an override that
-names a `registry`), it has no children: bz does not look it up or invent edges
+names a `registry`), or if no version is known for it (no `bazel_dep` version
+and no pinned one), it has no children: bz does not look it up or invent edges
 for it.
 
 **Example ASCII output:**
@@ -472,6 +473,8 @@ partial evaluation. `NOASSERTION` and `unknown` count as `Unknown`. `NONE`
 means the module declares no license: it is shown as `NONE` and always fails
 `--check`, even with `--allow-unknown`.
 
+In `--json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
+
 `--json` combines with `--summary` and `--check`. Every document has
 `summary` and `unchecked`. `--summary --json` omits `modules`. `--check --json`
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
@@ -496,7 +499,7 @@ Summary: 3 Apache-2.0
 # Only allow specific licenses (the recommended gate)
 bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause
 
-# Deny GPL, LGPL and AGPL: list every identifier you mean, current and deprecated
+# Deny the common GPL, LGPL and AGPL identifiers (current and deprecated); add any others you need
 bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0
 
 # Same, but accept modules with no license data (every module on the BCR)
@@ -543,7 +546,10 @@ so is one whose override names its own `registry`, which bz does not query; they
 are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
 counted neither as downloads nor as failures. If every dependency is skipped the
 command prints `Nothing to download: ...` instead of "No dependencies found".
-A dependency that has a version and an override is downloaded: at the pinned
+A dependency with no `bazel_dep` version is skipped even when a
+`single_version_override` pins one, as `cache verify` also does not check it;
+`graph` and `why`, which only read the graph, do use the pinned version. A
+dependency that has a version and an override is downloaded: at the pinned
 version for a `single_version_override` that sets `version`, otherwise at the
 `bazel_dep` version. A dependency with no version and no override still fails.
 Dependencies of the downloaded modules are resolved through the registry, as

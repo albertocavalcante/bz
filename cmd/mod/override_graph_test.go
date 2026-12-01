@@ -130,3 +130,33 @@ func TestGraph_DOTLabelsOverriddenNodes(t *testing.T) {
 	require.NoError(t, graphCmd.RunE(graphCmd, nil))
 	assert.Contains(t, buf.String(), `"m" -> "forked [overridden (git)]";`)
 }
+
+func TestWhy_PinnedDirectDependencyShowsThePinnedVersion(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"pinned": {Versions: []string{"1.0.0", "2.0.0"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"pinned\", version = \"1.0.0\")\nsingle_version_override(module_name = \"pinned\", version = \"2.0.0\")\n"})
+	whyJSON, whyAll = false, false
+	var buf bytes.Buffer
+	whyCmd.SetOut(&buf)
+	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, whyCmd.RunE(whyCmd, []string{"pinned"}))
+	assert.Equal(t, "pinned is a direct dependency\n\npinned is required by:\n  m -> pinned@2.0.0\n", buf.String())
+}
+
+func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"multi": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}}, "leaf": {Versions: []string{"1.0.0"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
+	graphFormat, graphJSON, graphDepth, whyJSON, whyAll = graphFormatASCII, false, 0, false, false
+	var buf bytes.Buffer
+	graphCmd.SetOut(&buf)
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
+
+	require.NoError(t, graphCmd.RunE(graphCmd, nil))
+	assert.Equal(t, "m\n└── multi [overridden (multiple_version)]\n", buf.String())
+
+	whyCmd.SetOut(&bytes.Buffer{})
+	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
+	err := whyCmd.RunE(whyCmd, []string{"leaf"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 overridden dependency was not expanded (multi (multiple_version))")
+}
