@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // Fail is a Starlark builtin that raises an error and stops execution.
@@ -23,8 +25,10 @@ type FailError struct {
 	Message string
 }
 
+// Error escapes control characters: the message comes from a config file,
+// which is untrusted input.
 func (e *FailError) Error() string {
-	return e.Message
+	return display.Escape(e.Message)
 }
 
 // IsFailError checks if an error was caused by the fail() builtin.

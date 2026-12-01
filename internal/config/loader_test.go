@@ -552,3 +552,13 @@ func TestLoader_GlobIsNotAvailable(t *testing.T) {
 
 	require.EqualError(t, err, "executing config file: "+configPath+":1:8: undefined: glob\n  help: glob() was removed; list module names explicitly in modules = [...]")
 }
+
+func TestLoader_FailMessageIsEscaped(t *testing.T) {
+	t.Parallel()
+	configPath := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(configPath, []byte("fail(\"bad \\x1b[31mred\\x1b[0m\\nnext \\u202e\")\n"), 0o644))
+
+	_, err := NewLoader().Load(configPath)
+
+	require.EqualError(t, err, `executing config file: `+configPath+`:1:5: bad \x1b[31mred\x1b[0m\x0anext \u202e`)
+}

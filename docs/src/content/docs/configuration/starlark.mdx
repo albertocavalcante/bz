@@ -187,6 +187,7 @@ to your home directory.
   A duplicate stops the load and names where the first one was defined.
 - A config file may run at most 50 million execution steps. A runaway loop
   fails with an error naming the file, and a line near where it stopped, instead of hanging.
+- Text a config file produces (`fail()` messages, `print()` output, error messages, workflow names and descriptions in `bz mod sync` output) is escaped before it reaches the terminal: control characters appear as `\x1b`, `\u202e` and so on. `print()` keeps newlines and tabs.
 - `config.defaults()` no longer exists. Set defaults in `.bzconfig.toml`.
 
 ## Best Practices

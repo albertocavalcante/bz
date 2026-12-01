@@ -29,7 +29,17 @@ func Printable(s string) bool {
 // \UNNNNNNNN and every byte of invalid UTF-8 as \xNN. Printable text is
 // returned unchanged.
 func Escape(s string) string {
-	if Printable(s) {
+	return escape(s, func(rune) bool { return false })
+}
+
+// EscapeKeepLayout is Escape except that newline and tab pass through, for
+// multi-line output such as print().
+func EscapeKeepLayout(s string) string {
+	return escape(s, func(r rune) bool { return r == '\n' || r == '\t' })
+}
+
+func escape(s string, keep func(rune) bool) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return Unsafe(r) && !keep(r) }) {
 		return s
 	}
 	var b strings.Builder
@@ -38,7 +48,7 @@ func Escape(s string) string {
 		switch {
 		case r == utf8.RuneError && size == 1:
 			fmt.Fprintf(&b, `\x%02x`, s[0])
-		case !Unsafe(r):
+		case !Unsafe(r) || keep(r):
 			b.WriteString(s[:size])
 		case r < 0x100:
 			fmt.Fprintf(&b, `\x%02x`, r)

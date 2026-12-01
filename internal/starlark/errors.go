@@ -8,6 +8,8 @@ import (
 	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // Sentinel errors for Starlark operations.
@@ -40,17 +42,19 @@ type Error struct {
 	Help string
 }
 
-// Error implements the error interface.
+// Error implements the error interface. Text from the script is untrusted, so
+// it is escaped here. fail() messages arrive already escaped by
+// FailError.Error; escaping is idempotent.
 func (e *Error) Error() string {
 	var b strings.Builder
 
 	// Write position if available
 	if e.Pos.IsValid() {
-		fmt.Fprintf(&b, "%s:%d:%d: ", e.Pos.Filename(), e.Pos.Line, e.Pos.Col)
+		fmt.Fprintf(&b, "%s:%d:%d: ", display.Escape(e.Pos.Filename()), e.Pos.Line, e.Pos.Col)
 	}
 
 	// Write message
-	b.WriteString(e.Message)
+	b.WriteString(display.Escape(e.Message))
 
 	// Write source snippet if available
 	if e.Source != "" {

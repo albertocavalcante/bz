@@ -731,3 +731,21 @@ func TestIsAllowedEnvVar(t *testing.T) {
 		})
 	}
 }
+
+func TestFailError_ErrorEscapesControlCharacters(t *testing.T) {
+	t.Parallel()
+	err := &FailError{Message: "bad \x1b[31mred\nnext \u202e"}
+	assert.Equal(t, "bad \\x1b[31mred\\x0anext \\u202e", err.Error())
+}
+
+func TestPrint_EscapesControlCharactersKeepingLayout(t *testing.T) {
+	t.Parallel()
+	var got string
+	thread := &starlark.Thread{Name: "test"}
+	SetPrintFunc(thread, func(_ *starlark.Thread, msg string) { got = msg })
+
+	_, err := starlark.Eval(thread, "test.star", `print("a\x1b[2Jb\nc\td")`, starlark.StringDict{"print": Print})
+
+	require.NoError(t, err)
+	assert.Equal(t, "a\\x1b[2Jb\nc\td", got)
+}
