@@ -58,8 +58,8 @@ type moduleStatus struct {
 	name    string
 	version string
 	cached  bool
-	// skipped marks a dependency with no registry version, which an override
-	// (local_path_override, git_override, ...) supplies instead.
+	// skipped marks a root dependency with no registry version whose override
+	// (local_path_override, git_override, ...) supplies the module instead.
 	skipped bool
 }
 
@@ -91,16 +91,18 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(out)
 	}
 
-	statuses := verifyCachedClosure(cacheDir, depgraph.FromModuleFileDeps(f))
+	statuses := verifyCachedClosure(cacheDir, f)
 
 	// Build result
 	result := verifyResult{}
 	for _, s := range statuses {
-		modVer := fmt.Sprintf("%s@%s", s.name, s.version)
 		if s.skipped {
 			result.Skipped++
 			result.SkippedModules = append(result.SkippedModules, s.name)
-		} else if s.cached {
+			continue
+		}
+		modVer := fmt.Sprintf("%s@%s", s.name, s.version)
+		if s.cached {
 			result.Cached++
 			result.CachedModules = append(result.CachedModules, modVer)
 		} else {
@@ -121,9 +123,12 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		}
 
 		fmt.Fprintln(out)
-		if result.Complete {
+		switch {
+		case result.Complete && result.Cached == 0:
+			fmt.Fprintln(out, "Nothing to verify: every declared dependency is overridden, so none comes from the registry cache.")
+		case result.Complete:
 			fmt.Fprintln(out, cli.Success("Cache is COMPLETE for declared MODULE.bazel closure."))
-		} else {
+		default:
 			fmt.Fprintf(out, cli.Error("Cache is INCOMPLETE for declared MODULE.bazel closure.")+" Run '%s' to fix.\n", "bz cache download")
 		}
 	}
@@ -138,21 +143,35 @@ func runVerify(cmd *cobra.Command, args []string) error {
 // verifyCachedClosure walks the same declared dependency closure that cache
 // download follows. A module is cached only when its MODULE.bazel can be read
 // safely and parsed, because otherwise its children cannot be determined.
-func verifyCachedClosure(cacheDir string, initial []depgraph.ModuleRef) []moduleStatus {
+// A root dependency with no version and an override is skipped; Bazel ignores
+// overrides in non-root modules, so transitive dependencies never are.
+func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
+	initial := depgraph.FromModuleFileDeps(root)
+	overridden := make(map[string]bool)
+	for _, ref := range initial {
+		if ref.Version == "" && len(root.OverridesFor(ref.Name)) > 0 {
+			overridden[ref.Name] = true
+		}
+	}
 	seen := make(map[string]bool)
 	queue := append([]depgraph.ModuleRef(nil), initial...)
 	statuses := make([]moduleStatus, 0, len(initial))
+	rootRefs := len(initial)
 	cache := registry.NewCacheRegistry(cacheDir)
 
 	for len(queue) > 0 {
 		ref := queue[0]
 		queue = queue[1:]
+		isRoot := rootRefs > 0
+		if isRoot {
+			rootRefs--
+		}
 		if seen[ref.Key()] {
 			continue
 		}
 		seen[ref.Key()] = true
 
-		if ref.Version == "" {
+		if isRoot && overridden[ref.Name] {
 			statuses = append(statuses, moduleStatus{name: ref.Name, skipped: true})
 			continue
 		}
@@ -182,6 +201,8 @@ func printVerifyText(w io.Writer, statuses []moduleStatus) {
 			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: overridden, no registry version)"))
 		} else if s.cached {
 			fmt.Fprintf(w, "  %s %s\n", cli.SuccessIcon(), label)
+		} else if s.version == "" {
+			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing: no version, and no override supplies one)"))
 		} else {
 			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing)"))
 		}

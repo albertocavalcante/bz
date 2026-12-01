@@ -62,7 +62,7 @@ func TestStatsCmd_EmptyCache(t *testing.T) {
 	output := stdout.String()
 	assert.Contains(t, output, "Cache directory:")
 	assert.Contains(t, output, "Total modules:")
-	assert.Contains(t, output, "0")
+	assert.Contains(t, output, "Total size:      0 bytes\n")
 }
 
 func TestStatsCmd_WithModules(t *testing.T) {

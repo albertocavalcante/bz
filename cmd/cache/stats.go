@@ -89,6 +89,7 @@ func calculateCacheStats(cacheDir string) statsResult {
 
 	// Check if modules directory exists
 	if _, err := os.Stat(modulesDir); os.IsNotExist(err) {
+		stats.TotalSize = formatSize(0)
 		return stats
 	}
 
