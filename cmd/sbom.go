@@ -22,6 +22,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/sbom"
@@ -135,8 +136,11 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	client := registry.NewHTTPClient("change the registry URL to the redirect target if you trust it: " +
+		"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel")
 	opts := []gobzlmod.Option{
-		gobzlmod.WithHTTPClient(registry.NewHTTPClient("change --registry or BZ_REGISTRY to the redirect target if you trust it")),
+		gobzlmod.WithHTTPClient(client),
+		gobzlmod.WithTimeout(client.Timeout),
 		gobzlmod.WithRegistries(resolverURL),
 		gobzlmod.WithRegistryTrace(),
 		gobzlmod.WithUnfetchedSourceOverrides(),
@@ -366,7 +370,7 @@ func sbomResolveError(err error, modulePath, registryURL, resolverURL, cacheDir 
 		}
 	}
 	cause := resolverCause(err, registryURL)
-	if strings.Contains(cause, "\nhelp: ") {
+	if refused := (*httpclient.RefusedRedirect)(nil); errors.As(err, &refused) {
 		// A refused redirect explains itself.
 		return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
 	}

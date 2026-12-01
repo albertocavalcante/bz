@@ -1229,7 +1229,8 @@ bazel_dep(name = "lib", version = "1.0")
 			": build dependency graph: fetch lib@1.0 from "+from+`: Get "`+to+`": `+
 			`redirect leaves the registry origin: "`+from+`" -> "`+to+`"`+"\n"+
 			"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
-			"help: change --registry or BZ_REGISTRY to the redirect target if you trust it")
+			"help: change the registry URL to the redirect target if you trust it: "+
+			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel")
 		assert.NotContains(t, err.Error(), "SECRET", "the redirect target's query is not shown")
 	})
 }

@@ -55,6 +55,12 @@ type RedirectPolicy struct {
 	Help string
 }
 
+// RefusedRedirect is the error CheckRedirect returns for a redirect that
+// leaves the origin. With a Help line its message ends with that help.
+type RefusedRedirect struct{ msg string }
+
+func (e *RefusedRedirect) Error() string { return e.msg }
+
 // CheckRedirect implements http.Client.CheckRedirect.
 func (p RedirectPolicy) CheckRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= MaxRedirects {
@@ -71,13 +77,13 @@ func (p RedirectPolicy) CheckRedirect(req *http.Request, via []*http.Request) er
 	}
 	msg := fmt.Sprintf("redirect leaves the %s origin: %s -> %s", p.Subject, quoteURL(first.String()), quoteURL(req.URL.String()))
 	if p.Help == "" {
-		return errors.New(msg)
+		return &RefusedRedirect{msg: msg}
 	}
 	scope := "the same scheme, host and port"
 	if p.AllowHTTPSUpgrade {
 		scope += ", or from http to https on the same host,"
 	}
-	return fmt.Errorf("%s\nnote: only redirects within %s are followed\nhelp: %s", msg, scope, p.Help)
+	return &RefusedRedirect{msg: fmt.Sprintf("%s\nnote: only redirects within %s are followed\nhelp: %s", msg, scope, p.Help)}
 }
 
 func (p RedirectPolicy) allowed(first, prev, next *url.URL) bool {
