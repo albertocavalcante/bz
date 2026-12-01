@@ -110,6 +110,7 @@ func resetSBOMFlags() {
 	sbomOutput = ""
 	sbomIncludeTransitive = true
 	sbomIncludeDev = false
+	sbomBazelVersion = ""
 	cli.Global.Registry = ""
 }
 
@@ -954,9 +955,170 @@ func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	}, packages)
 	assert.Contains(t, stdout, `"referenceLocator": "pkg:bazel/child@1.0.0"`, "cached modules stand for the default registry")
 
-	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project+"bazel_dep(name = \"other\", version = \"1.0\")\n"), 0o644))
-	_, stderr, code = runCLI(t, "--offline", "sbom")
-	assert.Equal(t, 1, code)
-	assert.Equal(t, `Error: module "other@1.0" is not in the bz cache at `+cacheDir+
-		", which offline mode reads instead of https://bcr.bazel.build"+help, stderr)
+	for _, tt := range []struct{ name, extra, missing string }{
+		{"dependency never cached", "bazel_dep(name = \"other\", version = \"1.0\")\n", "other@1.0"},
+		{"version pinned by an override", "single_version_override(module_name = \"child\", version = \"2.0.0\")\n", "child@2.0.0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project+tt.extra), 0o644))
+			_, stderr, code := runCLI(t, "--offline", "sbom")
+			assert.Equal(t, 1, code)
+			assert.Equal(t, `Error: MODULE.bazel of module "`+tt.missing+`" is not in the bz cache at `+cacheDir+
+				", which offline mode reads instead of https://bcr.bazel.build\n"+
+				"help: run `bz cache download "+tt.missing+"` while online, then retry\n", stderr)
+		})
+	}
+}
+
+func TestSBOMCmd_RegistryErrors(t *testing.T) {
+	const module = `module(name = "app", version = "1.0")
+
+bazel_dep(name = "lib", version = "1.0")
+`
+	tests := []struct {
+		name, query string
+		handler     http.HandlerFunc
+		want        func(registry, modulePath string) string
+	}{
+		{
+			name: "missing source.json",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/modules/lib/1.0/MODULE.bazel" {
+					_, _ = w.Write([]byte(`module(name = "lib", version = "1.0")`))
+					return
+				}
+				http.NotFound(w, r)
+			},
+			want: func(registry, _ string) string {
+				return "registry " + registry + ` has no source.json for module "lib@1.0", so its download location is unknown` +
+					"\nhelp: use a registry with complete entries, or report the missing file to the registry's maintainers"
+			},
+		},
+		{
+			name:    "server error",
+			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+			want: func(registry, _ string) string {
+				return "registry " + registry + ` answered HTTP 502 for MODULE.bazel of module "lib@1.0"` +
+					"\nhelp: check the registry URL and your access to it"
+			},
+		},
+		{
+			name:  "connection dropped",
+			query: "?token=SECRET",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err == nil {
+					_ = conn.Close()
+				}
+			},
+			want: func(registry, modulePath string) string {
+				return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " +
+					registry + `/modules/lib/1.0/MODULE.bazel: Get "` + registry + `/modules/lib/1.0/MODULE.bazel": EOF` +
+					"\nhelp: check that registry " + registry + " is reachable; offline, bz reads its cache instead (--offline)"
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := setupSBOMTest(t, module)
+			server := httptest.NewServer(tt.handler)
+			t.Cleanup(server.Close)
+			host := strings.TrimPrefix(server.URL, "http://")
+			resetSBOMFlags()
+			cli.Global.Registry = "http://ci:SECRET@" + host + tt.query
+			t.Cleanup(resetSBOMFlags)
+
+			err := sbomCmd.RunE(sbomCmd, []string{})
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want("http://"+host, filepath.Join(tmpDir, "MODULE.bazel")), err.Error())
+			assert.NotContains(t, err.Error(), "SECRET")
+		})
+	}
+}
+
+func TestUnfetchedOverridesNote(t *testing.T) {
+	const consequence = "  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n"
+	tests := []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"a"}, "note: 1 module uses git_override or archive_override, which bz does not fetch: a\n" + consequence},
+		{[]string{"a", "b"}, "note: 2 modules use git_override or archive_override, which bz does not fetch: a, b\n" + consequence},
+	}
+	for _, tt := range tests {
+		if got := unfetchedOverridesNote(tt.names); got != tt.want {
+			t.Errorf("unfetchedOverridesNote(%q) = %q, want %q", tt.names, got, tt.want)
+		}
+	}
+}
+
+func TestSBOMCmd_BazelVersion(t *testing.T) {
+	tests := []struct {
+		name, bazelversion, env, flag string
+		want, wantNote, wantErr       string
+	}{
+		{name: "no version", want: "rules_java@7.0.0"},
+		{name: ".bazelversion", bazelversion: "8.4.0\n", want: "rules_java@8.14.0"},
+		{name: "USE_BAZEL_VERSION beats .bazelversion", bazelversion: "latest\n", env: "8.4.0", want: "rules_java@8.14.0"},
+		{name: "flag beats both", bazelversion: "latest\n", env: "latest", flag: "8.4.0", want: "rules_java@8.14.0"},
+		{
+			name: "unknown version in .bazelversion", bazelversion: "latest\n", want: "rules_java@7.0.0",
+			wantNote: `note: .bazelversion names Bazel "latest", for which bz has no MODULE.tools data (it has 6.6.0 to 9.1.0)` + "\n" +
+				"  bazel_tools' dependencies are left out, so some modules may be listed at lower versions than Bazel selects\n" +
+				"  help: pass --bazel-version with a release such as 9.1.0\n",
+		},
+		{
+			name: "unknown version in the flag", flag: "latest",
+			wantErr: `--bazel-version names Bazel "latest", for which bz has no MODULE.tools data (it has 6.6.0 to 9.1.0)` +
+				"\nhelp: pass a release such as 9.1.0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := setupSBOMTest(t, `module(name = "app", version = "1.0")
+
+bazel_dep(name = "rules_java", version = "7.0.0")
+`)
+			if tt.bazelversion != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bazelversion"), []byte(tt.bazelversion), 0o644))
+			}
+			t.Setenv("USE_BAZEL_VERSION", tt.env)
+			// Bazel 8.4.0's MODULE.tools dependencies, resolved with the
+			// built-in bazel_tools module.
+			registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
+				"rules_java":     {versions: []string{"7.0.0", "8.14.0"}},
+				"rules_license":  {versions: []string{"1.0.0"}},
+				"buildozer":      {versions: []string{"7.1.2"}},
+				"platforms":      {versions: []string{"0.0.11"}},
+				"zlib":           {versions: []string{"1.3.1.bcr.5"}},
+				"rules_proto":    {versions: []string{"7.0.2"}},
+				"bazel_features": {versions: []string{"1.30.0"}},
+				"protobuf":       {versions: []string{"29.0"}},
+				"rules_cc":       {versions: []string{"0.1.1"}},
+				"rules_python":   {versions: []string{"0.40.0"}},
+				"rules_shell":    {versions: []string{"0.2.0"}},
+			})
+			resetSBOMFlags()
+			sbomBazelVersion = tt.flag
+			cli.Global.Registry = registryDir
+			t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout); sbomCmd.SetErr(os.Stderr) })
+			var out, errOut bytes.Buffer
+			sbomCmd.SetOut(&out)
+			sbomCmd.SetErr(&errOut)
+
+			err := sbomCmd.RunE(sbomCmd, []string{})
+
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			packages, _ := spdxSummary(t, out.Bytes())
+			require.Len(t, packages, 2)
+			assert.Equal(t, tt.want, strings.Fields(packages[1])[0])
+			assert.Equal(t, tt.wantNote, errOut.String())
+		})
+	}
 }

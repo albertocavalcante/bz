@@ -471,6 +471,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
 | `--include-dev` | Include the root module's `dev_dependency` modules (default: false) |
+| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 | `--registry` | Registry URL |
 
 **Supported formats:**

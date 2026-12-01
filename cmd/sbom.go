@@ -8,19 +8,20 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
-	"strconv"
+	"regexp"
 	"strings"
 	"time"
 
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
+	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/sbom"
@@ -31,6 +32,7 @@ var (
 	sbomOutput            string
 	sbomIncludeTransitive bool
 	sbomIncludeDev        bool
+	sbomBazelVersion      string
 )
 
 const (
@@ -43,13 +45,15 @@ var sbomCmd = &cobra.Command{
 	Short: "Generate Software Bill of Materials",
 	Long: `Generate a Software Bill of Materials (SBOM) for your Bazel module.
 
-The SBOM lists the module versions Bazel's module resolution selects for your
-MODULE.bazel (minimal version selection over the registry), with each module's
-dependency edges and its download location from the registry's source.json.
-Resolution is static: module extensions are not evaluated. Your module's
-dev_dependency modules are left out unless --include-dev is set; a plain
-bazel build resolves them too. Licenses and copyright are NOASSERTION: bz does
-not read them yet.
+The SBOM lists the module versions selected for your MODULE.bazel by minimal
+version selection over the registry, with each module's dependency edges and
+its download location from the registry's source.json. Resolution is static:
+module extensions are not evaluated. The modules Bazel's built-in bazel_tools
+requires take part only when bz knows the Bazel release (--bazel-version,
+USE_BAZEL_VERSION or .bazelversion); without it, some modules may be listed at
+lower versions than Bazel selects. Your module's dev_dependency modules are
+left out unless --include-dev is set; a plain bazel build resolves them too.
+Licenses and copyright are NOASSERTION: bz does not read them yet.
 
 bz does not fetch git_override or archive_override sources, so their
 dependencies are missing; a note on stderr names those modules. In offline
@@ -73,7 +77,8 @@ Examples:
   bz sbom --output=sbom.json
   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom
   bz sbom --include-transitive=false
-  bz sbom --include-dev`,
+  bz sbom --include-dev
+  bz sbom --bazel-version=8.4.0`,
 	RunE:          runSBOM,
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -84,6 +89,8 @@ func configureSBOMCmd() {
 	sbomCmd.Flags().StringVar(&sbomOutput, "output", "", "Output file path (default: stdout)")
 	sbomCmd.Flags().BoolVar(&sbomIncludeTransitive, "include-transitive", true, "Include transitive dependencies")
 	sbomCmd.Flags().BoolVar(&sbomIncludeDev, "include-dev", false, "Include the root module's dev_dependency modules")
+	sbomCmd.Flags().StringVar(&sbomBazelVersion, "bazel-version", "",
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
 	rootCmd.AddCommand(sbomCmd)
 }
 
@@ -136,6 +143,13 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if sbomIncludeDev {
 		opts = append(opts, gobzlmod.WithDevDeps())
 	}
+	bazelVersion, bazelNote, err := resolveBazelVersion(filepath.Dir(f.Path))
+	if err != nil {
+		return err
+	}
+	if bazelVersion != "" {
+		opts = append(opts, gobzlmod.WithBazelVersion(bazelVersion))
+	}
 	// With these options the resolver's only warnings are about unfetched
 	// overrides, which unfetchedOverridesNote reports from UnfetchedOverrides.
 	result, err := gobzlmod.Resolve(cmdutil.CommandContext(cmd), gobzlmod.FileSource(f.Path), opts...)
@@ -158,9 +172,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if note := unfetchedOverridesNote(result.UnfetchedOverrides); note != "" {
-		fmt.Fprint(cmd.ErrOrStderr(), note)
-	}
+	fmt.Fprint(cmd.ErrOrStderr(), bazelNote+unfetchedOverridesNote(result.UnfetchedOverrides))
 
 	if sbomOutput == "" {
 		return cmdutil.WriteJSON(cmd.OutOrStdout(), doc)
@@ -215,7 +227,42 @@ func withoutPath(err error) error {
 	return err
 }
 
-// collectTransitiveDeps recursively collects all transitive dependencies.
+// resolveBazelVersion picks the Bazel release whose MODULE.tools dependencies
+// (those of the built-in bazel_tools module) take part in selection, in
+// Bazelisk's order: --bazel-version, USE_BAZEL_VERSION, then the first line
+// of .bazelversion in the workspace. Without one they are left out; a
+// version bz has no MODULE.tools data for gives a note, or an error for the
+// flag.
+func resolveBazelVersion(workspace string) (version, note string, err error) {
+	version, source := sbomBazelVersion, "--bazel-version"
+	if version == "" {
+		version, source = os.Getenv("USE_BAZEL_VERSION"), "USE_BAZEL_VERSION"
+	}
+	if version == "" {
+		data, err := os.ReadFile(filepath.Join(workspace, ".bazelversion"))
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", "", nil
+		}
+		if err != nil {
+			return "", "", fmt.Errorf("read .bazelversion: %w", err)
+		}
+		line, _, _ := strings.Cut(string(data), "\n")
+		version, source = strings.TrimSpace(line), ".bazelversion"
+	}
+	if bazeltools.ClosestVersion(version) != "" {
+		return version, "", nil
+	}
+	known := bazeltools.SupportedVersions()
+	problem := fmt.Sprintf("%s names Bazel %q, for which bz has no MODULE.tools data (it has %s to %s)",
+		source, version, known[0], known[len(known)-1])
+	if source == "--bazel-version" {
+		return "", "", fmt.Errorf("%s\nhelp: pass a release such as %s", problem, known[len(known)-1])
+	}
+	return "", "note: " + problem + "\n" +
+		"  bazel_tools' dependencies are left out, so some modules may be listed at lower versions than Bazel selects\n" +
+		"  help: pass --bazel-version with a release such as " + known[len(known)-1] + "\n", nil
+}
+
 // sbomResolverRegistry returns the registry URL for the resolver and, when
 // the resolver reads bz's cache instead, the cache directory. A file registry
 // needs a file:// URL. In offline mode the implicit default registry is
@@ -254,20 +301,62 @@ func fileURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
 }
 
-// sbomResolveError explains a resolution failure, naming a module the
-// registry or the offline cache does not have.
+// sbomResolveError explains a resolution failure. A registry or cache that
+// lacks a file names the module and the file; anything else is the
+// resolver's error with the registry's credentials and query removed.
 func sbomResolveError(err error, modulePath, registryURL, cacheDir string) error {
-	var missing *gobzlmod.RegistryError
-	if errors.As(err, &missing) && missing.StatusCode == http.StatusNotFound && missing.ModuleName != "" {
-		coordinate := strconv.Quote(missing.ModuleName + "@" + missing.Version)
-		if cacheDir != "" {
-			return fmt.Errorf("module %s is not in the bz cache at %s, which offline mode reads instead of %s\n"+
-				"help: run `bz cache download` while online, then retry", coordinate, cacheDir, registryURL)
+	shown := displayRegistry(registryURL)
+	var regErr *gobzlmod.RegistryError
+	if errors.As(err, &regErr) && regErr.ModuleName != "" {
+		coordinate := regErr.ModuleName + "@" + regErr.Version
+		file := path.Base(regErr.URL)
+		switch {
+		case regErr.StatusCode == http.StatusNotFound && cacheDir != "":
+			return fmt.Errorf("%s of module %q is not in the bz cache at %s, which offline mode reads instead of %s\n"+
+				"help: run `bz cache download %s` while online, then retry", file, coordinate, cacheDir, shown, coordinate)
+		case regErr.StatusCode == http.StatusNotFound && file == registry.SourceFile:
+			return fmt.Errorf("registry %s has no %s for module %q, so its download location is unknown\n"+
+				"help: use a registry with complete entries, or report the missing file to the registry's maintainers",
+				shown, file, coordinate)
+		case regErr.StatusCode == http.StatusNotFound:
+			return fmt.Errorf("module %q is not in registry %s\n"+
+				"help: check its version in %s, or in the module that requires it", coordinate, shown, modulePath)
+		default:
+			return fmt.Errorf("registry %s answered HTTP %d for %s of module %q\n"+
+				"help: check the registry URL and your access to it", shown, regErr.StatusCode, file, coordinate)
 		}
-		return fmt.Errorf("module %s is not in registry %s\n"+
-			"help: check its version in %s, or in the module that requires it", coordinate, bzconfig.RedactURL(registryURL), modulePath)
 	}
-	return fmt.Errorf("cannot resolve the dependencies in %s: %w", modulePath, err)
+	return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
+		"help: check that registry %s is reachable; offline, bz reads its cache instead (--offline)",
+		modulePath, resolverCause(err, registryURL), shown)
+}
+
+// resolverCause is the resolver's error text without credentials or the
+// registry's query, which its URLs embed, and without the resolver's
+// repeated "fetch m@v: fetch m@v from <url>" wording.
+func resolverCause(err error, registryURL string) string {
+	cause := err.Error()
+	if u, perr := url.Parse(registryURL); perr == nil && u.RawQuery != "" {
+		cause = strings.ReplaceAll(cause, "?"+u.RawQuery, "")
+	}
+	cause = urlUserinfo.ReplaceAllString(cause, "$1")
+	return repeatedFetch.ReplaceAllString(cause, "fetch $1 from ")
+}
+
+var (
+	urlUserinfo   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s"]*@`)
+	repeatedFetch = regexp.MustCompile(`fetch (\S+): fetch \S+ from `)
+)
+
+// displayRegistry returns a registry URL without credentials, query or
+// fragment, which can carry tokens; local paths are returned unchanged.
+func displayRegistry(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return bzconfig.RedactURL(raw)
+	}
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String()
 }
 
 // sbomGraph turns the resolved module set into the document graph. Without
@@ -309,14 +398,7 @@ func unfetchedOverridesNote(names []string) string {
 	if len(names) > 1 {
 		count = fmt.Sprintf("%d modules use", len(names))
 	}
-	shown := make([]string, len(names))
-	for i, name := range names {
-		shown[i] = name
-		if coord.ValidateModuleName(name) != nil {
-			shown[i] = strconv.Quote(name)
-		}
-	}
 	return fmt.Sprintf("note: %s git_override or archive_override, which bz does not fetch: %s\n"+
 		"  their dependencies are missing from this SBOM, and other modules may be listed at lower versions than Bazel selects\n",
-		count, strings.Join(shown, ", "))
+		count, strings.Join(names, ", "))
 }
