@@ -6,6 +6,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
 
@@ -171,18 +172,28 @@ func (w *WorkflowValue) String() string {
 // workflowRegistry collects workflows defined in Starlark.
 type workflowRegistry struct {
 	workflows []*WorkflowValue
+	defined   map[string]string // workflow name -> position of its definition
 }
 
 // newWorkflowRegistry creates a new workflow registry.
 func newWorkflowRegistry() *workflowRegistry {
 	return &workflowRegistry{
 		workflows: make([]*WorkflowValue, 0),
+		defined:   make(map[string]string),
 	}
 }
 
-// add adds a workflow to the registry.
-func (r *workflowRegistry) add(w *WorkflowValue) {
+// add adds a workflow to the registry. at is the position of the definition.
+func (r *workflowRegistry) add(w *WorkflowValue, at string) error {
+	if first, ok := r.defined[w.Name]; ok {
+		return bzstarlark.WithHelp(
+			fmt.Errorf("sync.workflow: duplicate workflow name %q (first defined at %s)", w.Name, first),
+			"give each workflow a unique name",
+		)
+	}
+	r.defined[w.Name] = at
 	r.workflows = append(r.workflows, w)
+	return nil
 }
 
 // SetWorkflowRegistry sets the workflow registry on a Starlark thread.
@@ -384,6 +395,15 @@ func mergeTransformsAlias(workflow string, transforms, alias starlark.Value) (st
 	return alias, nil
 }
 
+// registerWorkflow records w on the thread's registry, rejecting duplicate names.
+func registerWorkflow(thread *starlark.Thread, w *WorkflowValue) error {
+	registry, err := getWorkflowRegistry(thread)
+	if err != nil {
+		return err
+	}
+	return registry.add(w, callerPosition(thread).String())
+}
+
 // syncWorkflow creates a sync.workflow configuration and registers it.
 func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("sync.workflow", args, kwargs)
@@ -499,12 +519,9 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		w.Set("transformations", transformsVal)
 	}
 
-	// Register the workflow
-	registry, err := getWorkflowRegistry(thread)
-	if err != nil {
+	if err := registerWorkflow(thread, w); err != nil {
 		return nil, err
 	}
-	registry.add(w)
 
 	return w, nil
 }

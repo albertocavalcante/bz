@@ -1,10 +1,12 @@
 package starlark
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -101,10 +103,10 @@ func (l *Loader) Load(thread *starlark.Thread, module string) (starlark.StringDi
 	// Resolve the module path
 	absPath, err := l.resolvePath(thread, module)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %q: %w", module, err)
+		return nil, err
 	}
 
-	return l.loadFile(absPath)
+	return l.loadFile(thread, absPath)
 }
 
 // resolvePath resolves a module name to an absolute path.
@@ -124,37 +126,31 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 		return filepath.Abs(filepath.Join(baseDir, module))
 	}
 
-	// Try search paths
-	for _, searchPath := range l.searchPaths {
-		candidate := filepath.Join(searchPath, module)
-		if l.fileExists(candidate) {
-			return filepath.Abs(candidate)
-		}
-	}
-
-	// Try relative to current file's directory
+	dirs := slices.Clone(l.searchPaths)
 	if currentFile != "" {
-		baseDir := filepath.Dir(currentFile)
-		candidate := filepath.Join(baseDir, module)
-		if l.fileExists(candidate) {
-			return filepath.Abs(candidate)
-		}
+		dirs = append(dirs, filepath.Dir(currentFile))
 	}
-
-	// Try as absolute path or relative to working directory
-	if filepath.IsAbs(module) {
-		if l.fileExists(module) {
-			return module, nil
-		}
-	} else {
-		candidate, err := filepath.Abs(module)
+	for _, dir := range dirs {
+		candidate, err := filepath.Abs(filepath.Join(dir, module))
 		if err == nil && l.fileExists(candidate) {
 			return candidate, nil
 		}
 	}
 
-	return "", fmt.Errorf("%w: %s", ErrModuleNotFound, module)
+	if filepath.IsAbs(module) && l.fileExists(module) {
+		return module, nil
+	}
+
+	return "", WithHelp(
+		fmt.Errorf("%w: %s (searched %s)", ErrModuleNotFound, module, strings.Join(dirs, ", ")),
+		moduleNotFoundHelp,
+	)
 }
+
+// moduleNotFoundHelp is shown when a load() path does not resolve. The
+// working directory is deliberately not searched: the same config must load
+// the same files wherever bz runs.
+const moduleNotFoundHelp = "the working directory is not searched; put the file next to the loading file or use a path relative to it"
 
 // fileExists checks if a file exists.
 func (l *Loader) fileExists(path string) bool {
@@ -186,7 +182,7 @@ func (l *Loader) toFSPath(absPath string) (string, error) {
 }
 
 // loadFile loads a file by absolute path, using cache and cycle detection.
-func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
+func (l *Loader) loadFile(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
 	l.mu.Lock()
 
 	// Check cache
@@ -198,7 +194,10 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	// Check for cycles
 	if l.loading[absPath] {
 		l.mu.Unlock()
-		return nil, fmt.Errorf("%w: %s", ErrCyclicLoad, absPath)
+		return nil, WithHelp(
+			fmt.Errorf("%w: %s", ErrCyclicLoad, absPath),
+			"remove the load() cycle by moving shared definitions into a third file",
+		)
 	}
 
 	// Mark as loading
@@ -206,7 +205,7 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	l.mu.Unlock()
 
 	// Load the file
-	globals, err := l.doLoad(absPath)
+	globals, err := l.doLoad(thread, absPath)
 
 	// Update cache
 	l.mu.Lock()
@@ -217,18 +216,16 @@ func (l *Loader) loadFile(absPath string) (starlark.StringDict, error) {
 	return globals, err
 }
 
-// doLoad performs the actual file loading.
-func (l *Loader) doLoad(absPath string) (starlark.StringDict, error) {
+// doLoad executes the file on the loading thread so thread-locals, print and
+// the execution step budget carry over into loaded files.
+func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
 	// Read file content
 	src, err := l.readFile(absPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, WithHelp(fmt.Errorf("%w: %s", ErrModuleNotFound, absPath), moduleNotFoundHelp)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", absPath, err)
-	}
-
-	// Create thread for this load
-	thread := &starlark.Thread{
-		Name: absPath,
-		Load: l.Load,
 	}
 
 	// Execute the file

@@ -103,27 +103,3 @@ func TransformFromValue(v *modules.TransformValue) *Transform {
 		Enabled:     v.Enabled,
 	}
 }
-
-// DefaultsFromValue converts a DefaultsValue to a Defaults.
-func DefaultsFromValue(v *modules.DefaultsValue) *Defaults {
-	if v == nil {
-		return nil
-	}
-
-	d := &Defaults{
-		CacheDir: v.CacheDir,
-	}
-
-	if v.Registry != nil {
-		d.Registry = RegistryFromValue(v.Registry)
-	}
-
-	if len(v.FallbackRegistries) > 0 {
-		d.FallbackRegistries = make([]*Registry, len(v.FallbackRegistries))
-		for i, r := range v.FallbackRegistries {
-			d.FallbackRegistries[i] = RegistryFromValue(r)
-		}
-	}
-
-	return d
-}

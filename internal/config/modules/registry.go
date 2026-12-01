@@ -2,9 +2,14 @@ package modules
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 
+	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
 
@@ -97,7 +102,7 @@ func registryHTTP(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 }
 
 // registryFile creates a registry.file configuration.
-func registryFile(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func registryFile(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("registry.file", args, kwargs)
 
 	var path string
@@ -109,7 +114,42 @@ func registryFile(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 	}
 
 	// For file registries, we store the path in the URL field
-	return newRegistryValue(RegistryTypeFile, path), nil
+	resolved, err := resolveRegistryPath(thread, path)
+	if err != nil {
+		return nil, err
+	}
+	return newRegistryValue(RegistryTypeFile, resolved), nil
+}
+
+// resolveRegistryPath expands a leading ~ and anchors relative paths at the
+// directory of the config file that calls registry.file, so the result does
+// not depend on the working directory.
+func resolveRegistryPath(thread *starlark.Thread, path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", bzstarlark.WithHelp(
+				fmt.Errorf("registry.file: cannot expand ~ in %q: %w", path, err),
+				"set HOME or write an absolute path",
+			)
+		}
+		path = filepath.Join(home, path[1:])
+	}
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	if caller := callerPosition(thread); filepath.IsAbs(caller.Filename()) {
+		return filepath.Join(filepath.Dir(caller.Filename()), path), nil
+	}
+	return path, nil
+}
+
+// callerPosition is the source position of the call to the running builtin.
+func callerPosition(thread *starlark.Thread) syntax.Position {
+	if thread.CallStackDepth() < 2 {
+		return syntax.Position{}
+	}
+	return thread.CallFrame(1).Pos
 }
 
 // registryGit creates a registry.git configuration.

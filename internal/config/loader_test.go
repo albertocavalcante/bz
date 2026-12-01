@@ -31,10 +31,6 @@ sync.workflow(
     destination = local,
     modules = ["rules_go"],
 )
-
-config.defaults(
-    registry = bcr,
-)
 `
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
@@ -53,12 +49,6 @@ config.defaults(
 		assert.Equal(t, "file", wf.Destination.Type)
 		assert.Equal(t, "/tmp/registry", wf.Destination.URL)
 		assert.Equal(t, []string{"rules_go"}, wf.Modules)
-
-		// Check defaults
-		require.NotNil(t, cfg.Defaults)
-		require.NotNil(t, cfg.Defaults.Registry)
-		assert.Equal(t, "http", cfg.Defaults.Registry.Type)
-		assert.Equal(t, "https://bcr.bazel.build", cfg.Defaults.Registry.URL)
 	})
 
 	t.Run("workflow with all options", func(t *testing.T) {
@@ -169,12 +159,6 @@ sync.workflow(
     destination = file_reg,
     modules = ["test"],
 )
-
-config.defaults(
-    registry = http_reg,
-    cache_dir = "~/.cache/bz",
-    fallback_registries = [file_reg, git_reg],
-)
 `
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
@@ -183,13 +167,9 @@ config.defaults(
 		cfg, err := loader.Load(configPath)
 		require.NoError(t, err)
 
-		require.NotNil(t, cfg.Defaults)
-		assert.Equal(t, "http", cfg.Defaults.Registry.Type)
-		assert.Equal(t, "~/.cache/bz", cfg.Defaults.CacheDir)
-		require.Len(t, cfg.Defaults.FallbackRegistries, 2)
-		assert.Equal(t, "file", cfg.Defaults.FallbackRegistries[0].Type)
-		assert.Equal(t, "git", cfg.Defaults.FallbackRegistries[1].Type)
-		assert.Equal(t, "main", cfg.Defaults.FallbackRegistries[1].Branch)
+		require.Len(t, cfg.Workflows, 1)
+		assert.Equal(t, "http", cfg.Workflows[0].Origin.Type)
+		assert.Equal(t, "file", cfg.Workflows[0].Destination.Type)
 	})
 
 	t.Run("git registry with ref", func(t *testing.T) {
@@ -481,11 +461,6 @@ func TestConvertFunctions(t *testing.T) {
 		assert.Nil(t, TransformFromValue(nil))
 	})
 
-	t.Run("DefaultsFromValue nil", func(t *testing.T) {
-		t.Parallel()
-		assert.Nil(t, DefaultsFromValue(nil))
-	})
-
 	t.Run("AuthFromValue basic", func(t *testing.T) {
 		t.Parallel()
 		av := &modules.AuthValue{
@@ -556,4 +531,14 @@ sync.workflow(
 		require.NoError(t, err)
 		require.Len(t, cfg.Workflows, 1)
 	})
+}
+
+func TestLoader_RemovedConfigDefaultsHasHelp(t *testing.T) {
+	t.Parallel()
+	configPath := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(configPath, []byte("x = 1\nconfig.defaults(cache_dir = \"/tmp\")\n"), 0o644))
+
+	_, err := NewLoader().Load(configPath)
+
+	require.EqualError(t, err, "executing config file: "+configPath+":2:1: undefined: config\n  help: config.defaults() was removed; set defaults in .bzconfig.toml")
 }

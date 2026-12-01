@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
@@ -34,6 +35,9 @@ type Error struct {
 
 	// Source is the source line content, if available.
 	Source string
+
+	// Help is a one-line suggestion for fixing the problem.
+	Help string
 }
 
 // Error implements the error interface.
@@ -59,6 +63,11 @@ func (e *Error) Error() string {
 		}
 	}
 
+	if e.Help != "" {
+		b.WriteString("\n  help: ")
+		b.WriteString(e.Help)
+	}
+
 	return b.String()
 }
 
@@ -67,22 +76,44 @@ func (e *Error) Unwrap() error {
 	return e.Cause
 }
 
-// WrapError wraps a Starlark error with source context when possible.
+type helpError struct {
+	err  error
+	help string
+}
+
+func (e *helpError) Error() string { return e.err.Error() }
+func (e *helpError) Unwrap() error { return e.err }
+
+// WithHelp attaches a one-line fix suggestion that WrapError shows to the user.
+func WithHelp(err error, help string) error {
+	return &helpError{err: err, help: help}
+}
+
+// stepLimitMessage is the text go.starlark.net reports when
+// Thread.SetMaxExecutionSteps is exceeded (starlark/interp.go, Thread.Cancel).
+const stepLimitMessage = "Starlark computation cancelled: too many steps" //nolint:misspell // upstream spelling
+
+// WrapError wraps a Starlark error with its source position and a help line.
 func WrapError(err error) error {
 	if err == nil {
 		return nil
 	}
 
-	// Handle Starlark evaluation errors
+	var wrapped *Error
+	if errors.As(err, &wrapped) {
+		return wrapped
+	}
+
 	var evalErr *starlark.EvalError
 	if errors.As(err, &evalErr) {
 		return &Error{
+			Pos:     innermostPosition(evalErr.CallStack),
 			Message: evalErr.Msg,
 			Cause:   err,
+			Help:    helpFor(err, evalErr.Msg),
 		}
 	}
 
-	// Handle syntax errors
 	var syntaxErr syntax.Error
 	if errors.As(err, &syntaxErr) {
 		return &Error{
@@ -92,8 +123,46 @@ func WrapError(err error) error {
 		}
 	}
 
-	// Return original error if not a Starlark-specific error
+	var resolveErrs resolve.ErrorList
+	if errors.As(err, &resolveErrs) && len(resolveErrs) > 0 {
+		return &Error{
+			Pos:     resolveErrs[0].Pos,
+			Message: resolveErrs[0].Msg,
+			Cause:   err,
+		}
+	}
+
 	return err
+}
+
+func innermostPosition(stack starlark.CallStack) syntax.Position {
+	for i := range stack {
+		if pos := stack.At(i).Pos; pos.Line > 0 {
+			return pos
+		}
+	}
+	return syntax.Position{}
+}
+
+// stackOverflowMessage is the error go.starlark.net returns when the call
+// depth limit is exceeded (starlark/interp.go, CallInternal).
+const stackOverflowMessage = "Starlark stack overflow"
+
+// helpFor matches whole messages so a script's own fail("...") text cannot
+// trigger runtime-limit help. The step-limit position is the frame PC mapped
+// through the line table, which records only some instructions, so the line
+// can lag where execution stopped.
+func helpFor(err error, msg string) string {
+	var h *helpError
+	switch {
+	case errors.As(err, &h):
+		return h.help
+	case msg == stepLimitMessage:
+		return "the script ran past the execution step limit; look for an unbounded loop or runaway recursion near this location"
+	case msg == stackOverflowMessage:
+		return "a function calls itself without end; add a base case"
+	}
+	return ""
 }
 
 // FormatError formats any error with improved readability.

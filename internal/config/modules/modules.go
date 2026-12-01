@@ -13,7 +13,6 @@ func All() map[string]starlark.StringDict {
 		"registry": RegistryModule(),
 		"auth":     AuthModule(),
 		"sync":     SyncModule(),
-		"config":   ConfigModule(),
 	}
 }
 

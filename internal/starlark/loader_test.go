@@ -81,7 +81,7 @@ tags = ["go", "starlark"]
 
 	l := NewLoader(WithFS(fsys, "/"))
 
-	globals, err := l.loadFile("/config.star")
+	globals, err := l.loadFile(&starlark.Thread{}, "/config.star")
 	require.NoError(t, err)
 
 	name, ok := globals["name"].(starlark.String)
@@ -116,7 +116,7 @@ func TestLoader_LoadFile_WithPredeclared(t *testing.T) {
 		WithLoaderPredeclared(predeclared),
 	)
 
-	globals, err := l.loadFile("/use_predeclared.star")
+	globals, err := l.loadFile(&starlark.Thread{}, "/use_predeclared.star")
 	require.NoError(t, err)
 
 	result, ok := globals["result"].(starlark.Int)
@@ -136,7 +136,7 @@ func TestLoader_LoadFile_SyntaxError(t *testing.T) {
 
 	l := NewLoader(WithFS(fsys, "/"))
 
-	_, err := l.loadFile("/bad.star")
+	_, err := l.loadFile(&starlark.Thread{}, "/bad.star")
 	require.Error(t, err)
 
 	// Should be wrapped as our Error type
@@ -155,7 +155,7 @@ func TestLoader_LoadFile_RuntimeError(t *testing.T) {
 
 	l := NewLoader(WithFS(fsys, "/"))
 
-	_, err := l.loadFile("/runtime.star")
+	_, err := l.loadFile(&starlark.Thread{}, "/runtime.star")
 	require.Error(t, err)
 }
 
@@ -165,7 +165,7 @@ func TestLoader_LoadFile_FileNotFound(t *testing.T) {
 	fsys := fstest.MapFS{}
 	l := NewLoader(WithFS(fsys, "/"))
 
-	_, err := l.loadFile("/nonexistent.star")
+	_, err := l.loadFile(&starlark.Thread{}, "/nonexistent.star")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nonexistent.star")
 }
@@ -183,12 +183,12 @@ func TestLoader_Cache_SameFileLoadedOnce(t *testing.T) {
 	l := NewLoader(WithFS(fsys, "/"))
 
 	// First load
-	globals1, err := l.loadFile("/cached.star")
+	globals1, err := l.loadFile(&starlark.Thread{}, "/cached.star")
 	require.NoError(t, err)
 	loadCount++
 
 	// Second load should return cached result
-	globals2, err := l.loadFile("/cached.star")
+	globals2, err := l.loadFile(&starlark.Thread{}, "/cached.star")
 	require.NoError(t, err)
 
 	// Same globals object should be returned
@@ -213,11 +213,11 @@ func TestLoader_Cache_ErrorIsCached(t *testing.T) {
 	l := NewLoader(WithFS(fsys, "/"))
 
 	// First load fails
-	_, err1 := l.loadFile("/err.star")
+	_, err1 := l.loadFile(&starlark.Thread{}, "/err.star")
 	require.Error(t, err1)
 
 	// Second load should return the same cached error
-	_, err2 := l.loadFile("/err.star")
+	_, err2 := l.loadFile(&starlark.Thread{}, "/err.star")
 	require.Error(t, err2)
 	assert.Equal(t, err1.Error(), err2.Error())
 }
@@ -233,7 +233,7 @@ func TestLoader_ClearCache_WithLoadedFile(t *testing.T) {
 
 	l := NewLoader(WithFS(fsys, "/"))
 
-	_, err := l.loadFile("/clear.star")
+	_, err := l.loadFile(&starlark.Thread{}, "/clear.star")
 	require.NoError(t, err)
 
 	l.mu.Lock()
@@ -257,7 +257,7 @@ func TestLoader_CycleDetection_SimulatedCycle(t *testing.T) {
 	l.loading["/cycle.star"] = true
 	l.mu.Unlock()
 
-	_, err := l.loadFile("/cycle.star")
+	_, err := l.loadFile(&starlark.Thread{}, "/cycle.star")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrCyclicLoad)
 	assert.Contains(t, err.Error(), "/cycle.star")
@@ -283,7 +283,7 @@ func TestLoader_ThreadSafety(t *testing.T) {
 		wg.Add(1)
 		go func(idx int, file string) {
 			defer wg.Done()
-			_, errs[idx] = l.loadFile(file)
+			_, errs[idx] = l.loadFile(&starlark.Thread{}, file)
 		}(i, f)
 	}
 
@@ -310,7 +310,7 @@ func TestLoader_Cache_SequentialSameFile(t *testing.T) {
 
 	// Load the same file multiple times sequentially
 	for i := 0; i < 5; i++ {
-		globals, err := l.loadFile("/shared.star")
+		globals, err := l.loadFile(&starlark.Thread{}, "/shared.star")
 		require.NoError(t, err, "load attempt %d failed", i)
 
 		x, ok := globals["x"].(starlark.Int)
@@ -348,7 +348,7 @@ func TestLoader_ConcurrentLoadDifferentFiles_NoRace(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			name := "/file" + string(rune('a'+idx)) + ".star"
-			_, _ = l.loadFile(name)
+			_, _ = l.loadFile(&starlark.Thread{}, name)
 		}(i)
 	}
 	wg.Wait()

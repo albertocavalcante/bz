@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,19 +69,28 @@ func (l *Loader) Load(filename string) (*Config, error) {
 	// Create interpreter with all bz modules and builtins
 	interp := l.createInterpreter()
 
-	// Set up thread-local storage for workflows and config defaults
+	// Set up thread-local storage for workflows
 	thread := interp.Thread()
 	modules.SetWorkflowRegistry(thread)
-	modules.SetConfigDefaults(thread)
 
 	// Execute the file
 	_, err := interp.ExecFile(absPath)
 	if err != nil {
-		return nil, fmt.Errorf("executing config file: %w", err)
+		return nil, fmt.Errorf("executing config file: %w", withRemovedConfigHelp(err))
 	}
 
 	// Extract configuration from thread-local storage
 	return l.extractConfig(thread), nil
+}
+
+// withRemovedConfigHelp explains the error a config file gets when it still
+// calls the removed config.defaults().
+func withRemovedConfigHelp(err error) error {
+	var se *bzstarlark.Error
+	if errors.As(err, &se) && se.Message == "undefined: config" && se.Help == "" {
+		se.Help = "config.defaults() was removed; set defaults in .bzconfig.toml"
+	}
+	return err
 }
 
 // LoadDefault loads from default locations:
@@ -147,12 +157,6 @@ func (l *Loader) extractConfig(thread *starlark.Thread) *Config {
 		for i, wf := range workflows {
 			cfg.Workflows[i] = WorkflowFromValue(wf)
 		}
-	}
-
-	// Extract config defaults using the module helper
-	defaults := modules.GetConfigDefaults(thread)
-	if defaults != nil {
-		cfg.Defaults = DefaultsFromValue(defaults)
 	}
 
 	return cfg
