@@ -171,6 +171,10 @@ With `--ecosystem`, `summary.ecosystem` holds the forced ecosystem.
 
 The `bz mod licenses` command helps you understand and enforce license policies for your dependencies.
 
+<Aside type="caution">
+The Bazel Central Registry provides no license data: its `source.json` files have no license field. Against the BCR every module is `Unknown` today. bz reads a `license` key from `source.json`, which is specific to bz and only present in registries that add it. Treat the examples below as what you would see with such a registry.
+</Aside>
+
 ### List All Licenses
 
 ```bash
@@ -216,8 +220,8 @@ bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0
 
 If a denied license is found:
 ```
-license policy violation:
-  - protobuf@25.3: GPL-3.0
+license policy violation: 1 of 4 modules failed the check
+  - protobuf@25.3: "GPL-3.0" (denied by --deny)
 ```
 Exit code: 1
 </TabItem>
@@ -229,10 +233,12 @@ bz mod licenses --check --allow=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause
 
 If an unlisted license is found:
 ```
-license policy violation:
-  - custom_module@1.0.0: Proprietary
+license policy violation: 1 of 4 modules failed the check
+  - custom_module@1.0.0: "Proprietary" (not allowed by --allow)
 ```
 Exit code: 1
+
+`--allow` and `--deny` compare single SPDX license identifiers. A compound or unrecognised value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not evaluated" instead of being guessed at.
 </TabItem>
 </Tabs>
 
@@ -241,8 +247,10 @@ Exit code: 1
 ```yaml
 # GitHub Actions
 - name: License check
-  run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0
+  run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0 --allow-unknown
 ```
+
+`--check` fails on `Unknown` licenses and on modules whose `source.json` could not be read. Add `--allow-unknown` only when you accept modules with no license data, as with the BCR; the pass message then says how many were not evaluated.
 
 ### Common License Identifiers
 
@@ -258,7 +266,7 @@ Exit code: 1
 | Mozilla Public License 2.0 | `MPL-2.0` |
 
 <Aside type="tip">
-License information comes from the registry's `source.json` files. If a module shows "Unknown", the registry may not have license metadata for that version.
+License information comes from a `license` key in the registry's `source.json` files; the Bazel Central Registry does not provide it. A module shows "Unknown" when `source.json` has no license and "unchecked" when it could not be fetched or parsed; any unchecked module makes the command exit 1.
 </Aside>
 
 ---
@@ -482,7 +490,7 @@ jobs:
 
       - name: License compliance
         if: ${{ !cancelled() }}
-        run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0
+        run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0 --allow-unknown
 
       - name: Generate SBOM
         if: ${{ !cancelled() }}

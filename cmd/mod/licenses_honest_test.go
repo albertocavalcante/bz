@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -61,38 +60,31 @@ func removeSource(module, version string) func(string) {
 	}
 }
 
-func TestLicensesCmd_CheckExpressions(t *testing.T) {
+func TestLicensesCmd_CheckEvaluatesOnlySingleIdentifiers(t *testing.T) {
+	const help = "\nhelp: --allow and --deny compare single SPDX license identifiers such as MIT; evaluate compound expressions by hand"
 	tests := []struct {
-		name         string
-		license      string
-		allow, deny  string
-		wantProblem  string
-		wantViolated bool
+		license, allow, deny string
+		want                 string // exact error, empty when the check passes
 	}{
-		{"deny matches single id", "GPL-3.0", "", "GPL-3.0", "denied by --deny", true},
-		{"deny matches inside OR", "Apache-2.0 OR MIT", "", "MIT", "denied by --deny", true},
-		{"deny matches inside AND", "Apache-2.0 AND GPL-3.0", "", "gpl-3.0", "denied by --deny", true},
-		{"deny no match", "Apache-2.0 OR MIT", "", "GPL-3.0", "", false},
-		{"allow satisfied by one OR branch", "GPL-3.0 OR MIT", "MIT", "", "", false},
-		{"allow needs every AND term", "MIT AND GPL-3.0", "MIT", "", "not allowed by --allow", true},
-		{"allow with parentheses", "(MIT OR GPL-3.0) AND Apache-2.0", "MIT,Apache-2.0", "", "", false},
-		{"WITH exception falls back to base id", "GPL-2.0 WITH Classpath-exception-2.0", "GPL-2.0", "", "", false},
-		{"not an SPDX expression", "see LICENSE file", "MIT", "", "not a valid SPDX expression: unexpected LICENSE", true},
-		{"unbalanced parenthesis", "(MIT", "MIT", "", "not a valid SPDX expression: missing )", true},
+		{"GPL-3.0", "", "gpl-3.0", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-3.0\" (denied by --deny)"},
+		{"MIT", "MIT,Apache-2.0", "", ""},
+		{"GPL-3.0", "MIT", "", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-3.0\" (not allowed by --allow)"},
+		{"Apache-2.0 OR MIT", "", "MIT", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"Apache-2.0 OR MIT\" (" + reasonNotEvaluated + ")" + help},
+		{"GPL-2.0+", "GPL-2.0", "", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-2.0+\" (" + reasonNotEvaluated + ")" + help},
+		{"MIT/Apache-2.0", "MIT", "", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"MIT/Apache-2.0\" (" + reasonNotEvaluated + ")" + help},
+		{"GPL-3.0,MIT", "", "GPL-3.0", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-3.0,MIT\" (" + reasonNotEvaluated + ")" + help},
+		{"AND", "AND", "", "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"AND\" (" + reasonNotEvaluated + ")" + help},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, stderr, err := runLicensesCmd(t,
+		t.Run(tt.license, func(t *testing.T) {
+			_, _, err := runLicensesCmd(t,
 				map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: tt.license}},
 				nil, licensesRun{check: true, allow: tt.allow, deny: tt.deny})
-			if !tt.wantViolated {
+			if tt.want == "" {
 				require.NoError(t, err)
-				assert.Empty(t, stderr)
 				return
 			}
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "m@1.0")
-			assert.Contains(t, err.Error(), "("+tt.wantProblem+")")
+			require.EqualError(t, err, tt.want)
 		})
 	}
 }
@@ -105,12 +97,19 @@ func TestLicensesCmd_UnknownFailsCheckUnlessAccepted(t *testing.T) {
 
 	_, _, err := runLicensesCmd(t, mods, nil, licensesRun{check: true, deny: "GPL-3.0"})
 	require.EqualError(t, err, "license policy violation: 1 of 2 modules failed the check\n"+
-		"  - nolicen@1.0: Unknown (license unknown; pass --allow-unknown to accept)")
+		"  - nolicen@1.0: \"Unknown\" (license unknown; pass --allow-unknown to accept)")
 
 	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{check: true, deny: "GPL-3.0", allowUnknown: true})
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "1 of 2 module licenses satisfy the policy; 1 Unknown accepted by --allow-unknown")
-	assert.NotContains(t, stdout, "All")
+	assert.Equal(t, "\u2713 1 of 2 module licenses satisfy the policy; 1 Unknown accepted by --allow-unknown\n", stdout)
+}
+
+func TestLicensesCmd_AllUnknownAcceptedIsNotReportedAsSatisfied(t *testing.T) {
+	stdout, _, err := runLicensesCmd(t,
+		map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, nil,
+		licensesRun{check: true, deny: "GPL-3.0", allowUnknown: true})
+	require.NoError(t, err)
+	assert.Equal(t, "No licenses were evaluated: all 1 modules are Unknown (accepted by --allow-unknown)\n", stdout)
 }
 
 func TestLicensesCmd_LookupFailureIsUncheckedNotUnknown(t *testing.T) {
@@ -126,15 +125,13 @@ func TestLicensesCmd_LookupFailureIsUncheckedNotUnknown(t *testing.T) {
 		require.EqualError(t, err, "could not check the license of 1 of 3 modules")
 		assert.Contains(t, stdout, "broken  1.0      unchecked")
 		assert.Contains(t, stdout, "nolic   1.0      Unknown")
-		assert.Contains(t, stdout, "1 of 3 modules unchecked")
-		assert.Contains(t, stdout, "broken@1.0: fetch source.json:")
+		assert.Contains(t, stdout, "\nunchecked (license lookup failed):\n  broken@1.0: fetch source.json:")
+		assert.NotContains(t, stdout, "1 of 3", "the count belongs to the error, not to stdout")
 	})
 
 	t.Run("list json", func(t *testing.T) {
-		stdout, stderr, err := runLicensesCmd(t, mods, damage, licensesRun{json: true})
-		require.Error(t, err)
-		assert.True(t, cmdutil.IsAlreadyReported(err))
-		assert.Equal(t, "Error: could not check the license of 1 of 3 modules\n", stderr)
+		stdout, _, err := runLicensesCmd(t, mods, damage, licensesRun{json: true})
+		require.EqualError(t, err, "could not check the license of 1 of 3 modules")
 
 		var got LicensesOutput
 		require.NoError(t, json.Unmarshal([]byte(stdout), &got))
@@ -145,16 +142,32 @@ func TestLicensesCmd_LookupFailureIsUncheckedNotUnknown(t *testing.T) {
 		assert.Empty(t, got.Modules[0].License)
 		assert.NotEmpty(t, got.Modules[0].Error)
 		assert.Equal(t, "Unknown", got.Modules[2].License)
-		assert.Empty(t, got.Modules[2].Error)
 	})
 
 	t.Run("check fails even with allow-unknown", func(t *testing.T) {
 		stdout, _, err := runLicensesCmd(t, mods, damage, licensesRun{check: true, allow: "MIT", allowUnknown: true})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "1 of 3 modules failed the check")
-		assert.Contains(t, err.Error(), "broken@1.0: license lookup failed: fetch source.json:")
-		assert.NotContains(t, stdout, "satisfy")
+		assert.Contains(t, err.Error(), "license policy violation: 1 of 3 modules failed the check\n  - broken@1.0: license lookup failed: fetch source.json:")
+		assert.Empty(t, stdout)
 	})
+
+	t.Run("all unchecked prints no empty summary", func(t *testing.T) {
+		stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"broken": {Versions: []string{"1.0"}, License: "MIT"}}, damage, licensesRun{})
+		require.Error(t, err)
+		assert.NotContains(t, stdout, "Summary:")
+	})
+}
+
+func TestLicensesCmd_NonStringLicenseIsUnchecked(t *testing.T) {
+	damage := func(registryDir string) {
+		path := filepath.Join(registryDir, "modules", "m", "1.0", "source.json")
+		require.NoError(t, os.WriteFile(path, []byte(`{"license": ["MIT"]}`), 0o644))
+	}
+	stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, damage, licensesRun{json: true})
+	require.EqualError(t, err, "could not check the license of 1 of 1 modules")
+	var got LicensesOutput
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	assert.Equal(t, "source.json: license is not a string", got.Modules[0].Error)
 }
 
 func TestLicensesCmd_JSONComposesWithSummaryAndCheck(t *testing.T) {
@@ -165,19 +178,37 @@ func TestLicensesCmd_JSONComposesWithSummaryAndCheck(t *testing.T) {
 
 	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, summary: true})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1}}`, stdout)
+	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0}`, stdout)
 
-	stdout, stderr, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, deny: "GPL-3.0"})
-	require.Error(t, err)
-	assert.True(t, cmdutil.IsAlreadyReported(err))
-	assert.Equal(t, "Error: license policy violation: 1 of 2 modules failed the check\n  - b@1.0: GPL-3.0 (denied by --deny)\n", stderr)
+	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, deny: "GPL-3.0"})
+	require.EqualError(t, err, "license policy violation: 1 of 2 modules failed the check\n  - b@1.0: \"GPL-3.0\" (denied by --deny)")
 	assert.JSONEq(t, `{
 		"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],
 		"summary":{"MIT":1,"GPL-3.0":1},
-		"check":{"passed":false,"total":2,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
+		"unchecked":0,
+		"check":{"passed":false,"total":2,"unknown_accepted":0,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
 	}`, stdout)
 
 	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, summary: true, allow: "MIT,GPL-3.0"})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"check":{"passed":true,"total":2}}`, stdout)
+	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"violations":[]}}`, stdout)
+}
+
+func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
+	for _, o := range []licensesRun{
+		{json: true},
+		{json: true, summary: true},
+		{json: true, check: true, deny: "GPL-3.0"},
+	} {
+		stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{}, nil, o)
+		require.NoError(t, err)
+		switch {
+		case o.check:
+			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"check":{"passed":true,"total":0,"unknown_accepted":0,"violations":[]}}`, stdout)
+		case o.summary:
+			assert.JSONEq(t, `{"summary":{},"unchecked":0}`, stdout)
+		default:
+			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0}`, stdout)
+		}
+	}
 }

@@ -6,14 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"text/tabwriter"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
@@ -34,16 +34,16 @@ var licensesCmd = &cobra.Command{
 	Short: "Show license information for dependencies",
 	Long: `Display license information for all dependencies in MODULE.bazel.
 
-Fetches the license field of each registry source.json. A module whose
-source.json has no license is "Unknown"; a module whose source.json could not
-be fetched or parsed is "unchecked". The Bazel Central Registry does not
-publish license data, so expect Unknown there.
+Reads the "license" key of each registry source.json. That key is specific to
+bz: the Bazel Central Registry does not publish license data, so against it
+every module is Unknown. A module is "unchecked" when its source.json could
+not be fetched or parsed, or its license value is not a string.
 
 Use --check with --allow or --deny to verify license compliance. The check
 fails when any module is unchecked, and when any license is Unknown unless
---allow-unknown is given. SPDX expressions are understood: --allow is met when
-some choice of OR alternatives is allowed (every AND term must be), and --deny
-matches any identifier that appears in the expression.
+--allow-unknown is given. --allow and --deny compare single SPDX license
+identifiers such as MIT; a compound or unrecognised expression is reported as
+not evaluated and fails the check.
 
 --json composes with --check and --summary: the same facts are emitted as one
 JSON document, and a failed check still exits non-zero.
@@ -83,19 +83,20 @@ type LicensesOutput struct {
 }
 
 // LicensesSummary is the whole document under --summary. Unchecked counts
-// modules whose lookup failed.
+// modules whose lookup failed; modules in that state are not in Summary.
 type LicensesSummary struct {
-	Summary   map[string]int `json:"summary,omitempty"`
-	Unchecked int            `json:"unchecked,omitempty"`
+	Summary   map[string]int `json:"summary"`
+	Unchecked int            `json:"unchecked"`
 	Check     *CheckResult   `json:"check,omitempty"`
 }
 
 // CheckResult is the outcome of --check.
 type CheckResult struct {
-	Passed          bool        `json:"passed"`
-	Total           int         `json:"total"`
-	UnknownAccepted int         `json:"unknown_accepted,omitempty"`
-	Violations      []Violation `json:"violations,omitempty"`
+	Passed bool `json:"passed"`
+	Total  int  `json:"total"`
+	// UnknownAccepted counts Unknown modules let through by --allow-unknown.
+	UnknownAccepted int         `json:"unknown_accepted"`
+	Violations      []Violation `json:"violations"`
 }
 
 // Violation is a module that fails the policy.
@@ -122,24 +123,21 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if len(f.Deps) == 0 {
-		if licensesJSON {
-			return cmdutil.WriteJSON(cmd.OutOrStdout(), LicensesOutput{Modules: []ModuleLicense{}})
-		}
+	if len(f.Deps) == 0 && !licensesJSON {
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found.")
 		return err
 	}
 
-	ctx := cmdutil.CommandContext(cmd)
-
-	reg, err := createNetworkAwareRegistry()
-	if err != nil {
-		return err
+	licenses := []ModuleLicense{}
+	if len(f.Deps) > 0 {
+		reg, err := createNetworkAwareRegistry()
+		if err != nil {
+			return err
+		}
+		licenses = collectLicenses(cmdutil.CommandContext(cmd), reg, f)
 	}
 
-	licenses := collectLicenses(ctx, reg, f)
 	out := cmd.OutOrStdout()
-
 	summary := LicensesSummary{Summary: buildSummary(licenses), Unchecked: countUnchecked(licenses)}
 	if licensesCheck {
 		summary.Check = checkLicenses(licenses)
@@ -157,24 +155,19 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	var failure error
 	switch {
 	case summary.Check != nil && !summary.Check.Passed:
-		failure = errors.New(violationMessage(summary.Check))
+		return errors.New(violationMessage(summary.Check))
 	case summary.Check == nil && summary.Unchecked > 0:
-		failure = fmt.Errorf("could not check the license of %d of %d modules", summary.Unchecked, len(licenses))
+		return fmt.Errorf("could not check the license of %d of %d modules", summary.Unchecked, len(licenses))
 	}
-	if failure != nil && licensesJSON {
-		fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+failure.Error())
-		return cmdutil.AlreadyReported(failure)
-	}
-	return failure
+	return nil
 }
 
 func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary) error {
 	if r.Check != nil {
 		if r.Check.Passed {
-			fmt.Fprintln(w, cli.Success(passMessage(r.Check)))
+			fmt.Fprintln(w, passMessage(r.Check))
 		}
 		return nil
 	}
@@ -189,10 +182,10 @@ func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary)
 		return err
 	}
 	if r.Unchecked > 0 {
-		fmt.Fprintf(w, "\n%d of %d modules unchecked: the license lookup failed.\n", r.Unchecked, len(licenses))
+		fmt.Fprintln(w, "\nunchecked (license lookup failed):")
 		for _, m := range licenses {
 			if m.Error != "" {
-				fmt.Fprintf(w, "  %s@%s: %s\n", safe(m.Name), safe(m.Version), safe(m.Error))
+				fmt.Fprintf(w, "  %s@%s: %s\n", bzconfig.DisplayPath(m.Name), bzconfig.DisplayPath(m.Version), bzconfig.DisplayPath(m.Error))
 			}
 		}
 	}
@@ -200,22 +193,30 @@ func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary)
 }
 
 func passMessage(c *CheckResult) string {
-	msg := fmt.Sprintf("\u2713 All %d module licenses satisfy the policy", c.Total)
-	if n := c.UnknownAccepted; n > 0 {
-		msg = fmt.Sprintf("\u2713 %d of %d module licenses satisfy the policy; %d Unknown accepted by --allow-unknown", c.Total-n, c.Total, n)
+	evaluated := c.Total - c.UnknownAccepted
+	switch {
+	case c.UnknownAccepted == 0:
+		return cli.Success(fmt.Sprintf("\u2713 All %d module licenses satisfy the policy", c.Total))
+	case evaluated == 0:
+		return cli.Warning(fmt.Sprintf("No licenses were evaluated: all %d modules are Unknown (accepted by --allow-unknown)", c.Total))
 	}
-	return msg
+	return cli.Success(fmt.Sprintf("\u2713 %d of %d module licenses satisfy the policy; %d Unknown accepted by --allow-unknown", evaluated, c.Total, c.UnknownAccepted))
 }
 
 func violationMessage(c *CheckResult) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "license policy violation: %d of %d modules failed the check\n", len(c.Violations), c.Total)
+	var notEvaluated bool
 	for _, v := range c.Violations {
 		detail := v.Reason
 		if v.License != "" {
-			detail = safe(v.License) + " (" + v.Reason + ")"
+			detail = fmt.Sprintf("%q (%s)", v.License, v.Reason)
 		}
-		fmt.Fprintf(&sb, "  - %s@%s: %s\n", safe(v.Name), safe(v.Version), detail)
+		notEvaluated = notEvaluated || v.Reason == reasonNotEvaluated
+		fmt.Fprintf(&sb, "  - %s@%s: %s\n", bzconfig.DisplayPath(v.Name), bzconfig.DisplayPath(v.Version), detail)
+	}
+	if notEvaluated {
+		sb.WriteString("help: --allow and --deny compare single SPDX license identifiers such as MIT; evaluate compound expressions by hand\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
@@ -255,10 +256,18 @@ func getLicense(ctx context.Context, reg registry.Registry, moduleName, version 
 	if err := json.Unmarshal(sourceData, &source); err != nil {
 		return "", fmt.Errorf("parse source.json: %w", err)
 	}
-	if license, ok := source["license"].(string); ok && license != "" {
-		return license, nil
+	raw, present := source["license"]
+	if !present {
+		return unknownLicense, nil
 	}
-	return unknownLicense, nil
+	license, ok := raw.(string)
+	if !ok {
+		return "", errors.New("source.json: license is not a string")
+	}
+	if license == "" {
+		return unknownLicense, nil
+	}
+	return license, nil
 }
 
 func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
@@ -268,15 +277,16 @@ func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
 	fmt.Fprintln(tw, "------\t-------\t-------")
 
 	for _, lic := range licenses {
-		shown := safe(lic.License)
+		shown := bzconfig.DisplayPath(lic.License)
 		if lic.Error != "" {
 			shown = "unchecked"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", safe(lic.Name), safe(lic.Version), shown)
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", bzconfig.DisplayPath(lic.Name), bzconfig.DisplayPath(lic.Version), shown)
 	}
 
-	fmt.Fprintln(tw)
-	fmt.Fprintf(tw, "Summary: %s\n", formatSummary(buildSummary(licenses)))
+	if summary := formatSummary(buildSummary(licenses)); summary != "" {
+		fmt.Fprintf(tw, "\nSummary: %s\n", summary)
+	}
 
 	return tw.Flush()
 }
@@ -287,7 +297,7 @@ func printLicensesSummary(w io.Writer, summary map[string]int) error {
 	fmt.Fprintln(tw, "License\tCount")
 	fmt.Fprintln(tw, "-------\t-----")
 	for _, lc := range sortedCounts(summary) {
-		fmt.Fprintf(tw, "%s\t%d\n", safe(lc.name), lc.count)
+		fmt.Fprintf(tw, "%s\t%d\n", bzconfig.DisplayPath(lc.name), lc.count)
 	}
 
 	return tw.Flush()
@@ -338,23 +348,28 @@ func formatSummary(summary map[string]int) string {
 	counts := sortedCounts(summary)
 	parts := make([]string, 0, len(counts))
 	for _, lc := range counts {
-		parts = append(parts, fmt.Sprintf("%d %s", lc.count, safe(lc.name)))
+		parts = append(parts, fmt.Sprintf("%d %s", lc.count, bzconfig.DisplayPath(lc.name)))
 	}
 	return strings.Join(parts, ", ")
 }
 
-// safe quotes registry-supplied text that contains control characters so it
-// cannot reach the terminal raw.
-func safe(s string) string {
-	if strings.ContainsFunc(s, unicode.IsControl) {
-		return strconv.Quote(s)
+const reasonNotEvaluated = "not evaluated: compound or unrecognised license expression"
+
+// spdxID matches one SPDX license idstring (letters, digits, "." and "-"):
+// no "+", operators, "/", "," or whitespace.
+var spdxID = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+
+func isSingleSPDXID(s string) bool {
+	switch strings.ToUpper(s) {
+	case "AND", "OR", "WITH":
+		return false
 	}
-	return s
+	return spdxID.MatchString(s)
 }
 
-func splitList(s string) map[string]bool {
+func policySet(list string) map[string]bool {
 	set := make(map[string]bool)
-	for _, item := range strings.Split(s, ",") {
+	for _, item := range strings.Split(list, ",") {
 		if item = strings.TrimSpace(item); item != "" {
 			set[strings.ToLower(item)] = true
 		}
@@ -362,48 +377,26 @@ func splitList(s string) map[string]bool {
 	return set
 }
 
-// matchID matches a license identifier against a policy list. For
-// "GPL-2.0 WITH Classpath-exception-2.0" the full text is tried first, then
-// the license without its exception.
-func matchID(list map[string]bool) func(string) bool {
-	return func(id string) bool {
-		id = strings.ToLower(id)
-		if list[id] {
-			return true
-		}
-		base, _, found := strings.Cut(id, " with ")
-		return found && list[base]
-	}
-}
-
 func checkLicenses(licenses []ModuleLicense) *CheckResult {
-	allow, deny := splitList(licensesAllow), splitList(licensesDeny)
-	res := &CheckResult{Total: len(licenses)}
+	allow, deny := policySet(licensesAllow), policySet(licensesDeny)
+	res := &CheckResult{Total: len(licenses), Violations: []Violation{}}
 
 	for _, lic := range licenses {
 		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
 		switch {
 		case lic.Error != "":
-			v.Reason = "license lookup failed: " + safe(lic.Error)
-			res.Violations = append(res.Violations, v)
-			continue
+			v.Reason = "license lookup failed: " + lic.Error
 		case lic.License == unknownLicense:
-			if !licensesAllowUnknown {
-				v.Reason = "license unknown; pass --allow-unknown to accept"
-				res.Violations = append(res.Violations, v)
-			} else {
+			if licensesAllowUnknown {
 				res.UnknownAccepted++
+				continue
 			}
-			continue
-		}
-
-		expr, err := parseLicenseExpr(lic.License)
-		switch {
-		case err != nil:
-			v.Reason = "not a valid SPDX expression: " + err.Error()
-		case len(deny) > 0 && expr.mentions(matchID(deny)):
+			v.Reason = "license unknown; pass --allow-unknown to accept"
+		case !isSingleSPDXID(lic.License):
+			v.Reason = reasonNotEvaluated
+		case deny[strings.ToLower(lic.License)]:
 			v.Reason = "denied by --deny"
-		case len(allow) > 0 && !expr.satisfied(matchID(allow)):
+		case len(allow) > 0 && !allow[strings.ToLower(lic.License)]:
 			v.Reason = "not allowed by --allow"
 		default:
 			continue
