@@ -6,6 +6,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
@@ -404,6 +405,18 @@ func registerWorkflow(thread *starlark.Thread, w *WorkflowValue) error {
 	return registry.add(w, callerPosition(thread).String())
 }
 
+// workflowOrigin checks that a workflow's origin is a registry bz can read.
+func workflowOrigin(name string, v starlark.Value) (*RegistryValue, error) {
+	origin, ok := v.(*RegistryValue)
+	if !ok {
+		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", v.Type())
+	}
+	if origin.Kind == RegistryTypeGit {
+		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, redactedURL(origin.URL))
+	}
+	return origin, nil
+}
+
 // syncWorkflow creates a sync.workflow configuration and registers it.
 func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("sync.workflow", args, kwargs)
@@ -447,10 +460,9 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		return nil, err
 	}
 
-	// Validate origin
-	origin, ok := originVal.(*RegistryValue)
-	if !ok {
-		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", originVal.Type())
+	origin, err := workflowOrigin(name, originVal)
+	if err != nil {
+		return nil, err
 	}
 
 	// Validate destination
@@ -538,4 +550,10 @@ func SyncModule() starlark.StringDict {
 		"skip_yanked":         starlark.NewBuiltin("sync.skip_yanked", syncSkipYanked),
 		"include_patches":     starlark.NewBuiltin("sync.include_patches", syncIncludePatches),
 	}
+}
+
+// redactedURL quotes a config URL for a message without its credentials,
+// query or fragment.
+func redactedURL(raw string) string {
+	return fmt.Sprintf("%q", httpclient.DisplayURL(raw))
 }

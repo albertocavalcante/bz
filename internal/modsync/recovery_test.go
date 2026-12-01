@@ -234,7 +234,7 @@ func TestRemoteRecovery_Git(t *testing.T) {
 			origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0", "2.0"}}})
 			runSync := func(dest failingGit, wantErr string) {
 				t.Helper()
-				pub, err := publisher.NewGitPublisher(remote, "main")
+				pub, err := publisher.NewGitPublisher(t.Context(), remote, "main")
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -143,7 +143,7 @@ The publisher is automatically selected based on the registry type and context:
 | `registry.http()` | HTTP GET | Not supported |
 | `registry.http_put()` | HTTP GET | HTTP PUT |
 | `registry.file()` | File read | File write |
-| `registry.git()` | Git clone | Git commit/push |
+| `registry.git()` | Not supported | Git commit/push |
 
 <Aside type="caution">
 Only file destinations receive the patches and overlays that a version's `source.json` lists. A version with patches or an overlay that is synced to an `http_put` or `git` destination cannot be fetched by Bazel from it yet.

@@ -54,18 +54,13 @@ File registries are useful for local development and testing.
 
 ## Git Registry
 
-Clone and read from a git repository:
+`registry.git` publishes to a git repository, so it is a sync destination only. bz does not read modules from git: a workflow whose `origin` is `registry.git(...)` is rejected when the configuration loads. To read from a git repository, clone it yourself and use `registry.file` with the path of the clone as the origin.
 
 ```starlark
-# Public repository
-bcr_fork = registry.git(
-    url = "https://github.com/myorg/bazel-central-registry.git",
-)
-
-# With specific branch
-bcr_fork = registry.git(
-    url = "https://github.com/myorg/bazel-central-registry.git",
-    branch = "custom-modules",
+# Destination: commit and push to a branch (default: main)
+team_registry = registry.git(
+    url = "https://github.com/myorg/bazel-registry.git",
+    branch = "release",
 )
 
 # Private repository over SSH, using your own SSH key setup
@@ -74,7 +69,7 @@ private_repo = registry.git(
 )
 ```
 
-`registry.git` has no `auth` argument.
+`registry.git` takes `url` and `branch`. In an error message the URL is shown without credentials, query or fragment; an scp-style address such as `git@github.com:org/repo.git` is shown as `<redacted>`. It has no `auth` argument, and `ref` is rejected: bz pushes to a branch, not to a tag or commit. An empty repository is initialized on the branch and the first sync creates it.
 
 ## Registry Structure
 
@@ -154,9 +149,6 @@ custom = registry.file("/opt/custom-modules")
 # Use local BCR fork for development
 bcr_dev = registry.file("../bazel-central-registry")
 
-# Or use git with a feature branch
-bcr_feature = registry.git(
-    url = "https://github.com/myuser/bazel-central-registry.git",
-    branch = "add-new-module",
-)
+# Or a checkout of a feature branch of your fork
+bcr_feature = registry.file("../bazel-central-registry-feature")
 ```

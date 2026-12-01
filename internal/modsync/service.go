@@ -80,7 +80,7 @@ func (s *Service) Run(ctx context.Context, workflowName string, opts Options) (*
 	}
 
 	// Create and run the runner
-	r, err := newRunner(workflow, opts)
+	r, err := newRunner(ctx, workflow, opts)
 	if err != nil {
 		return nil, fmt.Errorf("initializing runner: %w", err)
 	}

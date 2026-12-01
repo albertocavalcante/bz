@@ -231,9 +231,6 @@ func TestRegistryGit(t *testing.T) {
 		if reg.Branch != "" {
 			t.Errorf("expected empty branch, got %q", reg.Branch)
 		}
-		if reg.Ref != "" {
-			t.Errorf("expected empty ref, got %q", reg.Ref)
-		}
 	})
 
 	t.Run("creates git registry with branch", func(t *testing.T) {
@@ -252,25 +249,6 @@ func TestRegistryGit(t *testing.T) {
 		reg := result.(*RegistryValue)
 		if reg.Branch != "main" {
 			t.Errorf("expected branch 'main', got %q", reg.Branch)
-		}
-	})
-
-	t.Run("creates git registry with ref", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		fn := RegistryModule()["git"].(*starlark.Builtin)
-
-		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
-			{starlark.String("url"), starlark.String("git@github.com:myorg/bcr.git")},
-			{starlark.String("ref"), starlark.String("v1.0.0")},
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		reg := result.(*RegistryValue)
-		if reg.Ref != "v1.0.0" {
-			t.Errorf("expected ref 'v1.0.0', got %q", reg.Ref)
 		}
 	})
 
@@ -294,41 +272,19 @@ func TestRegistryGit(t *testing.T) {
 		}
 	})
 
-	t.Run("exposes ref attribute", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		fn := RegistryModule()["git"].(*starlark.Builtin)
-
-		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
-			{starlark.String("url"), starlark.String("git@github.com:myorg/bcr.git")},
-			{starlark.String("ref"), starlark.String("abc123")},
-		})
-
-		reg := result.(*RegistryValue)
-		refAttr, err := reg.Attr("ref")
-		if err != nil {
-			t.Fatalf("failed to get ref attr: %v", err)
-		}
-		if string(refAttr.(starlark.String)) != "abc123" {
-			t.Errorf("ref attr mismatch")
-		}
-	})
-
-	t.Run("errors when both branch and ref provided", func(t *testing.T) {
+	t.Run("rejects ref", func(t *testing.T) {
 		t.Parallel()
 		thread := &starlark.Thread{Name: "test"}
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
 			{starlark.String("url"), starlark.String("git@github.com:myorg/bcr.git")},
-			{starlark.String("branch"), starlark.String("main")},
 			{starlark.String("ref"), starlark.String("v1.0.0")},
 		})
-		if err == nil {
-			t.Fatal("expected error when both branch and ref provided")
-		}
-		if !strings.Contains(err.Error(), "both") {
-			t.Errorf("error should mention 'both': %v", err)
+
+		want := "registry.git: ref is not supported: bz publishes to a branch, so use branch = with a branch name"
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Fatalf("error = %v, want suffix %q", err, want)
 		}
 	})
 
@@ -362,23 +318,6 @@ func TestRegistryGit(t *testing.T) {
 		}
 		if !strings.Contains(str, "main") {
 			t.Errorf("String() should contain branch: %q", str)
-		}
-	})
-
-	t.Run("String representation with ref", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		fn := RegistryModule()["git"].(*starlark.Builtin)
-
-		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
-			{starlark.String("url"), starlark.String("git@github.com:myorg/bcr.git")},
-			{starlark.String("ref"), starlark.String("v2.0.0")},
-		})
-
-		reg := result.(*RegistryValue)
-		str := reg.String()
-		if !strings.Contains(str, "v2.0.0") {
-			t.Errorf("String() should contain ref: %q", str)
 		}
 	})
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -172,13 +173,35 @@ sync.workflow(
 		assert.Equal(t, "file", cfg.Workflows[0].Destination.Type)
 	})
 
-	t.Run("git registry with ref", func(t *testing.T) {
+	t.Run("git registry as destination", func(t *testing.T) {
 		t.Parallel()
-		tmpDir := t.TempDir()
-		configPath := filepath.Join(tmpDir, "bz.star")
+		configPath := filepath.Join(t.TempDir(), "bz.star")
+		require.NoError(t, os.WriteFile(configPath, []byte(`
+src = registry.file("/tmp/registry")
+git_reg = registry.git(url = "https://github.com/example/registry.git", branch = "release")
 
-		configContent := `
-git_reg = registry.git(url = "https://github.com/example/registry.git", ref = "v1.0.0")
+sync.workflow(
+    name = "test",
+    origin = src,
+    destination = git_reg,
+    modules = ["test"],
+)
+`), 0o644))
+
+		cfg, err := NewLoader().Load(configPath)
+
+		require.NoError(t, err)
+		require.Len(t, cfg.Workflows, 1)
+		dest := cfg.Workflows[0].Destination
+		assert.Equal(t, "git", dest.Type)
+		assert.Equal(t, "release", dest.Branch)
+	})
+
+	t.Run("git registry as origin is rejected", func(t *testing.T) {
+		t.Parallel()
+		configPath := filepath.Join(t.TempDir(), "bz.star")
+		require.NoError(t, os.WriteFile(configPath, []byte(`
+git_reg = registry.git(url = "https://github.com/example/registry.git")
 local = registry.file("/tmp/registry")
 
 sync.workflow(
@@ -187,19 +210,34 @@ sync.workflow(
     destination = local,
     modules = ["test"],
 )
-`
-		err := os.WriteFile(configPath, []byte(configContent), 0o644)
-		require.NoError(t, err)
+`), 0o644))
 
-		loader := NewLoader()
-		cfg, err := loader.Load(configPath)
-		require.NoError(t, err)
-		require.Len(t, cfg.Workflows, 1)
+		_, err := NewLoader().Load(configPath)
 
-		origin := cfg.Workflows[0].Origin
-		assert.Equal(t, "git", origin.Type)
-		assert.Equal(t, "v1.0.0", origin.Ref)
-		assert.Empty(t, origin.Branch)
+		require.Error(t, err)
+		assert.True(t, strings.HasSuffix(err.Error(), "sync.workflow \"test\": a registry.git origin cannot be read (bz only publishes to git); "+
+			"clone \"https://github.com/example/registry.git\" and use registry.file with the path of the clone as the origin"), err.Error())
+	})
+
+	t.Run("git origin error hides credentials and query", func(t *testing.T) {
+		t.Parallel()
+		configPath := filepath.Join(t.TempDir(), "bz.star")
+		require.NoError(t, os.WriteFile(configPath, []byte(`
+sync.workflow(
+    name = "test",
+    origin = registry.git(url = "https://user:s3cret@example.com/reg.git?token=abc#frag"),
+    destination = registry.file("/tmp/registry"),
+    modules = ["test"],
+)
+`), 0o644))
+
+		_, err := NewLoader().Load(configPath)
+
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "s3cret")
+		assert.NotContains(t, err.Error(), "token=abc")
+		assert.NotContains(t, err.Error(), "frag")
+		assert.Contains(t, err.Error(), `clone "https://xxxxx@example.com/reg.git" and use`)
 	})
 
 	t.Run("http_put with auth", func(t *testing.T) {

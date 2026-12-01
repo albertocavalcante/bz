@@ -29,7 +29,7 @@ type runner struct {
 }
 
 // newRunner creates a runner for a workflow.
-func newRunner(workflow *config.Workflow, opts Options) (*runner, error) {
+func newRunner(ctx context.Context, workflow *config.Workflow, opts Options) (*runner, error) {
 	// Create source registry
 	source, err := registryFromConfig(workflow.Origin)
 	if err != nil {
@@ -42,7 +42,7 @@ func newRunner(workflow *config.Workflow, opts Options) (*runner, error) {
 	}
 
 	// Create destination publisher
-	dest, err := publisherFromConfig(workflow.Destination, opts.DryRun)
+	dest, err := publisherFromConfig(ctx, workflow.Destination, opts.DryRun)
 	if err != nil {
 		return nil, fmt.Errorf("creating destination publisher: %w", err)
 	}
@@ -524,7 +524,7 @@ func registryFromConfig(cfg *config.Registry) (registry.Registry, error) {
 }
 
 // publisherFromConfig creates a publisher from config.
-func publisherFromConfig(cfg *config.Registry, dryRun bool) (publisher.Publisher, error) {
+func publisherFromConfig(ctx context.Context, cfg *config.Registry, dryRun bool) (publisher.Publisher, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("registry configuration is required")
 	}
@@ -537,7 +537,7 @@ func publisherFromConfig(cfg *config.Registry, dryRun bool) (publisher.Publisher
 		return publisher.NewFileRegistryPublisher(cfg.URL)
 
 	case "git":
-		return publisher.NewGitPublisher(cfg.URL, cfg.Branch)
+		return publisher.NewGitPublisher(ctx, cfg.URL, cfg.Branch)
 
 	case "http_put":
 		var auth *publisher.Auth
