@@ -312,31 +312,45 @@ See [Configuration](/bz/configuration/) for details on writing Starlark sync wor
 
 ### `bz mod graph`
 
-Display the dependency graph of your Bazel module.
+Display the dependency graph of your Bazel module, resolved the way Bazel
+resolves it: minimal version selection with your overrides, the same
+resolution `bz sbom` uses.
 
 ```bash
-bz mod graph                     # ASCII tree output
-bz mod graph --format=dot        # Graphviz DOT format
-bz mod graph --format=mermaid    # Mermaid diagram
-bz mod graph --format=json       # JSON structure
-bz mod graph --json              # shortcut for --format=json
-bz mod graph --depth=2           # limit depth
+bz mod graph                       # ASCII tree output
+bz mod graph --format=dot          # Graphviz DOT format
+bz mod graph --format=mermaid      # Mermaid diagram
+bz mod graph --format=json         # JSON structure
+bz mod graph --json                # shortcut for --format=json
+bz mod graph --depth=2             # limit depth
+bz mod graph --include-dev         # also your dev_dependency modules
+bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencies
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `ascii` (default), `dot`, `json`, `mermaid` |
 | `--json` | Shortcut for `--format=json` |
-| `--depth` | Maximum depth to traverse (0 = unlimited) |
+| `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
+| `--include-dev` | Include your module's `dev_dependency` modules, marked `(dev)` |
+| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
-A root dependency with an override is labelled `name [overridden (kind)]`
-(`"override"` in JSON). If the module still comes from bz's registry (a
-`single_version_override`, expanded at its pinned version, or a
-`multiple_version_override`, without a `registry`), its dependencies are shown.
-If it comes from elsewhere (`git`, `archive`, `local_path`, or an override that
-names a `registry`), or if no version is known for it (no `bazel_dep` version
-and no pinned one), it has no children: bz does not look it up or invent edges
-for it.
+Every module is shown at its selected version. When selection or an override
+chose a version other than the one a module's `bazel_dep` asks for, the edge
+shows it as `name@2.0.0 (was 1.0.0)` (`"requested_version"` in JSON). A
+module's dependencies are listed once, where it first appears closest to the
+root; its other occurrences are marked `(*)` (`"repeated"`), and an edge back
+to a module on the current path is marked `(cycle)` (`"is_cycle"`). A module
+that only your `dev_dependency` modules require is marked `(dev)`
+(`"dev_dependency"`).
+
+A module with a root override is labelled `name [overridden (kind)]`
+(`"override"` in JSON). `single_version_override`, `multiple_version_override`
+and `local_path_override` modules are resolved and their dependencies shown. A
+`git_override` or `archive_override` module is not fetched, so it has no
+children, a note names it, and other modules may be shown at lower versions
+than Bazel selects. Which `bazel_tools` dependencies take part, the offline
+cache and registry errors work as for [`bz sbom`](/bz/guides/security/#which-modules-are-listed).
 
 **Example ASCII output:**
 ```

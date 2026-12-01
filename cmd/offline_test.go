@@ -106,6 +106,7 @@ func TestOfflineRegistryCommandsDefaultHost(t *testing.T) {
 		{"--offline", "registry", "ping"},
 		{"--offline", "cache", "download", "--cache-dir", t.TempDir(), "fixture@1.0.0"},
 		{"--offline", "sbom"},
+		{"--offline", "mod", "graph"},
 		{"--offline", "mod", "info", "fixture"},
 	} {
 		stdout, stderr, code := runCLI(t, args...)
@@ -124,6 +125,7 @@ func TestOfflineLocalRegistryCommands(t *testing.T) {
 	config, _ := writeSyncConfig(t, origin, `"fixture"`, "")
 	for _, args := range [][]string{
 		{"--offline", "--registry", origin, "sbom"},
+		{"--offline", "mod", "graph", "--registry", origin},
 		{"--offline", "mod", "info", "fixture", "--registry", origin},
 		{"--offline", "cache", "download", "--registry", origin, "--cache-dir", t.TempDir(), "fixture@1.0.0"},
 		{"--offline", "mod", "sync", "-c", config, "mirror"},
@@ -146,6 +148,36 @@ func writeOfflineTestModule(t *testing.T) {
 	t.Helper()
 	const content = "module(name = \"example\")\nbazel_dep(name = \"fixture\", version = \"1.0.0\")\n"
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(content), 0o644))
+}
+
+// Offline, bz mod graph resolves the implicit default registry from bz's
+// cache, as bz sbom does, and refuses a registry the user names.
+func TestOfflineModGraphReadsCache(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"parent": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"child@1.0.0"}}},
+		"child":  {Versions: []string{"1.0.0"}},
+	})
+	project := "module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
+	_, stderr, code := runCLI(t, "cache", "download", "--registry", origin)
+	require.Equal(t, 0, code, stderr)
+	transport := &offlineTestTransport{}
+	original := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "app\n└── parent@1.0.0\n    └── child@1.0.0\n", stdout)
+
+	stdout, stderr, code = runCLI(t, "--offline", "mod", "graph", "--registry", "https://registry.example")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: 'bz mod graph' requires network access and cannot run in offline mode\n"+
+		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+	assert.Zero(t, transport.requests.Load(), "offline mod graph attempted HTTP")
 }
 
 func TestOfflineDefaultCacheReadback(t *testing.T) {
