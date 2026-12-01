@@ -412,3 +412,20 @@ func TestAdd_RefusesRepoNameClashEvenWithDryRunAndNoVerify(t *testing.T) {
 		assert.Equal(t, want, readRel(t, dir, name), name)
 	}
 }
+
+func TestUpdateDryRun_NodepFileIncludedTwiceIsQueriedOnce(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"other": {Versions: []string{"1.0.0"}}})
+	includeWorkspace(t, map[string]string{
+		"MODULE.bazel":     "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "bazel_dep(name = \"q\", version = \"1.0.0\", repo_name = None)\n",
+	})
+	var out, errOut bytes.Buffer
+	updateCmd.SetOut(&out)
+	updateCmd.SetErr(&errOut)
+	updateDryRun = true
+	t.Cleanup(func() { updateCmd.SetOut(os.Stdout); updateCmd.SetErr(os.Stderr); updateDryRun = false })
+
+	_ = updateCmd.RunE(updateCmd, nil)
+
+	assert.Equal(t, "q: error fetching metadata: module not found\nNo verified dependency updates found.\n", out.String()+errOut.String())
+}
