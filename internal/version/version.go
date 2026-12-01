@@ -226,56 +226,39 @@ func RegistryUpgrade(current string, versions []string, yanked map[string]string
 }
 
 // LatestVersions returns up to n highest versions in Bazel order, oldest first.
-// Candidates for which skip returns true are ignored. Prereleases are dropped
-// whenever a stable candidate remains, matching RegistryUpgrade. Entries that
-// Bazel cannot parse rank below every parseable candidate.
+// Candidates for which skip returns true are ignored, as are the empty string
+// and entries Bazel cannot parse, which cannot be ranked. Prereleases are
+// dropped whenever a stable candidate remains. Equivalent build variants order
+// by spelling, so the version without build metadata wins.
 func LatestVersions(versions []string, n int, skip func(string) bool) []string {
-	type candidate struct {
-		raw    string
-		parsed bazelversion.ParsedVersion
-		ok     bool
-	}
-	var all []candidate
-	stable := false
+	var stable, prerelease []string
 	for _, raw := range versions {
-		if skip != nil && skip(raw) {
+		if raw == "" || (skip != nil && skip(raw)) {
 			continue
 		}
 		parsed, err := bazelversion.Parse(raw)
-		all = append(all, candidate{raw, parsed, err == nil})
-		stable = stable || (err == nil && len(parsed.Prerelease) == 0)
-	}
-	var kept []candidate
-	for _, c := range all {
-		if !stable || (c.ok && len(c.parsed.Prerelease) == 0) {
-			kept = append(kept, c)
+		if err != nil {
+			continue
+		}
+		if len(parsed.Prerelease) == 0 {
+			stable = append(stable, raw)
+		} else {
+			prerelease = append(prerelease, raw)
 		}
 	}
-	// Best first. Equivalent build variants order by spelling, so the version
-	// without build metadata wins, as in RegistryUpgrade.
-	slices.SortStableFunc(kept, func(a, b candidate) int {
-		switch {
-		case a.ok != b.ok:
-			if a.ok {
-				return -1
-			}
-			return 1
-		case !a.ok:
-			return strings.Compare(a.raw, b.raw)
-		}
-		if order := bazelversion.Compare(b.raw, a.raw); order != 0 {
+	kept := stable
+	if len(kept) == 0 {
+		kept = prerelease
+	}
+	slices.SortStableFunc(kept, func(a, b string) int {
+		if order := bazelversion.Compare(b, a); order != 0 {
 			return order
 		}
-		return strings.Compare(a.raw, b.raw)
+		return strings.Compare(a, b)
 	})
-	if n < len(kept) {
-		kept = kept[:max(n, 0)]
-	}
-	out := make([]string, len(kept))
-	for i, c := range kept {
-		out[len(kept)-1-i] = c.raw
-	}
-	return out
+	kept = kept[:min(max(n, 0), len(kept))]
+	slices.Reverse(kept)
+	return kept
 }
 
 func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
@@ -293,8 +276,7 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 			yankedVersions[parsed.Normalized] = true
 		}
 	}
-	var latest string
-	var selected bazelversion.ParsedVersion
+	var eligible []string
 	for _, candidate := range versions {
 		if _, skip := yanked[candidate]; skip {
 			continue
@@ -309,22 +291,14 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 		if yankedVersions[parsed.Normalized] {
 			continue
 		}
-		if latest == "" || preferRegistryVersion(candidate, latest, parsed, selected) {
-			latest, selected = candidate, parsed
-		}
+		eligible = append(eligible, candidate)
 	}
-	return latest, selected, nil
-}
-
-func preferRegistryVersion(candidate, latest string, parsed, selected bazelversion.ParsedVersion) bool {
-	candidateStable, latestStable := len(parsed.Prerelease) == 0, len(selected.Prerelease) == 0
-	if candidateStable != latestStable {
-		return candidateStable
+	best := LatestVersions(eligible, 1, nil)
+	if len(best) == 0 {
+		return "", bazelversion.ParsedVersion{}, nil
 	}
-	order := bazelversion.Compare(candidate, latest)
-	// Equivalent build variants use spelling as a deterministic tiebreaker.
-	// If present, the version without build metadata comes first.
-	return order > 0 || (order == 0 && candidate < latest)
+	parsed, err := bazelversion.Parse(best[0])
+	return best[0], parsed, err
 }
 
 func classifyBump(current, latest string, installed, candidate bazelversion.ParsedVersion) UpdateType {

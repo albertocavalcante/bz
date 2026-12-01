@@ -129,15 +129,7 @@ func TestRunner_FilterVersions(t *testing.T) {
 		want     []string
 	}{
 		{
-			name:     "nil selector returns latest",
-			versions: nil,
-			meta: &registry.Metadata{
-				Versions: []string{"1.0.0", "1.1.0", "1.2.0"},
-			},
-			want: []string{"1.2.0"},
-		},
-		{
-			name: "latest(1) returns last version",
+			name: "latest(1) returns highest version",
 			versions: &config.VersionSelector{
 				Type:  "latest",
 				Count: 1,
@@ -148,7 +140,7 @@ func TestRunner_FilterVersions(t *testing.T) {
 			want: []string{"1.2.0"},
 		},
 		{
-			name: "latest(2) returns last 2 versions",
+			name: "latest(2) returns 2 highest versions",
 			versions: &config.VersionSelector{
 				Type:  "latest",
 				Count: 2,
@@ -234,6 +226,7 @@ func TestRunner_HasTransform(t *testing.T) {
 	t.Parallel()
 	r := &runner{
 		workflow: &config.Workflow{
+			Versions: &config.VersionSelector{Type: "latest", Count: 1},
 			Transformations: []*config.Transform{
 				{Type: "skip_yanked"},
 				{Type: "rewrite_urls", Pattern: "test"},
@@ -439,7 +432,8 @@ func TestService_Run_DryRun(t *testing.T) {
 	cfg := &config.Config{
 		Workflows: []*config.Workflow{
 			{
-				Name: "test-dry-run",
+				Name:     "test-dry-run",
+				Versions: &config.VersionSelector{Type: "latest", Count: 1},
 				Origin: &config.Registry{
 					Type: "file",
 					URL:  regDir,
@@ -490,7 +484,8 @@ func TestService_Run_SkipExisting(t *testing.T) {
 	cfg := &config.Config{
 		Workflows: []*config.Workflow{
 			{
-				Name: "test-skip",
+				Name:     "test-skip",
+				Versions: &config.VersionSelector{Type: "latest", Count: 1},
 				Origin: &config.Registry{
 					Type: "file",
 					URL:  regDir,
@@ -539,7 +534,8 @@ func TestService_Run_ModulesOverride(t *testing.T) {
 	cfg := &config.Config{
 		Workflows: []*config.Workflow{
 			{
-				Name: "test-override",
+				Name:     "test-override",
+				Versions: &config.VersionSelector{Type: "latest", Count: 1},
 				Origin: &config.Registry{
 					Type: "file",
 					URL:  regDir,
@@ -639,6 +635,7 @@ func TestService_Run_RewritesOnlySourceURLs(t *testing.T) {
 
 					dest := t.TempDir()
 					workflow := &config.Workflow{
+						Versions:    &config.VersionSelector{Type: "latest", Count: 1},
 						Name:        "rewrite",
 						Origin:      origin,
 						Destination: &config.Registry{Type: "file", URL: dest},
@@ -781,7 +778,7 @@ func TestFileMirrorRejectsInvalidFreshCoreAndRecovers(t *testing.T) {
 			if err := os.WriteFile(file, []byte(tc.bad), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			workflow := &config.Workflow{Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
+			workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "latest", Count: 1}, Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
 			svc := NewService(&config.Config{Workflows: []*config.Workflow{workflow}})
 			result, err := svc.Run(context.Background(), "mirror", Options{})
 			if err != nil || len(result.Errors) == 0 {
@@ -825,7 +822,7 @@ func TestFileMirrorRejectsInvalidFreshCoreAndRecovers(t *testing.T) {
 func TestFileMirrorReconcilesWhenDefaultSelectorFindsNoVersion(t *testing.T) {
 	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"example": {Versions: []string{"1.0.0"}}})
 	dest := t.TempDir()
-	workflow := &config.Workflow{Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
+	workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "latest", Count: 1}, Transformations: []*config.Transform{{Type: "skip_yanked"}}, Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
 	svc := NewService(&config.Config{Workflows: []*config.Workflow{workflow}})
 	run := func() {
 		t.Helper()
@@ -865,7 +862,7 @@ func TestFileMirrorRejectsOversizedOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest := t.TempDir()
-	workflow := &config.Workflow{Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
+	workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "latest", Count: 1}, Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
 	result, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), "mirror", Options{})
 	if err != nil || len(result.Errors) == 0 {
 		t.Fatalf("oversized sync = %+v, %v", result, err)
@@ -907,7 +904,7 @@ func TestLiteralExpansionMismatch(t *testing.T) {
 func TestFileMirrorNormalizesYankedKeys(t *testing.T) {
 	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"example": {Versions: []string{"1.0"}}})
 	dest := t.TempDir()
-	workflow := &config.Workflow{Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
+	workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "latest", Count: 1}, Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
 	svc := NewService(&config.Config{Workflows: []*config.Workflow{workflow}})
 	run := func() {
 		t.Helper()

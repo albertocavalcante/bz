@@ -2,6 +2,7 @@ package modules
 
 import (
 	"fmt"
+	"slices"
 
 	"go.starlark.net/starlark"
 
@@ -345,7 +346,7 @@ func syncIncludePatches(_ *starlark.Thread, _ *starlark.Builtin, args starlark.T
 }
 
 // parseWorkflowVersions validates the versions selector of a workflow and
-// applies the default of latest(1).
+// applies the default of latest(1). The caller adds skip_yanked for the default.
 func parseWorkflowVersions(versionsVal starlark.Value) (*VersionSelector, error) {
 	if versionsVal == nil || versionsVal == starlark.None {
 		versions := newVersionSelector(VersionSelectorLatest)
@@ -462,6 +463,10 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 			}
 			transforms[i] = t
 		}
+	}
+
+	if (versionsVal == nil || versionsVal == starlark.None) && !slices.ContainsFunc(transforms, func(t *TransformValue) bool { return t.Kind == TransformSkipYanked }) {
+		transforms = append(transforms, newTransformValue(TransformSkipYanked))
 	}
 
 	// Create the workflow

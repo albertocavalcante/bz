@@ -129,7 +129,7 @@ sync.workflow(
 
 "Latest" uses Bazel's version ordering, not the order of `versions` in the origin's `metadata.json`, so `1.10.0` is newer than `1.9.0` and `1.2.3.bcr.2` is newer than `1.2.3.bcr.1`. Prereleases are ignored when the module has any stable release; a module with only prereleases syncs its highest ones. `update` and `outdated` choose versions the same way.
 
-Without a `versions` setting, sync takes the single latest version and never selects a yanked one. With `sync.latest`, yanked versions are eligible unless the `skip_yanked` transform is set, in which case they are removed before the count is applied.
+Without a `versions` setting, a workflow behaves as `sync.latest(count = 1)` with `skip_yanked`, so it never selects a yanked version. With `sync.latest`, yanked versions are eligible unless the `skip_yanked` transform is set, in which case they are removed before the count is applied.
 
 ### All Versions
 

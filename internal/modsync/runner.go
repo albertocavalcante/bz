@@ -342,10 +342,9 @@ func (r *runner) getSourceJSON(ctx context.Context, moduleName, version string) 
 }
 
 // filterVersions applies the workflow's version selector. "Latest" follows
-// Bazel's version ordering (Version.java compareTo), not list order, and
-// prefers stable releases as RegistryUpgrade does. Without an explicit
-// selector, yanked versions are never chosen; sync.latest skips them only
-// with the skip_yanked transform, before the count is applied.
+// Bazel's version ordering (src/main/java/com/google/devtools/build/lib/bazel/bzlmod/Version.java, compareTo), not list order, and
+// prefers stable releases as RegistryUpgrade does. sync.latest skips yanked
+// versions only with the skip_yanked transform, before the count is applied.
 func (r *runner) filterVersions(meta *registry.Metadata) []string {
 	isYanked := func(version string) bool {
 		_, yanked := yankReason(meta.YankedVersions, version)
@@ -353,10 +352,6 @@ func (r *runner) filterVersions(meta *registry.Metadata) []string {
 	}
 	latest := func(count int, skip func(string) bool) []string {
 		return bzversion.LatestVersions(meta.Versions, count, skip)
-	}
-
-	if r.workflow.Versions == nil {
-		return latest(1, isYanked)
 	}
 
 	switch r.workflow.Versions.Type {
