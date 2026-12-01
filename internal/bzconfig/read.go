@@ -24,8 +24,8 @@ const maxConfigSize = 1 << 20
 //
 // Every file must be a regular file. Outside Windows:
 //   - project files: [CheckProjectConfigTrust] (owner, mode, directory);
-//   - user files: owned by the current user or root, not writable by
-//     group or others;
+//   - user files: owned by the current user (or, as root under sudo, the
+//     sudo user) or root, not writable by group or others;
 //   - system files: owned by root, not writable by group or others.
 //
 // A file in a directory listed in BZ_TRUSTED_CONFIG_DIRS skips the owner
@@ -137,7 +137,7 @@ func (e Environment) checkOwnFile(kind LayerKind, path, target string, fi fs.Fil
 		switch {
 		case !display.Printable(target):
 			fix = "rename the file or directory to remove control or non-printable characters from its path, then fix its permissions"
-		case owner == uid:
+		case e.ownedByUser(owner, uid):
 			fix = "chmod go-w -- " + shellQuote(target)
 		}
 		return refuse(ReasonFileWritable, fmt.Sprintf("writable by group or others (mode %s)", fi.Mode().Perm()), fix)

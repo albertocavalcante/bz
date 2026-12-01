@@ -106,7 +106,8 @@ func (e *UntrustedConfigError) Is(target error) bool { return target == ErrUntru
 // The checks apply to the resolved target when path is a symbolic link:
 //
 //   - it must be a regular file;
-//   - it must be owned by the current user or root;
+//   - it must be owned by the current user or root (as root under sudo,
+//     the sudo user counts as the current user; see [Environment.ownedByUser]);
 //   - it must not be writable by group or others;
 //   - its directory must be owned by the current user or root, always;
 //   - its directory must not be writable by group or others, unless it
@@ -129,7 +130,9 @@ func (e *UntrustedConfigError) Is(target error) bool { return target == ErrUntru
 // Every refusal suggests a fix. Commands are suggested only for files the
 // current user owns, with each path shell-quoted after "--"; anything else
 // is described (who owns it, and that an administrator must change it, or
-// to keep the project in a directory you own).
+// to keep the project in a directory you own). As root, another user's
+// file gets "run it as the file's owner (sudo -u '#uid' …)" instead of
+// "recreate it as yourself", which would leave it owned by root.
 func CheckProjectConfigTrust(e Environment, path string) ([]string, error) {
 	if err := e.requireSearchFuncs(); err != nil {
 		return nil, err
@@ -231,7 +234,7 @@ func (e Environment) checkFileTrust(path, target string, fi fs.FileInfo, trusted
 			"keep the project in a directory you own")
 	}
 
-	return writableRefusal(refuse, fi, dfi, target, dir, uid, owner, dirOwner)
+	return writableRefusal(refuse, fi, dfi, target, dir, e.ownedByUser(owner, uid), e.ownedByUser(dirOwner, uid))
 }
 
 // checkLinkDirTrust applies the directory rules to linkDir, the directory
@@ -263,12 +266,12 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 			"keep the project in a directory you own")
 	}
 	linkOwner, known := e.FileOwner(link)
-	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && known && linkOwner == uid
+	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && known && e.ownedByUser(linkOwner, uid)
 	if dfi.Mode().Perm()&0o022 == 0 || stickyOwn {
 		return nil
 	}
 	fix := "the directory is owned by root: keep the project in a directory you own"
-	if dirOwner == uid {
+	if e.ownedByUser(dirOwner, uid) {
 		fix = "chmod go-w -- " + shellQuote(linkDir)
 		if !display.Printable(linkDir) {
 			fix = "rename the directory to remove control or non-printable characters from its path, then fix its permissions"
@@ -279,26 +282,28 @@ func (e Environment) checkLinkDirTrust(path, target, linkDir string, link fs.Fil
 		fix)
 }
 
-// writableRefusal applies the group/other-writable rules. It suggests
-// chmod only for what the user owns and describes the rest.
+// writableRefusal applies the group/other-writable rules. The owners have
+// passed acceptedOwner, so a file or directory that is not the user's
+// (fileMine, dirMine) is root's. It suggests chmod only for what the user
+// owns and describes the rest.
 func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi fs.FileInfo,
-	target, dir string, uid, owner, dirOwner int,
+	target, dir string, fileMine, dirMine bool,
 ) error {
 	fileWritable := fi.Mode().Perm()&0o022 != 0
-	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && owner == uid
+	stickyOwn := dfi.Mode()&fs.ModeSticky != 0 && fileMine
 	dirWritable := dfi.Mode().Perm()&0o022 != 0 && !stickyOwn
 
 	// Suggest chmod only for what the user owns; describe the rest.
 	var chmod, other []string
 	if fileWritable {
-		if owner == uid {
+		if fileMine {
 			chmod = append(chmod, target)
 		} else {
 			other = append(other, "the file is owned by root: have an administrator run chmod go-w on it, or recreate it as yourself")
 		}
 	}
 	if dirWritable {
-		if dirOwner == uid {
+		if dirMine {
 			chmod = append(chmod, dir)
 		} else {
 			other = append(other, "its directory is owned by root: keep the project in a directory you own")
@@ -338,12 +343,19 @@ func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi
 }
 
 // acceptedOwner reports whether a file owned by owner may configure bz run
-// by uid: the user's own file or root's, and, when running as root under
-// sudo, the invoking user's (SUDO_UID). The sudoer can already run anything
-// as root, so this grants nothing. Git does the same in
-// is_path_owned_by_current_uid (git-compat-util.h, since Git 2.35.3).
+// by uid: root's, or the user's own (see [Environment.ownedByUser]).
 func (e Environment) acceptedOwner(owner, uid int) bool {
-	if owner == uid || owner == 0 {
+	return owner == 0 || e.ownedByUser(owner, uid)
+}
+
+// ownedByUser reports whether owner is the user running bz: uid itself, or,
+// when the real uid is root and SUDO_UID is set, the user who ran sudo. Git
+// does the same in is_path_owned_by_current_uid (git-compat-util.h, since
+// v2.35.4: ae9abbb, 6b11e3d). This assumes the sudoer can already run
+// anything as root; a sudoers entry that allows only bz breaks that
+// assumption.
+func (e Environment) ownedByUser(owner, uid int) bool {
+	if owner == uid {
 		return true
 	}
 	if uid != 0 {

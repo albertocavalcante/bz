@@ -161,6 +161,7 @@ func TestLoad_RunningAsRoot(t *testing.T) {
 		uid     int
 		vars    map[string]string
 		project bool // put the config in the project file instead of the user file
+		mode    fs.FileMode
 		wantErr string
 	}{
 		{name: "sudo: the invoking user's user file", uid: 0, vars: map[string]string{"SUDO_UID": "1000"}},
@@ -175,6 +176,11 @@ func TestLoad_RunningAsRoot(t *testing.T) {
 			name: "root without sudo: another user's project file", uid: 0, project: true,
 			wantErr: "untrusted project config /work/proj/.bz.toml: owned by uid 1000, not you (uid 0) or root\n" +
 				"help: bz is running as root: run it as the file's owner (sudo -u '#1000', or --user in a container), or list /work/proj" + tail,
+		},
+		{
+			name: "sudo: the invoking user's group-writable user file", uid: 0, vars: map[string]string{"SUDO_UID": "1000"}, mode: 0o664,
+			wantErr: "untrusted user config /home/u/.config/bz/config.toml: writable by group or others (mode -rw-rw-r--)\n" +
+				"help: chmod go-w -- '/home/u/.config/bz/config.toml', or list /home/u/.config/bz" + tail,
 		},
 		{
 			name: "SUDO_UID counts only for root", uid: 2000, vars: map[string]string{"SUDO_UID": "1000"},
@@ -194,6 +200,9 @@ func TestLoad_RunningAsRoot(t *testing.T) {
 			for _, p := range []string{file, "/work/proj/MODULE.bazel"} {
 				f.owners[p] = 1000
 			}
+			if tt.mode != 0 {
+				f.modes[file] = tt.mode
+			}
 			for k, v := range tt.vars {
 				f.vars[k] = v
 			}
@@ -204,6 +213,68 @@ func TestLoad_RunningAsRoot(t *testing.T) {
 				return
 			}
 			require.EqualError(t, err, tt.wantErr)
+		})
+	}
+}
+
+// TestLoad_SudoUserOwnsTheProject: under sudo, every owner check on the
+// project side accepts the sudo user, and help text names what the user
+// can fix instead of calling the sudo user's file root's.
+func TestLoad_SudoUserOwnsTheProject(t *testing.T) {
+	const tail = ", or list /work/proj in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
+	tests := []struct {
+		name    string
+		wd      string
+		link    string // the project file is a symbolic link to this target
+		owners  map[string]int
+		modes   map[string]fs.FileMode
+		wantErr string
+	}{
+		{name: "workspace marker above the working directory", wd: "/work/proj/pkg"},
+		{name: "project directory", owners: map[string]int{"/work/proj": 1000}},
+		{name: "directory holding the link", link: "/srv/conf/bz.toml", owners: map[string]int{"/work/proj": 1000}},
+		{
+			name: "group-writable project file", modes: map[string]fs.FileMode{projectFile: 0o664},
+			wantErr: "untrusted project config /work/proj/.bz.toml: writable by group or others (mode -rw-rw-r--)\n" +
+				"help: chmod go-w -- '/work/proj/.bz.toml'" + tail,
+		},
+		{
+			name: "group-writable directory", owners: map[string]int{"/work/proj": 1000}, modes: map[string]fs.FileMode{"/work/proj": fs.ModeDir | 0o775},
+			wantErr: "untrusted project config /work/proj/.bz.toml: its directory /work/proj is writable by group or others " +
+				"(mode -rwxrwxr-x) and is not a sticky directory holding a file you own\nhelp: chmod go-w -- '/work/proj'" + tail,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeEnv()
+			f.uid = 0
+			f.vars["SUDO_UID"] = "1000"
+			if tt.wd != "" {
+				f.wd = tt.wd
+				f.dirs[tt.wd] = true
+			}
+			f.files[projectFile] = "[network]\nmode = \"offline\"\n"
+			f.owners[projectFile] = 1000
+			f.owners["/work/proj/MODULE.bazel"] = 1000
+			if tt.link != "" {
+				f.links[projectFile] = tt.link
+				f.files[tt.link] = "[network]\nmode = \"offline\"\n"
+				f.owners[tt.link] = 1000
+			}
+			for k, v := range tt.owners {
+				f.owners[k] = v
+			}
+			for k, v := range tt.modes {
+				f.modes[k] = v
+			}
+			eff, warnings, err := Load(f.env(), Layer{Kind: LayerFlag})
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, warnings, "no workspace marker is skipped")
+			assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
 		})
 	}
 }

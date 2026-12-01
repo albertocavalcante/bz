@@ -297,12 +297,13 @@ func DefaultCacheDir(e Environment) string {
 //     makes that workspace's marker ignored. When home is unset or cannot
 //     be resolved, this rule is off.
 //   - On platforms with file ownership (not Windows), a marker not owned by
-//     the current user or root is skipped, with a warning, and the walk
+//     the current user (or, as root under sudo, the sudo user) or root is
+//     skipped, with a warning, and the walk
 //     continues upward, so a marker planted in a shared directory cannot
 //     cut the search short or point it at a planted config. The
 //     consequence: no project config applies from a workspace whose marker
 //     belongs to someone else (for example a checkout reached through
-//     group access, or any checkout when running as root) unless its
+//     group access, or any checkout when running as root without sudo) unless its
 //     directory is listed in BZ_TRUSTED_CONFIG_DIRS, which makes markers
 //     there count regardless of owner. On platforms that expose no
 //     ownership at all other than Windows (such as plan9 or js), a
@@ -401,9 +402,10 @@ func projectSearchDirs(e Environment, wd string, homeDirs, trusted []fs.FileInfo
 // isWorkspaceRoot reports whether dir holds an accepted workspace marker
 // file. A marker that is a directory is not a marker; one that cannot be
 // checked is an error, so the walk never continues past an unreadable
-// root. Outside Windows, a marker not owned by the current user or root is
-// skipped with a warning, unless dir is a trusted directory; one whose
-// owner cannot be determined is an error.
+// root. Outside Windows, a marker not owned by the current user (or, as
+// root under sudo, the sudo user) or root is skipped with a warning, unless
+// dir is a trusted directory; one whose owner cannot be determined is an
+// error.
 func isWorkspaceRoot(e Environment, dir string, trusted []fs.FileInfo) (bool, []string, error) {
 	var warnings []string
 	for _, m := range workspaceMarkers {
