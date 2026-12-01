@@ -45,6 +45,9 @@ type OutdatedDep struct {
 	Latest     string             `json:"latest"`
 	UpdateType version.UpdateType `json:"update_type"`
 	Error      string             `json:"error,omitempty"`
+	// Override is the kind of override that decides this module's version;
+	// the registry is not consulted for it.
+	Override string `json:"override,omitempty"`
 }
 
 func runOutdated(cmd *cobra.Command, args []string) error {
@@ -82,7 +85,9 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 			current := dep.Version.String()
 
 			od := OutdatedDep{Name: name, Current: current, Latest: current}
-			if current != "" {
+			if ov, ok := f.VersionOverride(name); ok {
+				od.Override = ov.Type
+			} else if current != "" {
 				meta, err := reg.GetMetadata(ctx, name)
 				if err == nil {
 					od.Latest, od.UpdateType, err = version.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
@@ -163,6 +168,12 @@ func printOutdatedTable(w io.Writer, deps []OutdatedDep) error {
 		if dep.Error != "" {
 			incomplete = true
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", dep.Name, dep.Current, cli.Error("error"), dep.Error)
+			continue
+		}
+
+		if dep.Override != "" {
+			incomplete = true
+			fmt.Fprintf(tw, "%s\t%s\t-\toverridden (%s)\n", dep.Name, dep.Current, dep.Override)
 			continue
 		}
 

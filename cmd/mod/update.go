@@ -126,6 +126,16 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	for _, dep := range deps {
+		name := dep.Name.String()
+		if !slices.Contains(args, name) {
+			continue
+		}
+		if ov, ok := f.VersionOverride(name); ok {
+			return overrideRefusal(name, ov, filepath.Base(modulePath))
+		}
+	}
+
 	rootFile := filepath.Base(modulePath)
 	versionlessReported := make(map[string]bool)
 	reportVersionless := func(u updateInfo) {
@@ -155,6 +165,11 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		}
 		if current == "" {
 			reportVersionless(info)
+			continue
+		}
+		if ov, ok := f.VersionOverride(name); ok {
+			fmt.Fprintf(out, "Skipping %s: overridden (%s)%s; Bazel does not take it from the registry version\n",
+				name, ov.Type, overrideWhere(ov, rootFile))
 			continue
 		}
 
@@ -259,4 +274,35 @@ func registryUpgradeError(name, registryURL string, cause error) error {
 		"  note: nothing was written to MODULE.bazel\n"+
 		"  help: %supdate the other modules by name: bz mod update <module>",
 		name, source, cause, shown, help)
+}
+
+// overrideWhere names the file that declares an override outside the root file.
+func overrideWhere(ov module.Override, root string) string {
+	if ov.DeclaredIn == "" || ov.DeclaredIn == root {
+		return ""
+	}
+	return ", declared in " + ov.DeclaredIn
+}
+
+// overrideRefusal explains why a named module is not updated. Changing the
+// bazel_dep version cannot change what Bazel resolves, so bz refuses instead
+// of making an edit with no effect or rewriting the override on its own.
+func overrideRefusal(name string, ov module.Override, root string) error {
+	var meaning string
+	switch ov.Type {
+	case "single_version":
+		meaning = fmt.Sprintf("is pinned to %s by single_version_override", ov.Detail)
+	case "multiple_version":
+		meaning = fmt.Sprintf("is resolved by multiple_version_override (%s)", ov.Detail)
+	default:
+		meaning = fmt.Sprintf("is taken from %s_override (%s), not from the registry", ov.Type, ov.Detail)
+	}
+	declared := ""
+	if where := overrideWhere(ov, root); where != "" {
+		declared = "note: the override is" + where[1:] + "\n"
+	}
+	return fmt.Errorf("cannot update %s: it %s\n%s"+
+		"note: Bazel ignores the bazel_dep version for an overridden module, so a bump would have no effect\n"+
+		"help: edit or remove the override, then run 'bz mod update %s' again",
+		name, meaning, declared, name)
 }

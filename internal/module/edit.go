@@ -445,6 +445,23 @@ func WriteFileIfUnchanged(path string, original, data []byte) error {
 	return WriteFileAtomic(path, data)
 }
 
+// VersionOverride returns the override that decides where the named module
+// comes from, if there is one. Per Bazel's module overrides
+// (https://bazel.build/external/module#overrides) git, archive, local_path and
+// multiple_version overrides replace the registry lookup entirely, and a
+// single_version_override replaces the bazel_dep version when it sets
+// "version"; one that only sets patches or a registry leaves the bazel_dep
+// version in charge, so it is not returned.
+func (f *File) VersionOverride(name string) (Override, bool) {
+	for _, ov := range f.OverridesFor(name) {
+		if ov.Type == "single_version" && ov.Detail == "" {
+			continue
+		}
+		return ov, true
+	}
+	return Override{}, false
+}
+
 // OverridesFor returns the overrides that target the named module.
 func (f *File) OverridesFor(name string) []Override {
 	var out []Override
