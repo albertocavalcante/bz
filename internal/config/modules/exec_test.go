@@ -12,7 +12,7 @@ import (
 )
 
 func newConfigInterpreter() *bzstarlark.Interpreter {
-	opts := []bzstarlark.Option{}
+	opts := make([]bzstarlark.Option, 0, len(All()))
 	for name, module := range All() {
 		opts = append(opts, bzstarlark.WithModule(name, module))
 	}

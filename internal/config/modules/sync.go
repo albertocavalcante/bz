@@ -395,6 +395,15 @@ func mergeTransformsAlias(workflow string, transforms, alias starlark.Value) (st
 	return alias, nil
 }
 
+// registerWorkflow records w on the thread's registry, rejecting duplicate names.
+func registerWorkflow(thread *starlark.Thread, w *WorkflowValue) error {
+	registry, err := getWorkflowRegistry(thread)
+	if err != nil {
+		return err
+	}
+	return registry.add(w, callerPosition(thread).String())
+}
+
 // syncWorkflow creates a sync.workflow configuration and registers it.
 func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("sync.workflow", args, kwargs)
@@ -510,12 +519,7 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		w.Set("transformations", transformsVal)
 	}
 
-	// Register the workflow
-	registry, err := getWorkflowRegistry(thread)
-	if err != nil {
-		return nil, err
-	}
-	if err := registry.add(w, callerPosition(thread).String()); err != nil {
+	if err := registerWorkflow(thread, w); err != nil {
 		return nil, err
 	}
 

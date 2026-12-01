@@ -24,12 +24,12 @@ func docSnippets(t testing.TB) []string {
 		if err != nil {
 			return err
 		}
-		var block []string
+		block := make([]string, 0, 16)
 		in := false
 		for _, line := range strings.Split(string(data), "\n") {
 			switch {
 			case strings.HasPrefix(line, "```starlark"):
-				in, block = true, nil
+				in, block = true, block[:0]
 			case in && strings.HasPrefix(line, "```"):
 				in = false
 				snippets = append(snippets, strings.Join(block, "\n")+"\n")
@@ -60,7 +60,8 @@ func FuzzConfigSource(f *testing.F) {
 	f.Add("x = []\nx.append(x)\nsync.workflow(name = \"a\", origin = x, destination = x, modules = x)\n")
 
 	f.Fuzz(func(t *testing.T, src string) {
-		opts := []bzstarlark.Option{bzstarlark.WithMaxSteps(100_000)}
+		opts := make([]bzstarlark.Option, 1, 1+len(All()))
+		opts[0] = bzstarlark.WithMaxSteps(100_000)
 		for name, module := range All() {
 			opts = append(opts, bzstarlark.WithModule(name, module))
 		}

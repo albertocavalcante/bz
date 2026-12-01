@@ -91,7 +91,7 @@ func WithHelp(err error, help string) error {
 
 // stepLimitMessage is the text go.starlark.net reports when
 // Thread.SetMaxExecutionSteps is exceeded (starlark/interp.go, Thread.Cancel).
-const stepLimitMessage = "Starlark computation cancelled: too many steps"
+const stepLimitMessage = "Starlark computation cancelled: too many steps" //nolint:misspell // upstream spelling
 
 // WrapError wraps a Starlark error with its source position and a help line.
 func WrapError(err error) error {
