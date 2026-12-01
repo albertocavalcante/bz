@@ -341,8 +341,9 @@ func fileURL(path string) string {
 }
 
 // sbomResolveError explains a resolution failure. A registry or cache that
-// lacks a file names the module and the file; anything else is the
-// resolver's error with the registry's credentials and query removed.
+// lacks a file names the module and the file; a module file the resolver
+// cannot read statically says so; anything else is the resolver's error with
+// the registry's credentials and query removed.
 func sbomResolveError(err error, modulePath, registryURL, resolverURL, cacheDir string) error {
 	shown := displayURL(registryURL)
 	var regErr *gobzlmod.RegistryError
@@ -373,6 +374,11 @@ func sbomResolveError(err error, modulePath, registryURL, resolverURL, cacheDir 
 	if refused := (*httpclient.RefusedRedirect)(nil); errors.As(err, &refused) {
 		// A refused redirect explains itself.
 		return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
+	}
+	if errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
+			"help: bz reads module files without evaluating Starlark; write the arguments of module(), bazel_dep() "+
+			"and override calls as literals, in calls at the top level of the file", modulePath, cause)
 	}
 	return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
 		"help: check that the registry is reachable; offline, bz reads its cache instead (--offline)",

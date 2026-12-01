@@ -925,6 +925,65 @@ bazel_dep(name = "lib", version = "1.0")
 		"help: check its version in "+filepath.Join(tmpDir, "MODULE.bazel")+", or in the module that requires it")
 }
 
+func TestSBOMCmd_Include(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+bazel_dep(name = "lib_y", version = "2.0.0")
+include("//deps:rules.MODULE.bazel")
+include("//:dev.MODULE.bazel", dev_dependency = True)
+`)
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "deps"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "deps", "rules.MODULE.bazel"),
+		[]byte(`bazel_dep(name = "rules_x", version = "1.0.0")`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "dev.MODULE.bazel"),
+		[]byte(`bazel_dep(name = "devtool", version = "0.1")`+"\n"), 0o644))
+	registryDir := resolvedSetRegistry(t, tmpDir)
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+
+	for _, tt := range []struct {
+		includeDev bool
+		packages   []string
+	}{
+		{false, []string{"my_module@1.0.0", "base@1.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
+		{true, []string{"my_module@1.0.0", "base@1.1", "devtool@0.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
+	} {
+		resetSBOMFlags()
+		sbomIncludeDev = tt.includeDev
+		cli.Global.Registry = registryDir
+		var buf bytes.Buffer
+		sbomCmd.SetOut(&buf)
+
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}), "include-dev=%v", tt.includeDev)
+
+		packages, _ := spdxSummary(t, buf.Bytes())
+		for i, p := range packages {
+			packages[i], _, _ = strings.Cut(p, " ")
+		}
+		assert.Equal(t, tt.packages, packages, "include-dev=%v", tt.includeDev)
+	}
+}
+
+func TestSBOMCmd_UnsupportedInput(t *testing.T) {
+	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
+
+LIB_VERSION = "1.0"
+
+bazel_dep(name = "lib", version = LIB_VERSION)
+`)
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
+	resetSBOMFlags()
+	cli.Global.Registry = registryDir
+	t.Cleanup(resetSBOMFlags)
+
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.EqualError(t, err, "cannot resolve the dependencies in "+filepath.Join(tmpDir, "MODULE.bazel")+
+		": parse module file: unsupported MODULE.bazel input: bazel_dep.version requires a literal value\n"+
+		"help: bz reads module files without evaluating Starlark; write the arguments of module(), bazel_dep() "+
+		"and override calls as literals, in calls at the top level of the file")
+}
+
 func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	syncEnv(t)
 	sbomCmd.SetOut(nil) // inherit runCLI's writers
