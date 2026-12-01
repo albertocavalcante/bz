@@ -55,6 +55,12 @@ func loadLayers() (*bzconfig.Loaded, error) {
 	return loaded, loadErr
 }
 
+func userConfigPath() string {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return bzconfig.UserConfigPath(configEnv)
+}
+
 func flagLayer() bzconfig.Layer {
 	return bzconfig.FlagLayer(Global.Offline, Global.PreferOffline, Global.Registry)
 }
@@ -129,6 +135,9 @@ type OfflineModeError struct {
 	Description string
 	// Source is the layer that selected offline mode.
 	Source bzconfig.Source
+	// UserConfig is the user config file, suggested when the system file
+	// selected offline mode, since it overrides the system file.
+	UserConfig string
 }
 
 func (e *OfflineModeError) Error() string {
@@ -152,6 +161,12 @@ func (e *OfflineModeError) help() string {
 		return "unset " + e.Source.Origin + ", or " + prefer
 	case bzconfig.LayerDefault:
 		return "remove --offline, unset BZ_OFFLINE, or " + prefer
+	case bzconfig.LayerSystem:
+		where := "your user config"
+		if e.UserConfig != "" {
+			where += " " + bzconfig.DisplayPath(e.UserConfig)
+		}
+		return `set [network] mode = "online" in ` + where + ", which overrides the system file, or " + prefer
 	default:
 		return `set [network] mode = "online" in that file, or ` + prefer
 	}
@@ -171,7 +186,7 @@ func CheckOfflineAllowed(cmdName string) error {
 		return err
 	}
 	if cfg.Network.Mode == bzconfig.NetworkModeOffline {
-		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode)}
+		return &OfflineModeError{Command: cmdName, Source: cfg.Source(bzconfig.KeyMode), UserConfig: userConfigPath()}
 	}
 	return nil
 }

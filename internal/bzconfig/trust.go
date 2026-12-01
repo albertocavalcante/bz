@@ -148,7 +148,8 @@ func (e Environment) checkTrust(path string, trusted []fs.FileInfo) error {
 		if err := e.missing(LayerProject, path); err != nil {
 			return err
 		}
-		return fmt.Errorf("checking project config %s: it disappeared while being checked", DisplayPath(path))
+		return fmt.Errorf("checking project config %s: it disappeared while being checked\n"+
+			"help: run the command again; if this repeats, find what keeps replacing the file", DisplayPath(path))
 	}
 	return e.checkTrustInfo(path, target, fi, trusted)
 }
@@ -177,9 +178,8 @@ func (e Environment) checkTrustInfo(path, target string, fi fs.FileInfo, trusted
 	if err != nil {
 		return fmt.Errorf("checking project config %s: %w", DisplayPath(path), cleanErr(err))
 	}
-	if linkDir == filepath.Dir(target) {
-		return nil
-	}
+	// Even when the link and its target share a sticky directory, the
+	// link's owner decides who can replace it.
 	return e.checkLinkDirTrust(path, target, linkDir, link, trusted)
 }
 

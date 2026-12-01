@@ -161,9 +161,10 @@ func TestOfflineModeError_Error(t *testing.T) {
 	const head = "'bz audit' requires network access and cannot run in offline mode\n"
 	const prefer = "pass --prefer-offline to allow network access for this run"
 	tests := []struct {
-		name   string
-		source bzconfig.Source
-		want   string
+		name       string
+		source     bzconfig.Source
+		userConfig string
+		want       string
 	}{
 		{
 			name:   "flag",
@@ -182,13 +183,20 @@ func TestOfflineModeError_Error(t *testing.T) {
 				`help: set [network] mode = "online" in that file, or ` + prefer,
 		},
 		{
+			name:       "system file",
+			source:     bzconfig.Source{Layer: bzconfig.LayerSystem, Origin: "/etc/bz/config.toml"},
+			userConfig: "/home/u/.config/bz/config.toml",
+			want: head + "note: offline mode is set by system config /etc/bz/config.toml\n" +
+				`help: set [network] mode = "online" in your user config /home/u/.config/bz/config.toml, which overrides the system file, or ` + prefer,
+		},
+		{
 			name: "unknown source",
 			want: head + "help: remove --offline, unset BZ_OFFLINE, or " + prefer,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := &OfflineModeError{Command: "audit", Source: tt.source}
+			err := &OfflineModeError{Command: "audit", Source: tt.source, UserConfig: tt.userConfig}
 			assert.Equal(t, tt.want, err.Error())
 		})
 	}

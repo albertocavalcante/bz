@@ -666,9 +666,11 @@ func TestCheckProjectConfigTrust_SymlinkDirectory(t *testing.T) {
 		target = "/etc/rmtab"
 		tail   = ", or list /ws/sub in BZ_TRUSTED_CONFIG_DIRS if the shared setup is intended"
 		where  = "untrusted project config /ws/sub/.bz.toml (resolved to /etc/rmtab): "
+		mine   = "/ws/sub/mine.toml"
 	)
 	tests := []struct {
 		name    string
+		target  string // default /etc/rmtab
 		mode    fs.FileMode
 		owners  map[string]int
 		vars    map[string]string
@@ -697,13 +699,25 @@ func TestCheckProjectConfigTrust_SymlinkDirectory(t *testing.T) {
 				"so another user can replace the link\nhelp: the directory is owned by root: keep the project in a directory you own" + tail,
 		},
 		{name: "trusted directory", mode: 0o777, vars: map[string]string{EnvTrustedConfigDirs: "/ws/sub"}},
+		{name: "same sticky directory, your link to your file", target: mine, mode: fs.ModeSticky | 0o777, owners: map[string]int{"/ws/sub": 0}},
+		{
+			name: "same sticky directory, another user's link to your file", target: mine, mode: fs.ModeSticky | 0o777,
+			owners: map[string]int{"/ws/sub": 0, link: 2000},
+			wantErr: "untrusted project config /ws/sub/.bz.toml (resolved to /ws/sub/mine.toml): it is a symbolic link in /ws/sub, " +
+				"which is writable by group or others (mode -rwxrwxrwx), so another user can replace the link\n" +
+				"help: the directory is owned by root: keep the project in a directory you own" + tail,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeEnv()
-			f.files = map[string]string{target: "", "/ws/MODULE.bazel": ""}
+			to := target
+			if tt.target != "" {
+				to = tt.target
+			}
+			f.files = map[string]string{to: "", "/ws/MODULE.bazel": ""}
 			f.owners = map[string]int{target: 0, "/etc": 0}
-			f.links[link] = target
+			f.links[link] = to
 			f.dirs["/ws/sub"] = true
 			f.modes["/ws/sub"] = fs.ModeDir | tt.mode
 			for k, v := range tt.owners {
@@ -746,4 +760,11 @@ func TestBrokenSymlinkIsAnError(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, LayerDefault, eff.Source(KeyMode).Layer)
 	})
+}
+
+func TestCheckProjectConfigTrust_FileDisappears(t *testing.T) {
+	f := newFakeEnv()
+	_, err := CheckProjectConfigTrust(f.env(), "/work/proj/.bz.toml")
+	require.EqualError(t, err, "checking project config /work/proj/.bz.toml: it disappeared while being checked\n"+
+		"help: run the command again; if this repeats, find what keeps replacing the file")
 }

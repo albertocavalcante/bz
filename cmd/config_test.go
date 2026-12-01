@@ -411,6 +411,23 @@ func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
 	}
 }
 
+// TestRun_OfflineFromSystemFileSuggestsUserConfig: the system file is
+// usually root's, so the fix offered is the user file that overrides it.
+func TestRun_OfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
+	_, userFile := configWorkspace(t, "", "")
+	env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
+	env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(env.SystemConfigPath, []byte("[network]\nmode = \"offline\"\n"), 0o644))
+	t.Cleanup(cli.SetEnvironment(env))
+
+	_, stderr, code := runCLI(t, "registry", "ping", "https://example.invalid")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: 'bz registry ping' requires network access and cannot run in offline mode\n"+
+		"note: offline mode is set by system config "+env.SystemConfigPath+"\n"+
+		`help: set [network] mode = "online" in your user config `+userFile+", which overrides the system file, "+
+		"or pass --prefer-offline to allow network access for this run\n", stderr)
+}
+
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one
 // indented item per problem.
 func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
