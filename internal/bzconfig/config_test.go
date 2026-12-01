@@ -358,6 +358,15 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 			want: []string{where + `unknown key "comands" ignored` + "\n" + `help: did you mean "commands"?`},
 		},
 		{name: "no near miss", data: "colour = \"red\"\n", want: []string{where + `unknown key "colour" ignored`}},
+		{name: "edit distance 3 gets no suggestion", data: "[network]\nmodexyz = 1\n", want: []string{where + `unknown key "network.modexyz" ignored`}},
+		{
+			name: "top-level key named like a table key", data: "registry = \"https://r.example\"\n",
+			want: []string{where + `unknown key "registry" ignored` + "\n" + `help: did you mean "network.registry"?`},
+		},
+		{
+			name: "repeated array of tables warns once", data: "[[comands]]\nx = 1\n[[comands]]\nx = 2\n",
+			want: []string{where + `unknown key "comands" ignored` + "\n" + `help: did you mean "commands"?`},
+		},
 		{name: "control characters are escaped", data: "\"a\\u001bb\" = 1\n", want: []string{where + `unknown key "a\x1bb" ignored`}},
 		{
 			name: "long keys are truncated", data: strings.Repeat("k", 100) + " = 1\n",
@@ -377,6 +386,11 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 		require.Len(t, warnings, 11)
 		assert.Equal(t, where+`unknown key "k09" ignored`, warnings[9])
 		assert.Equal(t, where+"2 more unknown keys ignored", warnings[10])
+
+		_, warnings, err = ParseFile(LayerProject, projectFile, []byte(many[:strings.LastIndex(many, "k11")]), "/home/u")
+		require.NoError(t, err)
+		require.Len(t, warnings, 11)
+		assert.Equal(t, where+"1 more unknown key ignored", warnings[10])
 	})
 }
 

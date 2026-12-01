@@ -13,17 +13,14 @@ func Distance(a, b string) int {
 		return len(a)
 	}
 
-	// Create a matrix to store distances
-	// We only need two rows at a time, so we optimize space
+	// Two rows of the dynamic-programming matrix are enough.
 	prev := make([]int, len(b)+1)
 	curr := make([]int, len(b)+1)
 
-	// Initialize the first row
 	for j := 0; j <= len(b); j++ {
 		prev[j] = j
 	}
 
-	// Fill in the rest of the matrix
 	for i := 1; i <= len(a); i++ {
 		curr[0] = i
 		for j := 1; j <= len(b); j++ {
@@ -31,13 +28,8 @@ func Distance(a, b string) int {
 			if a[i-1] != b[j-1] {
 				cost = 1
 			}
-			curr[j] = min(
-				curr[j-1]+1,    // insertion
-				prev[j]+1,      // deletion
-				prev[j-1]+cost, // substitution
-			)
+			curr[j] = min(curr[j-1]+1, prev[j]+1, prev[j-1]+cost)
 		}
-		// Swap rows
 		prev, curr = curr, prev
 	}
 

@@ -103,16 +103,23 @@ func unknownKeyWarnings(kind LayerKind, path string, undecoded []toml.Key) []str
 		seen[k.String()] = true
 	}
 	var keys []string
+	listed := map[string]bool{}
 	for _, k := range undecoded {
-		if len(k) > 1 && seen[k[:len(k)-1].String()] {
-			continue
+		key := strings.Join(k, ".")
+		if listed[key] || len(k) > 1 && seen[k[:len(k)-1].String()] {
+			continue // a repeated [[table]] or a key below an unknown table
 		}
-		keys = append(keys, strings.Join(k, "."))
+		listed[key] = true
+		keys = append(keys, key)
 	}
 	var warnings []string
 	for i, key := range keys {
 		if i == maxUnknownWarnings {
-			warnings = append(warnings, fmt.Sprintf("%s %s: %d more unknown keys ignored", kind, DisplayPath(path), len(keys)-i))
+			more := "1 more unknown key"
+			if n := len(keys) - i; n > 1 {
+				more = fmt.Sprintf("%d more unknown keys", n)
+			}
+			warnings = append(warnings, fmt.Sprintf("%s %s: %s ignored", kind, DisplayPath(path), more))
 			break
 		}
 		msg := fmt.Sprintf("%s %s: unknown key %q ignored", kind, DisplayPath(path), truncateKey(key))
@@ -132,10 +139,18 @@ func truncateKey(key string) string {
 }
 
 // suggestKey returns the known key nearest to key, within an edit distance
-// of 2, or "".
+// of 2, or "". A top-level key named like a known key in a table, such as
+// registry for network.registry, suggests that key.
 func suggestKey(key string) string {
 	if len(key) > maxKeyShown {
 		return ""
+	}
+	if !strings.Contains(key, ".") {
+		for _, k := range schemaKeys {
+			if _, name, ok := strings.Cut(k, "."); ok && name == key {
+				return k
+			}
+		}
 	}
 	best, bestDist := "", 3
 	for _, k := range schemaKeys {
