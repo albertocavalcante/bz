@@ -123,7 +123,7 @@ The git publisher:
 3. Commits changes with a descriptive message
 4. Pushes to the remote branch
 
-bz checks each version in the clone the same way it checks a file destination: a version whose `MODULE.bazel` or `source.json` is missing or invalid is written again, and a `MODULE.bazel` from the origin that fails the check is refused. A version whose files cannot all be written is left out of the commit.
+bz checks each version in the clone the same way it checks a file destination: a version whose `MODULE.bazel` or `source.json` is missing or invalid is written again, and an origin `MODULE.bazel` or `source.json` that fails the check is refused on every sync. A version whose files cannot all be written is left out of the commit.
 
 ### Authentication
 

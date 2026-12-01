@@ -278,34 +278,61 @@ func TestRemoteRecovery_Git(t *testing.T) {
 	}
 }
 
-// A git destination is checked like a file destination, so an origin
-// MODULE.bazel that the check rejects is refused instead of being committed
-// and rewritten on every sync.
-func TestRemoteRecovery_GitRefusesInvalidModule(t *testing.T) {
+// A git destination is checked like a file destination, so origin files that
+// the check rejects are refused on every sync instead of being committed and
+// rewritten forever.
+func TestRemoteRecovery_GitRefusesInvalidOrigin(t *testing.T) {
 	git := isolateGit(t)
-	remote, work := t.TempDir(), t.TempDir()
-	git(t, remote, "init", "--bare", "--initial-branch=main")
-	git(t, work, "init", "--initial-branch=main")
-	git(t, work, "commit", "--allow-empty", "-m", "base")
-	git(t, work, "push", remote, "main")
-	base := git(t, remote, "rev-parse", "main")
+	for _, tc := range []struct {
+		name, file, content, wantErr string
+	}{
+		{
+			name:    "MODULE.bazel names another module",
+			file:    "MODULE.bazel",
+			content: `module(name = "other", version = "1.0")`,
+			wantErr: "rules_go@1.0: MODULE.bazel is empty or invalid",
+		},
+		{
+			name:    "source.json patch with an invalid name",
+			file:    "source.json",
+			content: `{"url": "https://example.com/a.tar.gz", "patches": {".fix.patch": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="}}`,
+			wantErr: `rules_go@1.0: invalid registry path "rules_go/1.0/patches/.fix.patch": file segment ".fix.patch" must match [A-Za-z0-9_+-][A-Za-z0-9._+-]*`,
+		},
+		{
+			name:    "source.json patch with an unsupported integrity",
+			file:    "source.json",
+			content: `{"url": "https://example.com/a.tar.gz", "patches": {"fix.patch": "md5-1B2M2Y8AsgTpgAmY7PhCfg=="}}`,
+			wantErr: "rules_go@1.0: patches/fix.patch: unsupported attachment integrity algorithm",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote, work := t.TempDir(), t.TempDir()
+			git(t, remote, "init", "--bare", "--initial-branch=main")
+			git(t, work, "init", "--initial-branch=main")
+			git(t, work, "commit", "--allow-empty", "-m", "base")
+			git(t, work, "push", remote, "main")
+			base := git(t, remote, "rev-parse", "main")
 
-	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0"}}})
-	bad := filepath.Join(origin, "modules", "rules_go", "1.0", "MODULE.bazel")
-	if err := os.WriteFile(bad, []byte(`module(name = "other", version = "1.0")`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	svc := NewService(&config.Config{Workflows: []*config.Workflow{
-		recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
-	}})
-	result, err := svc.Run(t.Context(), "sync", Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := fmt.Sprint(errors.Join(result.Errors...)), "rules_go@1.0: MODULE.bazel is empty or invalid"; got != want {
-		t.Errorf("errors = %q, want %q", got, want)
-	}
-	if head := git(t, remote, "rev-parse", "main"); head != base {
-		t.Errorf("sync committed %s, want no commit", head)
+			origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0"}}})
+			bad := filepath.Join(origin, "modules", "rules_go", "1.0", tc.file)
+			if err := os.WriteFile(bad, []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			svc := NewService(&config.Config{Workflows: []*config.Workflow{
+				recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
+			}})
+			for run := 1; run <= 2; run++ {
+				result, err := svc.Run(t.Context(), "sync", Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := fmt.Sprint(errors.Join(result.Errors...)); got != tc.wantErr || result.ModulesWritten != 0 {
+					t.Errorf("run %d: errors = %q, written = %d; want %q, 0", run, got, result.ModulesWritten, tc.wantErr)
+				}
+			}
+			if head := git(t, remote, "rev-parse", "main"); head != base {
+				t.Errorf("sync committed %s, want no commit", head)
+			}
+		})
 	}
 }

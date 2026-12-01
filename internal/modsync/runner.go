@@ -349,10 +349,17 @@ func (r *runner) fetchVersion(ctx context.Context, moduleName, version string, h
 		}
 	}
 
-	// A destination that is read back must not receive a MODULE.bazel its
-	// own check rejects, or the version would be rewritten on every sync.
-	if _, checked := r.dest.(versionReader); checked && !hasModule && !validModule(moduleBazel, moduleName, version) {
-		return nil, nil, fmt.Errorf("MODULE.bazel is empty or invalid")
+	// A destination that is read back must not receive files its own check
+	// rejects, or the version would be rewritten on every sync.
+	if _, checked := r.dest.(versionReader); checked {
+		if !hasModule && !validModule(moduleBazel, moduleName, version) {
+			return nil, nil, fmt.Errorf("MODULE.bazel is empty or invalid")
+		}
+		if !hasSource {
+			if _, err := inspectMirrorSource(moduleName, version, sourceJSON); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 
 	return moduleBazel, sourceJSON, nil
