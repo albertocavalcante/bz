@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 var (
@@ -151,7 +152,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 				if err != nil {
 					return fmt.Errorf("failed to get metadata for %s: %w", name, err)
 				}
-				version = meta.LatestVersion()
+				version = bzversion.Latest(meta.Versions, meta.YankedVersions)
 				if version == "" {
 					return fmt.Errorf("no available versions for %s", name)
 				}

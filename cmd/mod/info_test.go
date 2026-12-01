@@ -12,6 +12,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 func TestInfoCmd_RequiresModuleArg(t *testing.T) {
@@ -215,4 +216,23 @@ func TestInfoCmd_RejectsMalformedArgument(t *testing.T) {
 	err := runInfo(infoCmd, []string{"a@b@c"})
 	require.EqualError(t, err, "invalid module argument \"a@b@c\": more than one '@'\n"+
 		"help: write <module> or <module>@<version>, for example rules_go@0.50.1")
+}
+
+func TestInfoCmd_LatestIsStableAndNotYanked(t *testing.T) {
+	root := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {
+			Versions:       []string{"1.10.0", "1.9.0", "37.0-rc3", "1.11.0"},
+			YankedVersions: map[string]string{"1.11.0": "bad"},
+		},
+	})
+	oldRegistry, oldJSON := registryFlag, infoJSON
+	registryFlag, infoJSON = root, false
+	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+
+	var out bytes.Buffer
+	infoCmd.SetOut(&out)
+	defer infoCmd.SetOut(os.Stdout)
+
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
+	assert.Regexp(t, `Latest:\s+1\.10\.0\n`, out.String())
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 var (
@@ -114,7 +115,7 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 		fmt.Fprintf(tw, "Repository:\t%s\n", meta.Repository[0])
 	}
 
-	latest := meta.LatestVersion()
+	latest := bzversion.Latest(meta.Versions, meta.YankedVersions)
 	if latest != "" {
 		fmt.Fprintf(tw, "Latest:\t%s\n", latest)
 	}

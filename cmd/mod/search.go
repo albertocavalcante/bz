@@ -9,6 +9,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 var (
@@ -96,7 +97,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 				continue
 			}
 
-			latest := meta.LatestVersion()
+			latest := bzversion.Latest(meta.Versions, meta.YankedVersions)
 			info := latest
 			if meta.Homepage != "" {
 				info = fmt.Sprintf("%s  %s", latest, truncateRunes(meta.Homepage, 50))

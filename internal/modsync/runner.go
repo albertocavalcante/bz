@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"path"
 
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
+
 	"github.com/albertocavalcante/bz/internal/config"
 	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/publisher"
@@ -407,14 +409,14 @@ func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
 	return r.filterVersions(meta), nil
 }
 
-// filterRange filters versions by semver range.
+// filterRange keeps versions between the inclusive bounds in Bazel order.
 func filterRange(versions []string, minVer, maxVer string) []string {
 	var filtered []string
 	for _, v := range versions {
-		if minVer != "" && bzversion.CompareStrings(v, minVer) < 0 {
+		if minVer != "" && bazelversion.Compare(v, minVer) < 0 {
 			continue
 		}
-		if maxVer != "" && bzversion.CompareStrings(v, maxVer) > 0 {
+		if maxVer != "" && bazelversion.Compare(v, maxVer) > 0 {
 			continue
 		}
 		filtered = append(filtered, v)

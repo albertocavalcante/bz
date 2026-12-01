@@ -16,7 +16,6 @@ import (
 	"context"
 	"errors"
 	"path"
-	"strings"
 
 	"github.com/albertocavalcante/bz/internal/coord"
 )
@@ -154,43 +153,4 @@ type Maintainer struct {
 	Email        string `json:"email,omitempty"`
 	GitHub       string `json:"github,omitempty"`
 	GitHubUserID int    `json:"github_user_id,omitempty"`
-}
-
-// LatestVersion returns the latest non-yanked, non-prerelease version.
-// Falls back to latest non-yanked if all are prereleases.
-// Returns empty string if all versions are yanked.
-func (m *Metadata) LatestVersion() string {
-	// First pass: find latest stable (non-prerelease, non-yanked)
-	for i := len(m.Versions) - 1; i >= 0; i-- {
-		v := m.Versions[i]
-		if _, yanked := m.YankedVersions[v]; yanked {
-			continue
-		}
-		if !isPrerelease(v) {
-			return v
-		}
-	}
-
-	// Second pass: any non-yanked version
-	for i := len(m.Versions) - 1; i >= 0; i-- {
-		v := m.Versions[i]
-		if _, yanked := m.YankedVersions[v]; !yanked {
-			return v
-		}
-	}
-
-	return ""
-}
-
-// prereleaseIndicators are common version string patterns indicating prereleases.
-var prereleaseIndicators = []string{"-rc", "-alpha", "-beta", "-dev", "-pre"}
-
-// isPrerelease checks if a version string indicates a prerelease.
-func isPrerelease(version string) bool {
-	for _, indicator := range prereleaseIndicators {
-		if strings.Contains(version, indicator) {
-			return true
-		}
-	}
-	return false
 }

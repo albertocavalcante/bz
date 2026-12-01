@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/albertocavalcante/go-bzlmod-ast/label"
@@ -61,135 +60,6 @@ func (u UpdateType) IsUpgrade() bool {
 	}
 }
 
-// SemVer represents a parsed semantic version.
-type SemVer struct {
-	Major      int
-	Minor      int
-	Patch      int
-	Prerelease string
-	Raw        string
-}
-
-// Parse attempts to parse a semantic version string.
-// Returns nil if the string is not a valid semver.
-func Parse(s string) *SemVer {
-	if s == "" {
-		return nil
-	}
-
-	// Remove leading 'v' if present
-	s = strings.TrimPrefix(s, "v")
-
-	// Split off prerelease/build metadata
-	raw := s
-	prerelease := ""
-	if idx := strings.IndexAny(s, "-+"); idx != -1 {
-		prerelease = s[idx:]
-		s = s[:idx]
-	}
-
-	// Split into major.minor.patch
-	parts := strings.Split(s, ".")
-	if len(parts) < 1 || len(parts) > 3 {
-		return nil
-	}
-
-	// Parse major
-	major, err := strconv.Atoi(parts[0])
-	if err != nil {
-		return nil
-	}
-
-	// Parse minor (default to 0)
-	minor := 0
-	if len(parts) >= 2 {
-		minor, err = strconv.Atoi(parts[1])
-		if err != nil {
-			return nil
-		}
-	}
-
-	// Parse patch (default to 0)
-	patch := 0
-	if len(parts) >= 3 {
-		patch, err = strconv.Atoi(parts[2])
-		if err != nil {
-			return nil
-		}
-	}
-
-	return &SemVer{
-		Major:      major,
-		Minor:      minor,
-		Patch:      patch,
-		Prerelease: prerelease,
-		Raw:        raw,
-	}
-}
-
-// Compare compares two SemVer versions.
-// Returns -1 if a < b, 0 if a == b, 1 if a > b.
-func Compare(a, b *SemVer) int {
-	if a.Major != b.Major {
-		if a.Major < b.Major {
-			return -1
-		}
-		return 1
-	}
-
-	if a.Minor != b.Minor {
-		if a.Minor < b.Minor {
-			return -1
-		}
-		return 1
-	}
-
-	if a.Patch != b.Patch {
-		if a.Patch < b.Patch {
-			return -1
-		}
-		return 1
-	}
-
-	// Compare prerelease: no prerelease > with prerelease
-	// e.g., 1.0.0 > 1.0.0-rc1
-	if a.Prerelease == "" && b.Prerelease != "" {
-		return 1
-	}
-	if a.Prerelease != "" && b.Prerelease == "" {
-		return -1
-	}
-	if a.Prerelease != b.Prerelease {
-		if a.Prerelease < b.Prerelease {
-			return -1
-		}
-		return 1
-	}
-
-	return 0
-}
-
-// CompareStrings compares two version strings.
-// Falls back to string comparison if either is not valid semver.
-// Returns -1 if a < b, 0 if a == b, 1 if a > b.
-func CompareStrings(a, b string) int {
-	semA := Parse(a)
-	semB := Parse(b)
-
-	if semA != nil && semB != nil {
-		return Compare(semA, semB)
-	}
-
-	// Fallback to string comparison
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
-}
-
 // ErrUnsupportedBazelVersion reports a valid Bazel upgrade that bz cannot read
 // back from MODULE.bazel with its current parser.
 var ErrUnsupportedBazelVersion = errors.New("bz MODULE.bazel parser does not support this Bazel version")
@@ -238,9 +108,9 @@ func Check(raw string) error {
 // LatestVersions returns up to n highest versions in Bazel order, oldest first.
 // Candidates for which skip returns true are ignored. Entries that fail Check
 // cannot be ranked and are returned separately as rejected; they never take
-// one of the n slots. Prereleases are
-// dropped whenever a stable candidate remains. Equivalent build variants order
-// by spelling, so the version without build metadata wins.
+// one of the n slots. Prereleases are dropped whenever a stable candidate
+// remains. Equivalent build variants order by spelling, so the version
+// without build metadata wins.
 func LatestVersions(versions []string, n int, skip func(string) bool) (latest, rejected []string) {
 	var stable, prerelease []string
 	for _, raw := range versions {
@@ -273,10 +143,21 @@ func LatestVersions(versions []string, n int, skip func(string) bool) (latest, r
 	return kept, rejected
 }
 
-func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
-	// Bazel parses yanked version keys, so equivalent build spellings are
-	// yanked together.
-	yankedVersions := make(map[string]bool)
+// Latest returns the highest non-yanked version, or "" if there is none.
+// Stable versions win over prereleases, as in RegistryUpgrade. Entries that
+// fail Check are ignored.
+func Latest(versions []string, yanked map[string]string) string {
+	best, _ := LatestVersions(versions, 1, yankMatcher(yanked))
+	if len(best) == 0 {
+		return ""
+	}
+	return best[0]
+}
+
+// yankMatcher reports whether a version is yanked. Bazel parses yanked version
+// keys, so equivalent build spellings are yanked together.
+func yankMatcher(yanked map[string]string) func(string) bool {
+	normalized := make(map[string]bool)
 	for raw := range yanked {
 		// Build metadata is ignored for identity. Only a prefix that fits a
 		// registry coordinate can match a candidate.
@@ -285,20 +166,27 @@ func selectRegistryVersion(versions []string, yanked map[string]string) (string,
 			continue
 		}
 		if parsed, err := bazelversion.Parse(raw); err == nil {
-			yankedVersions[parsed.Normalized] = true
+			normalized[parsed.Normalized] = true
 		}
 	}
+	return func(candidate string) bool {
+		if _, ok := yanked[candidate]; ok {
+			return true
+		}
+		parsed, err := bazelversion.Parse(candidate)
+		return err == nil && normalized[parsed.Normalized]
+	}
+}
+
+func selectRegistryVersion(versions []string, yanked map[string]string) (string, bazelversion.ParsedVersion, error) {
+	isYanked := yankMatcher(yanked)
 	var eligible []string
 	for _, candidate := range versions {
-		if _, skip := yanked[candidate]; skip {
+		if isYanked(candidate) {
 			continue
 		}
 		if err := Check(candidate); err != nil {
 			return "", bazelversion.ParsedVersion{}, err
-		}
-		parsed, _ := bazelversion.Parse(candidate)
-		if yankedVersions[parsed.Normalized] {
-			continue
 		}
 		eligible = append(eligible, candidate)
 	}
