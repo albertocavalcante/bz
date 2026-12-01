@@ -111,7 +111,8 @@ func redirectAllowed(first, prev, next *url.URL) bool {
 // query and fragment (signed-URL secrets) are dropped; %q escapes control
 // and bidirectional characters that an untrusted Location header may carry.
 func displayURL(u *url.URL) string {
-	return fmt.Sprintf("%q", withoutQuery(bzconfig.RedactURL(u.String())))
+	c := withoutQuery(*u)
+	return fmt.Sprintf("%q", bzconfig.RedactURL(c.String()))
 }
 
 // origin returns scheme://host:port with the default port made explicit.
@@ -364,15 +365,26 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 	return body, nil
 }
 
-// withoutQuery drops the query and fragment of a URL string; they may hold
+// withoutQuery returns u without its query and fragment; they may hold
 // signed-URL secrets from a redirect's Location header.
-func withoutQuery(raw string) string {
+func withoutQuery(u url.URL) url.URL {
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u
+}
+
+// displayTransportURL redacts credentials and drops the query and fragment
+// from the URL of a transport error. A string that does not parse is cut at
+// the first '?' or '#' instead of being shown whole.
+func displayTransportURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		if i := strings.IndexAny(raw, "?#"); i >= 0 {
+			raw = raw[:i]
+		}
+		return bzconfig.RedactURL(raw)
 	}
-	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
-	return u.String()
+	c := withoutQuery(*u)
+	return bzconfig.RedactURL(c.String())
 }
 
 // redactTransportError copies URL errors with credential-free display data
@@ -384,7 +396,7 @@ func redactTransportError(err error) error {
 	}
 	return &url.Error{
 		Op:  urlErr.Op,
-		URL: withoutQuery(bzconfig.RedactURL(urlErr.URL)),
+		URL: displayTransportURL(urlErr.URL),
 		Err: redactTransportError(urlErr.Err),
 	}
 }

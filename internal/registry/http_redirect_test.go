@@ -154,3 +154,22 @@ func TestHTTPRegistry_OwnsItsTransport(t *testing.T) {
 		t.Error("two registries share one transport")
 	}
 }
+
+func TestDisplayTransportURL(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, in, want string }{
+		{"query and fragment dropped", "https://h/a?sig=secret#frag", "https://h/a"},
+		{"credentials redacted", "https://user:pw@h/a?x=1", "https://xxxxx@h/a"},
+		{"unparseable URL cut at query", "https://h/%zz?sig=secret", "https://h/%zz"},
+		{"unparseable URL cut at fragment", "https://h/%zz#secret", "https://h/%zz"},
+		{"relative location", "/modules/a?sig=secret", "/modules/a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := displayTransportURL(tt.in); got != tt.want {
+				t.Errorf("displayTransportURL(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
