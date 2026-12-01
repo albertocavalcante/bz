@@ -34,6 +34,14 @@ type Override struct {
 	Module     string `json:"module"`
 	Detail     string `json:"detail,omitempty"`
 	DeclaredIn string `json:"declared_in,omitempty"`
+
+	// Pins is set for a single_version_override that sets "version".
+	Pins bool `json:"-"`
+	// Registry is the registry a single_version_override or
+	// multiple_version_override names.
+	Registry string `json:"-"`
+	// Line and Column locate the override statement in its file.
+	Line, Column int `json:"-"`
 }
 
 // Summary is a JSON-serializable summary of a MODULE.bazel file.
@@ -82,18 +90,24 @@ func (f *File) ToSummary() Summary {
 }
 
 func overrideToSummary(o ast.Override) Override {
+	start := o.Span().Start
 	ov := Override{
 		Module: o.ModuleName().String(),
+		Line:   start.Line,
+		Column: start.Column,
 	}
 
 	switch v := o.(type) {
 	case *ast.SingleVersionOverride:
 		ov.Type = "single_version"
+		ov.Registry = v.Registry
 		if v.Version.String() != "" {
 			ov.Detail = v.Version.String()
+			ov.Pins = true
 		}
 	case *ast.MultipleVersionOverride:
 		ov.Type = "multiple_version"
+		ov.Registry = v.Registry
 		versions := make([]string, 0, len(v.Versions))
 		for _, ver := range v.Versions {
 			versions = append(versions, ver.String())

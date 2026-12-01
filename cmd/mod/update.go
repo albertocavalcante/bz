@@ -128,7 +128,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	for _, dep := range deps {
 		name := dep.Name.String()
-		if !slices.Contains(args, name) {
+		if !slices.Contains(args, name) || dep.Version.String() == "" {
 			continue
 		}
 		if ov, ok := f.VersionOverride(name); ok {
@@ -148,6 +148,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	// Check each dependency for updates
+	var skippedUnverified bool
 	var updates []updateInfo
 	for _, dep := range deps {
 		name := dep.Name.String()
@@ -168,8 +169,8 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		if ov, ok := f.VersionOverride(name); ok {
-			fmt.Fprintf(out, "Skipping %s: overridden (%s)%s; Bazel does not take it from the registry version\n",
-				name, ov.Type, overrideWhere(ov, rootFile))
+			skippedUnverified = true
+			fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Type, overrideLocation(ov, rootFile), overrideSkipReason(ov))
 			continue
 		}
 
@@ -196,7 +197,6 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	// Only versions classified as newer may be previewed or applied.
 	var pendingUpdates []updateInfo
-	var skippedUnverified bool
 	for _, u := range updates {
 		if u.err != nil {
 			skippedUnverified = true
@@ -276,33 +276,63 @@ func registryUpgradeError(name, registryURL string, cause error) error {
 		name, source, cause, shown, help)
 }
 
-// overrideWhere names the file that declares an override outside the root file.
-func overrideWhere(ov module.Override, root string) string {
-	if ov.DeclaredIn == "" || ov.DeclaredIn == root {
-		return ""
+// overrideLocation renders where an override is declared as file:line:column.
+func overrideLocation(ov module.Override, root string) string {
+	file := root
+	if ov.DeclaredIn != "" {
+		file = ov.DeclaredIn
 	}
-	return ", declared in " + ov.DeclaredIn
+	return fmt.Sprintf("%s:%d:%d", file, ov.Line, ov.Column)
 }
 
-// overrideRefusal explains why a named module is not updated. Changing the
-// bazel_dep version cannot change what Bazel resolves, so bz refuses instead
-// of making an edit with no effect or rewriting the override on its own.
+// overrideSkipReason says why bz leaves an overridden module alone.
+func overrideSkipReason(ov module.Override) string {
+	switch {
+	case ov.Type == "single_version" && ov.Pins:
+		return "the bazel_dep version has no effect"
+	case ov.Type == "single_version":
+		return "bz queries only its own registry, not the override's"
+	case ov.Type == "multiple_version":
+		return "dependents are moved to an allowed version; bz does not choose among them"
+	}
+	return "Bazel does not take it from the registry"
+}
+
+// overrideRefusal explains why a named module is not updated, with the edit
+// the user has to make by hand. bz does not rewrite overrides: they are
+// statements the user wrote for a purpose bz cannot see.
 func overrideRefusal(name string, ov module.Override, root string) error {
-	var meaning string
-	switch ov.Type {
-	case "single_version":
-		meaning = fmt.Sprintf("is pinned to %s by single_version_override", ov.Detail)
-	case "multiple_version":
-		meaning = fmt.Sprintf("is resolved by multiple_version_override (%s)", ov.Detail)
+	detail := bzconfig.DisplayPath(ov.Detail)
+	loc := overrideLocation(ov, root)
+
+	var meaning, note, help string
+	switch {
+	case ov.Type == "single_version" && ov.Pins:
+		meaning = fmt.Sprintf("is pinned to %s by single_version_override", detail)
+		note = "Bazel ignores the bazel_dep version for a module pinned this way, so a bump would have no effect"
+		help = "change `version` in the single_version_override at " + loc
+	case ov.Type == "single_version":
+		meaning = fmt.Sprintf("is fetched from its own registry %s by single_version_override", bzconfig.DisplayPath(ov.Registry))
+		note = "bz queries only its own registry, so it cannot tell what is newer there"
+		help = "set the version in bazel_dep by hand"
+	case ov.Type == "multiple_version":
+		meaning = fmt.Sprintf("is resolved by multiple_version_override (%s)", detail)
+		note = "the module still comes from the registry; dependents move up to the nearest allowed version and a requirement above all of them fails resolution"
+		help = "add the new version to `versions` in the multiple_version_override at " + loc + " and set the bazel_dep version yourself"
 	default:
-		meaning = fmt.Sprintf("is taken from %s_override (%s), not from the registry", ov.Type, ov.Detail)
+		meaning = fmt.Sprintf("is taken from %s_override (%s), not from the registry", ov.Type, detail)
+		note = "Bazel ignores the bazel_dep version for an overridden module, so a bump would have no effect"
+		help = "update " + overrideField(ov.Type) + " in the " + ov.Type + "_override at " + loc
 	}
-	declared := ""
-	if where := overrideWhere(ov, root); where != "" {
-		declared = "note: the override is" + where[1:] + "\n"
+	return fmt.Errorf("cannot update %s: it %s\nnote: the override is at %s; %s\nhelp: %s; bz does not edit overrides", name, meaning, loc, note, help)
+}
+
+func overrideField(kind string) string {
+	switch kind {
+	case "git":
+		return "`commit` (or `tag`, `branch`)"
+	case "archive":
+		return "`urls` and `integrity`"
 	}
-	return fmt.Errorf("cannot update %s: it %s\n%s"+
-		"note: Bazel ignores the bazel_dep version for an overridden module, so a bump would have no effect\n"+
-		"help: edit or remove the override, then run 'bz mod update %s' again",
-		name, meaning, declared, name)
+	return "`path`"
 }
