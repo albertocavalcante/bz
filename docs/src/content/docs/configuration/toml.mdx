@@ -165,6 +165,7 @@ Environment variables provide another way to configure bz, especially useful in 
 | `BZ_DISABLE_COMMANDS` | `commands.disabled` | Disable commands (comma-separated) |
 | `BZ_TRUSTED_CONFIG_DIRS` | | Directories whose config files skip the ownership and permission checks, separated like `PATH`. See [Project Config and Trust](/bz/configuration/project-config/#trusting-a-directory) |
 | `XDG_CONFIG_HOME` | | Where to look for the user config file (absolute paths only) |
+| `SUDO_UID` | | Set by `sudo`. When bz runs as root, files owned by this user count as yours in the trust rules |
 | `NO_COLOR` | | Disable colored output (same as `--no-color`) |
 
 This is the complete list of variables that affect configuration.
@@ -229,7 +230,7 @@ registry = "file:///opt/bazel/registry"
 dir = "/opt/bazel/cache"
 
 [commands]
-disabled = ["registry ping"]  # No point in pinging
+disabled = ["registry ping"]  # Not applied yet: entries match command names such as "ping"
 ```
 
 ### CI/CD Pipeline

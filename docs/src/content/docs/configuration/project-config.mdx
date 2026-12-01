@@ -6,7 +6,8 @@ description: How bz finds the project config file, which files it trusts, and wh
 import { Aside } from '@astrojs/starlight/components';
 
 A project config file (`.bz.toml`, or `.bzconfig.toml` from earlier releases) can
-redirect the registry and disable or re-enable commands. bz finds it by walking up
+turn on offline mode and disable or re-enable commands, and it chooses the registry
+for strict-offline `bz mod info`. bz finds it by walking up
 from the working directory, so it only accepts a file that nobody else could have
 put there or changed. This page describes the search, the trust rules, and how to
 fix a refusal.
@@ -40,7 +41,8 @@ applies. Review it like any other build file in that repository.
    config. As a consequence, a checkout owned by another account applies no
    project config unless you trust its directory with
    [`BZ_TRUSTED_CONFIG_DIRS`](#trusting-a-directory). That covers a checkout
-   you reach through group access, and any checkout when you run as root.
+   you reach through group access, and any checkout when you run as root
+   without `sudo`.
 
 <Aside type="caution">
 Any problem checking a path other than "it does not exist" stops the search
@@ -104,8 +106,10 @@ help: chmod go-w -- '/src/app/.bz.toml' '/src/app', or list /src/app in BZ_TRUST
 diagnose the problem. `bz doctor` reports it as a failed configuration check and
 does not contact any registry.
 
-Paths in messages are physical. The working directory is resolved before the
-search, so on macOS a file under `/var/…` is named as `/private/var/…`.
+Project file paths in messages are physical. The working directory is resolved
+before the search, so on macOS a project file under `/var/…` is named as
+`/private/var/…`. User and system files are named by their configured path, with
+`(resolved to …)` added when the path is a symbolic link.
 
 ### Group-writable files (umask 002)
 

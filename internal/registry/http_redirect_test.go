@@ -81,7 +81,7 @@ func TestHTTPRegistry_RedirectsStayOnOrigin(t *testing.T) {
 }
 
 const redirectHelp = "help: change the registry URL to the redirect target if you trust it: --registry, BZ_REGISTRY, " +
-	"[network] registry in .bz.toml, or the registry in the sync config"
+	"or the registry in the sync config"
 
 // A registry must not share http.DefaultTransport: anything in the process
 // can flush it with CloseIdleConnections (httptest.Server.Close does), which
