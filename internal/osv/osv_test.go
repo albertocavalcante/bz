@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -386,7 +387,7 @@ func TestHTTPClient_Query_StopsAfterMaxPages(t *testing.T) {
 	var hits int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits++
-		fmt.Fprint(w, `{"vulns":[{"id":"A"}],"next_page_token":"again"}`)
+		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}`, hits)
 	}))
 	defer server.Close()
 
@@ -395,4 +396,54 @@ func TestHTTPClient_Query_StopsAfterMaxPages(t *testing.T) {
 	require.EqualError(t, err, "OSV API answered with more than 100 pages; the results would be incomplete")
 	assert.Nil(t, vulns)
 	assert.Equal(t, 100, hits)
+}
+
+func TestHTTPClient_Query_StopsOnARepeatedPageToken(t *testing.T) {
+	t.Parallel()
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprint(w, `{"next_page_token":"again"}`)
+	}))
+	defer server.Close()
+
+	_, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API repeated a page token, so its answer would never end")
+	assert.Equal(t, 2, hits)
+}
+
+func TestHTTPClient_Query_BoundsBytesAcrossPages(t *testing.T) {
+	t.Parallel()
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}`, hits)
+	}))
+	defer server.Close()
+	c := NewClient(WithAPIURL(server.URL))
+	c.queryBytes = 100 // each page is 45 bytes
+
+	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answer exceeds the 100-byte limit across its 3 pages; the results would be incomplete")
+	assert.Equal(t, 3, hits)
+}
+
+func TestHTTPClient_Query_BoundsTimeAcrossPages(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "page_token") {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"next_page_token":"p2"}`)
+	}))
+	defer server.Close()
+	c := NewClient(WithAPIURL(server.URL))
+	c.queryTime = 100 * time.Millisecond
+
+	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answer did not finish within 100ms, after 1 of its pages; the results would be incomplete")
 }
