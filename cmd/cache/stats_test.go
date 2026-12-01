@@ -18,6 +18,7 @@ func resetStatsCmd() *cobra.Command {
 		Use:           statsCmd.Use,
 		Short:         statsCmd.Short,
 		Long:          statsCmd.Long,
+		Args:          statsCmd.Args,
 		RunE:          runStats,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -61,7 +62,7 @@ func TestStatsCmd_EmptyCache(t *testing.T) {
 	output := stdout.String()
 	assert.Contains(t, output, "Cache directory:")
 	assert.Contains(t, output, "Total modules:")
-	assert.Contains(t, output, "0")
+	assert.Contains(t, output, "Total size:      0 bytes\n")
 }
 
 func TestStatsCmd_WithModules(t *testing.T) {
@@ -153,4 +154,15 @@ func createMockCacheEntry(t *testing.T, cacheDir, name, version string, size int
 		content[i] = 'a'
 	}
 	require.NoError(t, os.WriteFile(moduleBazelPath, content, 0o644))
+}
+
+func TestStatsCmd_RejectsArguments(t *testing.T) {
+	statsJSON = false
+	cmd := resetStatsCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"/some/cache"})
+
+	err := cmd.Execute()
+	require.Error(t, err)
+	assert.Equal(t, "bz cache stats takes no arguments, got \"/some/cache\"\nhelp: use --cache-dir to choose the cache directory", err.Error())
 }

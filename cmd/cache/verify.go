@@ -47,8 +47,10 @@ type verifyResult struct {
 	Complete       bool     `json:"complete"`
 	Cached         int      `json:"cached"`
 	Missing        int      `json:"missing"`
+	Skipped        int      `json:"skipped"`
 	CachedModules  []string `json:"cached_modules"`
 	MissingModules []string `json:"missing_modules"`
+	SkippedModules []string `json:"skipped_modules"`
 }
 
 // moduleStatus represents the cache status of a single module.
@@ -56,6 +58,9 @@ type moduleStatus struct {
 	name    string
 	version string
 	cached  bool
+	// skipped marks a root dependency with no registry version whose override
+	// (local_path_override, git_override, ...) supplies the module instead.
+	skipped bool
 }
 
 func runVerify(cmd *cobra.Command, args []string) error {
@@ -86,12 +91,20 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(out)
 	}
 
-	statuses := verifyCachedClosure(cacheDir, depgraph.FromModuleFileDeps(f))
+	statuses := verifyCachedClosure(cacheDir, f)
 
 	// Build result
 	result := verifyResult{}
 	for _, s := range statuses {
-		modVer := fmt.Sprintf("%s@%s", s.name, s.version)
+		if s.skipped {
+			result.Skipped++
+			result.SkippedModules = append(result.SkippedModules, s.name)
+			continue
+		}
+		modVer := s.name
+		if s.version != "" {
+			modVer += "@" + s.version
+		}
 		if s.cached {
 			result.Cached++
 			result.CachedModules = append(result.CachedModules, modVer)
@@ -108,11 +121,17 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		}
 	} else {
 		printVerifyText(out, statuses)
+		if result.Skipped > 0 {
+			fmt.Fprintf(out, "\nnote: %d module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n", result.Skipped)
+		}
 
 		fmt.Fprintln(out)
-		if result.Complete {
+		switch {
+		case result.Complete && result.Cached == 0:
+			fmt.Fprintln(out, "Nothing to verify: every declared dependency is overridden, so none comes from the registry cache.")
+		case result.Complete:
 			fmt.Fprintln(out, cli.Success("Cache is COMPLETE for declared MODULE.bazel closure."))
-		} else {
+		default:
 			fmt.Fprintf(out, cli.Error("Cache is INCOMPLETE for declared MODULE.bazel closure.")+" Run '%s' to fix.\n", "bz cache download")
 		}
 	}
@@ -127,7 +146,18 @@ func runVerify(cmd *cobra.Command, args []string) error {
 // verifyCachedClosure walks the same declared dependency closure that cache
 // download follows. A module is cached only when its MODULE.bazel can be read
 // safely and parsed, because otherwise its children cannot be determined.
-func verifyCachedClosure(cacheDir string, initial []depgraph.ModuleRef) []moduleStatus {
+// A root dependency with no version and an override is skipped. Bazel ignores
+// overrides in non-root modules, so the skip is keyed on name@ (empty version):
+// a transitive dependency on the same module at a real version is still
+// checked against the cache, and one with no version is reported missing.
+func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
+	initial := depgraph.FromModuleFileDeps(root)
+	overridden := make(map[string]bool)
+	for _, ref := range initial {
+		if ref.Version == "" && len(root.OverridesFor(ref.Name)) > 0 {
+			overridden[ref.Key()] = true
+		}
+	}
 	seen := make(map[string]bool)
 	queue := append([]depgraph.ModuleRef(nil), initial...)
 	statuses := make([]moduleStatus, 0, len(initial))
@@ -140,6 +170,11 @@ func verifyCachedClosure(cacheDir string, initial []depgraph.ModuleRef) []module
 			continue
 		}
 		seen[ref.Key()] = true
+
+		if overridden[ref.Key()] {
+			statuses = append(statuses, moduleStatus{name: ref.Name, skipped: true})
+			continue
+		}
 
 		content, err := cache.GetModuleBazel(context.Background(), ref.Name, ref.Version)
 		if err != nil {
@@ -162,8 +197,12 @@ func verifyCachedClosure(cacheDir string, initial []depgraph.ModuleRef) []module
 func printVerifyText(w io.Writer, statuses []moduleStatus) {
 	for _, s := range statuses {
 		label := (moduleVersion{name: s.name, version: s.version}).label()
-		if s.cached {
+		if s.skipped {
+			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: overridden, no registry version)"))
+		} else if s.cached {
 			fmt.Fprintf(w, "  %s %s\n", cli.SuccessIcon(), label)
+		} else if s.version == "" {
+			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing: no version, and no override supplies one)"))
 		} else {
 			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing)"))
 		}
@@ -177,6 +216,9 @@ func printVerifyJSON(w io.Writer, result verifyResult) error {
 	}
 	if result.MissingModules == nil {
 		result.MissingModules = []string{}
+	}
+	if result.SkippedModules == nil {
+		result.SkippedModules = []string{}
 	}
 
 	return cmdutil.WriteJSON(w, result)

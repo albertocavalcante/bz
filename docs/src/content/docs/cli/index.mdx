@@ -531,6 +531,8 @@ Verifying cache for MODULE.bazel dependencies...
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
+A root dependency that has no version and an override (`local_path_override`, `git_override`, ...) has no registry version to cache. It is listed as skipped with a note, is not counted as missing, and its own dependencies are not checked. A root dependency that has both a version and an override is still checked against the cache. A dependency with no version and no override is reported missing. `--json` reports skipped modules in `skipped` and `skipped_modules`.
+
 Returns non-zero exit code if cache is incomplete.
 
 ### `bz cache clear`

@@ -290,3 +290,150 @@ func TestVerifyCmd_NoMODULEBazel(t *testing.T) {
 	err := cmd.Execute()
 	assert.Error(t, err) // Should error because no MODULE.bazel found
 }
+
+func TestVerifyCmd_SkipsOverriddenDeps(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "local_dep", version = "")
+local_path_override(module_name = "local_dep", path = "../local_dep")
+`), 0o644))
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
+	t.Chdir(projectDir)
+
+	verifyJSON = false
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	require.NoError(t, cmd.Execute())
+	out := stdout.String()
+	assert.Contains(t, out, "  - local_dep (skipped: overridden, no registry version)\n")
+	assert.Contains(t, out, "note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n")
+	assert.Contains(t, out, "COMPLETE")
+
+	cmd = resetVerifyCmd()
+	stdout.Reset()
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	require.NoError(t, cmd.Execute())
+	var result verifyResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.True(t, result.Complete)
+	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, []string{"local_dep"}, result.SkippedModules)
+	assert.Equal(t, []string{"rules_go@0.50.1"}, result.CachedModules)
+	assert.Empty(t, result.MissingModules)
+}
+
+func TestVerifyCmd_EmptyVersionNeedsOverride(t *testing.T) {
+	const rulesGo = `bazel_dep(name = "rules_go", version = "0.50.1")` + "\n"
+	tests := []struct {
+		name    string
+		files   map[string]string
+		want    string
+		wantErr string
+	}{
+		{
+			name: "no override stays missing",
+			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
+` + rulesGo + `bazel_dep(name = "ghost", version = "")
+`},
+			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
+				"  ✓ rules_go@0.50.1\n  ✗ ghost (missing: no version, and no override supplies one)\n\n" +
+				"Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.\n",
+			wantErr: "cache incomplete: 1 module(s) missing",
+		},
+		{
+			name: "version omitted and no override stays missing",
+			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
+` + rulesGo + `bazel_dep(name = "nover")
+`},
+			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
+				"  ✓ rules_go@0.50.1\n  ✗ nover (missing: no version, and no override supplies one)\n\n" +
+				"Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.\n",
+			wantErr: "cache incomplete: 1 module(s) missing",
+		},
+		{
+			name: "override in an included file",
+			files: map[string]string{
+				"MODULE.bazel": `module(name = "p", version = "1.0.0")
+` + rulesGo + `bazel_dep(name = "local_dep", version = "")
+include("//deps:o.MODULE.bazel")
+`,
+				"deps/o.MODULE.bazel": `local_path_override(module_name = "local_dep", path = "../local_dep")` + "\n",
+			},
+			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
+				"  ✓ rules_go@0.50.1\n  - local_dep (skipped: overridden, no registry version)\n\n" +
+				"note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n\n" +
+				"Cache is COMPLETE for declared MODULE.bazel closure.\n",
+		},
+		{
+			name: "only overridden dependencies",
+			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
+bazel_dep(name = "local_dep", version = "")
+local_path_override(module_name = "local_dep", path = "../local_dep")
+`},
+			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
+				"  - local_dep (skipped: overridden, no registry version)\n\n" +
+				"note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n\n" +
+				"Nothing to verify: every declared dependency is overridden, so none comes from the registry cache.\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projectDir := t.TempDir()
+			for name, content := range tt.files {
+				p := filepath.Join(projectDir, filepath.FromSlash(name))
+				require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+				require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+			}
+			cacheDir := t.TempDir()
+			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
+			t.Chdir(projectDir)
+
+			verifyJSON = false
+			cmd := resetVerifyCmd()
+			var stdout bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+			err := cmd.Execute()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.wantErr)
+			}
+			assert.Equal(t, tt.want, stdout.String())
+		})
+	}
+}
+
+func TestVerifyCmd_RootOverrideDoesNotSkipTransitiveDeps(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "loc", version = "")
+local_path_override(module_name = "loc", path = "../loc")
+`), 0o644))
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
+	createMockCacheEntry(t, cacheDir, "loc", "1.0", 100)
+	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")
+bazel_dep(name = "loc", version = "1.0")
+bazel_dep(name = "ghost", version = "")
+`), 0o644))
+	t.Chdir(projectDir)
+
+	verifyJSON = false
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
+	var result verifyResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.Equal(t, []string{"loc"}, result.SkippedModules)
+	assert.Equal(t, []string{"rules_go@0.50.1", "loc@1.0"}, result.CachedModules)
+	assert.Equal(t, []string{"ghost"}, result.MissingModules)
+}
