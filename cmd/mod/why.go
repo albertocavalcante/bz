@@ -2,8 +2,10 @@ package mod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -46,6 +48,17 @@ type WhyResult struct {
 	Module string     `json:"module"`
 	Found  bool       `json:"found"`
 	Paths  [][]string `json:"paths"`
+	// Incomplete is set when some modules could not be fetched, so a missing
+	// path does not prove the module is absent.
+	Incomplete  bool     `json:"incomplete,omitempty"`
+	Unreachable []string `json:"unreachable,omitempty"`
+}
+
+// whySearch records how complete a dependency search was.
+type whySearch struct {
+	fetched     int
+	unreachable []string
+	seen        []string
 }
 
 // depNode represents a node in the dependency graph for path finding.
@@ -93,26 +106,73 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	}
 
 	// Build dependency graph and find paths to target
-	paths := findDependencyPaths(ctx, reg, f, rootName, targetModule)
+	paths, search := findDependencyPaths(ctx, reg, f, rootName, targetModule)
 
 	result := WhyResult{
 		Module: targetModule,
 		Found:  len(paths) > 0,
 		Paths:  paths,
 	}
+	if !result.Found && len(search.unreachable) > 0 {
+		result.Incomplete = true
+		result.Unreachable = search.unreachable
+	}
 
 	out := cmd.OutOrStdout()
 
 	if whyJSON {
-		return printWhyJSON(out, result)
+		if err := printWhyJSON(out, result); err != nil {
+			return err
+		}
+		if !result.Found {
+			err := notFoundError(targetModule, rootName, search)
+			fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+err.Error())
+			return cmdutil.AlreadyReported(err)
+		}
+		return nil
 	}
 
-	return printWhyText(out, result, rootName)
+	if !result.Found {
+		return notFoundError(targetModule, rootName, search)
+	}
+	return printWhyText(out, result)
+}
+
+// notFoundError reports a module the search did not reach. Only a complete
+// search may claim the module is not a dependency.
+func notFoundError(target, rootName string, search whySearch) error {
+	var sb strings.Builder
+	if len(search.unreachable) > 0 {
+		shown := search.unreachable
+		if len(shown) > 5 {
+			shown = append(slices.Clone(shown[:5]), fmt.Sprintf("and %d more", len(search.unreachable)-5))
+		}
+		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d of %d modules unreachable (%s)\n"+
+			"note: the search is incomplete, so %s may be required through a module that could not be fetched\n"+
+			"help: check --registry and your network connection, then retry",
+			target, len(search.unreachable), search.fetched, strings.Join(shown, ", "), target)
+		return errors.New(sb.String())
+	}
+
+	fmt.Fprintf(&sb, "%q is not a dependency of %s", target, rootName)
+	if s := registry.FindSuggestions(target, search.seen, 3); len(s) > 0 {
+		fmt.Fprintf(&sb, "\nhelp: did you mean %s?", strings.Join(s, ", "))
+	}
+	sb.WriteString("\nhelp: run 'bz mod list' to see the declared dependencies")
+	return errors.New(sb.String())
 }
 
 // findDependencyPaths finds all paths from root to target module using BFS.
-func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.File, rootName, targetModule string) [][]string {
+func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.File, rootName, targetModule string) ([][]string, whySearch) {
 	var allPaths [][]string
+	var search whySearch
+	seenNames := make(map[string]bool)
+	noteSeen := func(name string) {
+		if !seenNames[name] {
+			seenNames[name] = true
+			search.seen = append(search.seen, name)
+		}
+	}
 
 	// Check if target is a direct dependency
 	for _, dep := range f.Deps {
@@ -124,7 +184,7 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 
 	// If direct dependency found and not showing all paths, return early
 	if len(allPaths) > 0 && !whyAll {
-		return allPaths
+		return allPaths, search
 	}
 
 	// BFS to find paths through transitive dependencies
@@ -140,6 +200,7 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 
 	for _, dep := range f.Deps {
 		node := depNode{name: dep.Name.String(), version: dep.Version.String()}
+		noteSeen(node.name)
 		path := []string{rootName, node.String()}
 		queue = append(queue, queueItem{path: path, current: node})
 	}
@@ -161,7 +222,9 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 			Name:    item.current.name,
 			Version: item.current.version,
 		})
+		search.fetched++
 		if err != nil {
+			search.unreachable = append(search.unreachable, nodeKey)
 			continue
 		}
 
@@ -169,6 +232,7 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 		for _, ref := range depRefs {
 			depName := ref.Name
 			depVersion := ref.Version
+			noteSeen(depName)
 			depNode := depNode{name: depName, version: depVersion}
 
 			newPath := make([]string, len(item.path)+1)
@@ -207,22 +271,17 @@ func findDependencyPaths(ctx context.Context, reg registry.Registry, f *module.F
 				shortestPaths = append(shortestPaths, p)
 			}
 		}
-		return shortestPaths
+		return shortestPaths, search
 	}
 
-	return allPaths
+	return allPaths, search
 }
 
 func printWhyJSON(w io.Writer, result WhyResult) error {
 	return cmdutil.WriteJSON(w, result)
 }
 
-func printWhyText(w io.Writer, result WhyResult, rootName string) error {
-	if !result.Found {
-		fmt.Fprintf(w, "%s is not a dependency of %s\n", result.Module, rootName)
-		return nil
-	}
-
+func printWhyText(w io.Writer, result WhyResult) error {
 	// Check if it's a direct dependency (path length of 2: root -> target)
 	isDirect := false
 	for _, path := range result.Paths {

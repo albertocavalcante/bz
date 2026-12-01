@@ -1,6 +1,7 @@
 package module
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,4 +171,43 @@ func TestInitInDirRejectsInvalidInput(t *testing.T) {
 			t.Fatalf("InitInDir() error = %v", err)
 		}
 	})
+}
+
+func TestInitInDir_ExistingFileIsNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "MODULE.bazel")
+	if err := os.WriteFile(path, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := InitInDir(dir, "my_module", "1.0.0", false)
+	if !errors.Is(err, ErrModuleFileExists) {
+		t.Fatalf("InitInDir() error = %v, want ErrModuleFileExists", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "keep me" {
+		t.Fatalf("existing file was modified: %q", got)
+	}
+}
+
+func TestInitInDir_ConcurrentCreateHasOneWinner(t *testing.T) {
+	dir := t.TempDir()
+	const n = 8
+	errs := make(chan error, n)
+	for range n {
+		go func() {
+			_, _, err := InitInDir(dir, "my_module", "1.0.0", false)
+			errs <- err
+		}()
+	}
+	var created int
+	for range n {
+		if err := <-errs; err == nil {
+			created++
+		} else if !errors.Is(err, ErrModuleFileExists) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("%d callers created MODULE.bazel, want exactly 1", created)
+	}
 }

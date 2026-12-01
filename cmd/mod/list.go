@@ -1,6 +1,8 @@
 package mod
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/module"
@@ -22,7 +24,17 @@ Examples:
   bz mod list
   bz mod list --all
   bz mod list --json`,
+	Args: noPositionalArgs,
 	RunE: runList,
+}
+
+// noPositionalArgs rejects arguments for commands that take only flags, so a
+// typo such as "bz mod list protobuf" is not silently ignored.
+func noPositionalArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return fmt.Errorf("unexpected argument %q: %q takes no arguments\nhelp: run '%s --help' for usage", args[0], cmd.CommandPath(), cmd.CommandPath())
 }
 
 func configureListCmd() {
