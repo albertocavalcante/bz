@@ -60,7 +60,8 @@ func NewHTTPRegistry(baseURL string) *HTTPRegistry {
 // with CloseIdleConnections (httptest.Server.Close does), failing in-flight
 // requests with "http: CloseIdleConnections called". A default replaced by
 // another RoundTripper (instrumentation, a test spy) cannot be cloned and is
-// used as is so it keeps seeing the registry's requests.
+// used as is so it keeps seeing the registry's requests (the request-counting
+// spy in cmd/offline_test.go relies on this).
 func newTransport() http.RoundTripper {
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		return t.Clone()
@@ -72,22 +73,46 @@ func newTransport() http.RoundTripper {
 const maxRedirects = 10
 
 // sameOriginRedirect follows a redirect only when it stays on the origin
-// (scheme, host and port) of the original request. The registry client
-// fetches only metadata.json, MODULE.bazel, source.json and listings, never
-// source archives, so there is no CDN hop to allow; a redirect elsewhere
-// would let the registry choose which server answers.
+// (scheme, host and port) of the original request, or upgrades http to https
+// on the same host, as net/http and Bazel's HttpConnector do (bcr.bazel.build
+// redirects http requests this way). The registry client fetches only
+// registry files (metadata.json, MODULE.bazel, source.json, index.json,
+// listings, patch and overlay attachments), never source archives, so there
+// is no CDN hop to allow; a redirect elsewhere would let the registry choose
+// which server answers.
 func sameOriginRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
 	}
-	first := via[0].URL
-	if origin(req.URL) != origin(first) {
-		return fmt.Errorf("redirect leaves the registry origin: %s -> %s\n"+
-			"note: only redirects within the same scheme, host and port are followed\n"+
-			"help: set the registry URL to the redirect target if you trust it",
-			bzconfig.RedactURL(first.String()), bzconfig.RedactURL(req.URL.String()))
+	first, prev := via[0].URL, via[len(via)-1].URL
+	if redirectAllowed(first, prev, req.URL) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("redirect leaves the registry origin: %s -> %s\n"+
+		"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
+		"help: change the registry URL to the redirect target if you trust it: --registry, BZ_REGISTRY, "+
+		"[network] registry in .bzconfig.toml, or the registry in the sync config",
+		displayURL(first), displayURL(req.URL))
+}
+
+func redirectAllowed(first, prev, next *url.URL) bool {
+	if prev.Scheme == "https" && next.Scheme == "http" {
+		return false
+	}
+	if origin(next) == origin(first) {
+		return true
+	}
+	return first.Scheme == "http" && next.Scheme == "https" &&
+		strings.EqualFold(first.Hostname(), next.Hostname()) && origin(next) == origin(&url.URL{Scheme: "https", Host: next.Hostname()})
+}
+
+// displayURL quotes a URL for a message: credentials are redacted and the
+// query and fragment (signed-URL secrets) are dropped; %q escapes control
+// and bidirectional characters that an untrusted Location header may carry.
+func displayURL(u *url.URL) string {
+	c := *u
+	c.RawQuery, c.ForceQuery, c.Fragment, c.RawFragment = "", false, "", ""
+	return fmt.Sprintf("%q", bzconfig.RedactURL(c.String()))
 }
 
 // origin returns scheme://host:port with the default port made explicit.
@@ -340,6 +365,17 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 	return body, nil
 }
 
+// withoutQuery drops the query and fragment of a URL string; they may hold
+// signed-URL secrets from a redirect's Location header.
+func withoutQuery(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u.String()
+}
+
 // redactTransportError copies URL errors with credential-free display data
 // while preserving the underlying cause for errors.Is and errors.As.
 func redactTransportError(err error) error {
@@ -349,7 +385,7 @@ func redactTransportError(err error) error {
 	}
 	return &url.Error{
 		Op:  urlErr.Op,
-		URL: bzconfig.RedactURL(urlErr.URL),
+		URL: withoutQuery(bzconfig.RedactURL(urlErr.URL)),
 		Err: redactTransportError(urlErr.Err),
 	}
 }
