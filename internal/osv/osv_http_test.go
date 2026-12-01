@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/httpclient"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 func TestNewClient_OwnsItsTransport(t *testing.T) {
@@ -149,9 +150,7 @@ func TestQuery_RedirectPolicy(t *testing.T) {
 
 func TestQuery_TransportErrorHidesCredentialsAndQuery(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	addr := srv.Listener.Addr().String()
-	srv.Close()
+	addr := strings.TrimPrefix(testutil.RefusingURL(t), "http://")
 
 	err := queryError(t, "http://user:hunter2@"+addr+"/v1/query?token=secret")
 	assert.True(t, strings.HasPrefix(err.Error(), `send request: Post "http://xxxxx@`+addr+`/v1/query": `), err.Error())

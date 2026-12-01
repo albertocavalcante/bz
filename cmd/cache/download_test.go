@@ -353,9 +353,7 @@ func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 
 func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
 	const secret = "S3CR3T"
-	server := httptest.NewServer(http.NotFoundHandler())
-	server.Close()
-	registryURL, err := url.Parse(server.URL)
+	registryURL, err := url.Parse(testutil.RefusingURL(t))
 	require.NoError(t, err)
 	registryURL.User = url.UserPassword("user", secret)
 

@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 func TestPingCmd_DefaultRegistry(t *testing.T) {
@@ -104,10 +106,7 @@ func TestPingCmd_UnhealthyRegistry(t *testing.T) {
 }
 
 func TestPingCmd_UnreachableRegistry(t *testing.T) {
-	// Start a server and immediately close it to get a refused connection
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	serverURL := server.URL
-	server.Close() // Close immediately to simulate unreachable
+	serverURL := testutil.RefusingURL(t)
 
 	pingJSON = false
 
@@ -283,11 +282,7 @@ func TestPing_Error(t *testing.T) {
 }
 
 func TestPing_ContextCanceled(t *testing.T) {
-	// Start a server and close it to simulate connection refused
-	// This is faster than waiting for context timeout
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	serverURL := server.URL
-	server.Close()
+	serverURL := testutil.RefusingURL(t)
 
 	ctx := context.Background()
 	result := ping(ctx, serverURL)
