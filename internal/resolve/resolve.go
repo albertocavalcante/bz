@@ -163,15 +163,17 @@ func bazelVersion(flag, flagName, workspace string) (version, note string, err e
 // looked up in a registry. Only a git, archive or local_path override, or a
 // single_version_override that sets a version, gives such a dependency one
 // (Discovery.applyOverrides, Bazel 9.3.3); otherwise Bazel asks the registry
-// for an empty version and fails. A computed version is left to the
-// resolver, which says it cannot read it, and a dev dependency counts only
-// when dev dependencies are resolved.
+// for an empty version and fails. A computed version, on the bazel_dep or
+// its single_version_override, is left to the resolver, which says it
+// cannot read it. A dependency on the root module's own name is the root,
+// and a dev dependency counts only when dev dependencies are resolved.
 func versionlessDep(f *module.File, includeDev bool) error {
 	for _, dep := range f.UniqueDeps() {
-		if dep.Version.String() != "" || f.ComputedVersion(dep) || (dep.DevDependency && !includeDev) {
+		name := dep.Name.String()
+		if dep.Version.String() != "" || f.ComputedVersion(dep) || f.ComputedOverrideVersion(name) ||
+			name == f.Name() || (dep.DevDependency && !includeDev) {
 			continue
 		}
-		name := dep.Name.String()
 		versioned := false
 		for _, ov := range f.OverridesFor(name) {
 			if ov.Type != module.OverrideMultipleVersion && (ov.Type != module.OverrideSingleVersion || ov.Pins) {

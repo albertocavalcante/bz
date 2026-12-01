@@ -129,6 +129,8 @@ func TestVersionlessDep(t *testing.T) {
 		{name: "git override", module: `bazel_dep(name = "a")` + "\n" + `git_override(module_name = "a", remote = "https://example.com/a.git", commit = "abc")`},
 		{name: "local_path override", module: `bazel_dep(name = "a")` + "\n" + `local_path_override(module_name = "a", path = "a")`},
 		{name: "pinned", module: `bazel_dep(name = "a")` + "\n" + `single_version_override(module_name = "a", version = "1.0")`},
+		{name: "computed pin", module: "V = \"1.0\"\n" + `bazel_dep(name = "a")` + "\n" + `single_version_override(module_name = "a", version = V)`},
+		{name: "the root module itself", module: `bazel_dep(name = "m")`},
 		{name: "dev dependency left out", module: `bazel_dep(name = "a", dev_dependency = True)`},
 		{name: "absent", module: `bazel_dep(name = "a")`, want: missing("MODULE.bazel:2:1")},
 		{name: "empty literal", module: `bazel_dep(name = "a", version = "")`, want: missing("MODULE.bazel:2:1")},

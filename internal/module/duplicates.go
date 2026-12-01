@@ -42,15 +42,15 @@ func (s depSite) repoName() string {
 // hasComputedRepoName reports whether the bazel_dep call passes repo_name as
 // something other than a string literal, which go-bzlmod-ast leaves empty.
 func (s depSite) hasComputedRepoName() bool {
-	return s.computed("repo_name")
+	return computedArgument(s.src, s.dep, "repo_name")
 }
 
-// computed reports whether the bazel_dep call passes the keyword argument
-// name as something other than a string literal.
-func (s depSite) computed(name string) bool {
-	for _, stmt := range s.src.Raw().Stmt {
-		call, ok := stmt.(*build.CallExpr)
-		if !ok || !startsAt(call, s.dep.Pos.Start) {
+// computedArgument reports whether the call behind stmt, declared in src,
+// passes the keyword argument name as something other than a string literal.
+func computedArgument(src *ast.ModuleFile, stmt ast.Statement, name string) bool {
+	for _, raw := range src.Raw().Stmt {
+		call, ok := raw.(*build.CallExpr)
+		if !ok || !startsAt(call, stmt.Span().Start) {
 			continue
 		}
 		for _, arg := range call.List {
@@ -67,13 +67,30 @@ func (s depSite) computed(name string) bool {
 	return false
 }
 
+// computed reports whether the call behind stmt passes the keyword argument
+// name as something other than a string literal.
+func (f *File) computed(stmt ast.Statement, name string) bool {
+	src := f.raw
+	if s, ok := f.sources[stmt]; ok {
+		src = s
+	}
+	return src != nil && computedArgument(src, stmt, name)
+}
+
 // ComputedVersion reports whether a bazel_dep call passes its version as
 // something other than a string literal, such as a variable. go-bzlmod-ast
 // leaves such a version empty, as it does an omitted one.
 func (f *File) ComputedVersion(dep *ast.BazelDep) bool {
-	for _, s := range f.depSites {
-		if s.dep == dep {
-			return s.computed("version")
+	return f.computed(dep, "version")
+}
+
+// ComputedOverrideVersion reports whether a single_version_override of the
+// named module passes its version as something other than a string literal,
+// which go-bzlmod-ast leaves empty, so the override does not appear to pin.
+func (f *File) ComputedOverrideVersion(name string) bool {
+	for _, o := range f.Overrides {
+		if _, ok := o.(*ast.SingleVersionOverride); ok && o.ModuleName().String() == name && f.computed(o, "version") {
+			return true
 		}
 	}
 	return false

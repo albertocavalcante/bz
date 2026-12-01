@@ -185,3 +185,23 @@ func TestComputedVersion(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"literal": false, "absent": false, "empty": false, "computed": true, "included": true}, got)
 }
+
+func TestComputedOverrideVersion(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel": "V = \"1\"\n" +
+			"single_version_override(module_name = \"literal\", version = \"1\")\n" +
+			"single_version_override(module_name = \"registry_only\", registry = \"https://example.com\")\n" +
+			"single_version_override(module_name = \"computed\", version = V)\n" +
+			"include(\"//d:x.MODULE.bazel\")\n",
+		"d/x.MODULE.bazel": "W = \"2\"\nsingle_version_override(module_name = \"included\", version = W)\n",
+	})
+	f, err := Load(filepath.Join(dir, "MODULE.bazel"))
+	require.NoError(t, err)
+
+	got := map[string]bool{}
+	for _, name := range []string{"literal", "registry_only", "computed", "included", "absent"} {
+		got[name] = f.ComputedOverrideVersion(name)
+	}
+	assert.Equal(t, map[string]bool{"literal": false, "registry_only": false, "computed": true, "included": true, "absent": false}, got)
+}
