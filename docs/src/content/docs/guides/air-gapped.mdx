@@ -54,7 +54,7 @@ The simplest approach uses bz's built-in cache commands:
    # Option 1: Environment variable
    export BZ_OFFLINE=1
 
-   # Option 2: Config file (.bzconfig.toml)
+   # Option 2: Config file (.bz.toml)
    # [network]
    # mode = "offline"
 
@@ -168,7 +168,7 @@ export BZ_PREFER_OFFLINE=1
 </TabItem>
 <TabItem label="Config File">
 ```toml
-# .bzconfig.toml
+# .bz.toml
 [network]
 mode = "offline"
 ```
@@ -176,7 +176,7 @@ mode = "offline"
 </Tabs>
 
 <Aside type="note">
-`--offline` and `--prefer-offline` are mutually exclusive.
+Passing both `--offline` and `--prefer-offline` is an error. If both `BZ_OFFLINE` and `BZ_PREFER_OFFLINE` are set, `BZ_OFFLINE` wins.
 </Aside>
 
 ---
@@ -260,7 +260,7 @@ The `rewrite_source_urls` transform changes where Bazel downloads source archive
 3. **Configure bz to use it:**
 
    ```toml
-   # .bzconfig.toml
+   # .bz.toml
    [network]
    mode = "offline"
    registry = "file:///opt/bazel/registry"
@@ -294,7 +294,7 @@ Here's a complete example for an air-gapped deployment:
 ### Project Configuration
 
 ```toml
-# .bzconfig.toml
+# .bz.toml
 
 [network]
 mode = "offline"
@@ -377,7 +377,7 @@ bz cache download
 This is expected! In offline mode, bz should never attempt network access. If you see this error:
 
 1. Check that offline mode is enabled: `echo $BZ_OFFLINE`
-2. Verify config file: `cat .bzconfig.toml`
+2. Verify config file: `cat .bz.toml`
 3. Ensure the cache is populated: `bz cache verify`
 
 ### Checking Network Mode
