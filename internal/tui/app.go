@@ -33,6 +33,7 @@ type App struct {
 
 	// Sub-models (composed, not inherited)
 	list    ListModel
+	deps    ListModel
 	spinner spinner.Model
 
 	// Application state
@@ -43,6 +44,7 @@ type App struct {
 	info     *module.File
 	infoItem *ModuleItem
 
+	searchQuery   string
 	missingModule bool
 }
 
@@ -113,13 +115,21 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a App) handleWindowSize(msg tea.WindowSizeMsg) App {
 	a.width = msg.Width
 	a.height = msg.Height
-	if a.state == StateList || a.state == StateSearch {
+	if a.state == StateList || a.state == StateSearch || (a.state == StateInfo && a.prev != StateLoading) {
 		a.list, _ = a.list.Update(msg)
 	}
 	return a
 }
 
+func (a App) filtering() bool {
+	return (a.state == StateList || a.state == StateSearch) && a.list.list.SettingFilter()
+}
+
 func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
+	if msg.String() != "ctrl+c" && a.filtering() {
+		return a, nil, false
+	}
+
 	switch msg.String() {
 	case "ctrl+c":
 		return a, tea.Quit, true
@@ -130,9 +140,13 @@ func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		}
 		if a.state == StateSearch {
 			a.state = StateList
+			a.list = a.deps
+			if a.width > 0 && a.height > 0 {
+				a.list.SetSize(a.width, a.height)
+			}
 			return a, nil, true
 		}
-	case "s", "/":
+	case "s":
 		if a.state != StateList {
 			return a, nil, false
 		}
@@ -149,6 +163,8 @@ func (a App) handleKey(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 
 		a.prev = a.state
 		a.state = StateSearch
+		a.searchQuery = query
+		a.deps = a.list
 		a.list = NewListModel(fmt.Sprintf("Search: %s", query), nil, a.styles)
 		if a.width > 0 && a.height > 0 {
 			a.list.SetSize(a.width, a.height)
@@ -304,11 +320,15 @@ func (a App) viewInfo() string {
 			b.WriteString(a.styles.Muted.Render("(" + a.infoItem.version + ")"))
 		}
 		b.WriteString("\n\n")
-		b.WriteString("Selected dependency from MODULE.bazel\n")
-		if a.infoItem.dev {
-			b.WriteString("Dev Dependency: yes\n")
+		if a.prev == StateSearch {
+			b.WriteString("Search result for " + a.searchQuery + "\n")
 		} else {
-			b.WriteString("Dev Dependency: no\n")
+			b.WriteString("Selected dependency from MODULE.bazel\n")
+			if a.infoItem.dev {
+				b.WriteString("Dev Dependency: yes\n")
+			} else {
+				b.WriteString("Dev Dependency: no\n")
+			}
 		}
 		b.WriteString("\n")
 		b.WriteString(a.styles.Help.Render("Press b to go back, q to quit"))

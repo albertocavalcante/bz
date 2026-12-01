@@ -557,3 +557,132 @@ type testError struct {
 func (e *testError) Error() string {
 	return e.msg
 }
+
+func keyRunes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+
+func press(t *testing.T, app App, msgs ...tea.Msg) App {
+	t.Helper()
+	for _, m := range msgs {
+		model, _ := app.Update(m)
+		app = model.(App)
+	}
+	return app
+}
+
+func listedApp(t *testing.T) App {
+	t.Helper()
+	return press(t, NewApp(),
+		tea.WindowSizeMsg{Width: 100, Height: 40},
+		DepsListedMsg{File: testModuleFile("demo", "1.0.0",
+			struct{ name, ver string }{"rules_go", "0.50.0"},
+			struct{ name, ver string }{"gazelle", "0.38.0"},
+		)},
+	)
+}
+
+func TestApp_Slash_StartsListFilter(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("/"))
+
+	if app.state != StateList {
+		t.Fatalf("state = %v, want StateList", app.state)
+	}
+	if !app.list.list.SettingFilter() {
+		t.Fatal("expected list to be in filter input mode after /")
+	}
+	if got := app.list.list.Title; got != "demo - Dependencies" {
+		t.Fatalf("title = %q", got)
+	}
+}
+
+func TestApp_FilterInput_TypesNavigationAndSearchKeys(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("/"), keyRunes("s"), keyRunes("b"), keyRunes("n"))
+
+	if app.state != StateList {
+		t.Fatalf("state = %v, want StateList", app.state)
+	}
+	if got := app.list.list.FilterValue(); got != "sbn" {
+		t.Fatalf("FilterValue() = %q, want %q", got, "sbn")
+	}
+}
+
+func TestApp_FilterInput_EscCancelsFilterOnly(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("/"), keyRunes("g"), tea.KeyMsg{Type: tea.KeyEsc})
+
+	if app.state != StateList {
+		t.Fatalf("state = %v, want StateList", app.state)
+	}
+	if app.list.list.SettingFilter() || app.list.list.FilterValue() != "" {
+		t.Fatalf("filter not cancelled: setting=%v value=%q", app.list.list.SettingFilter(), app.list.list.FilterValue())
+	}
+}
+
+func TestApp_SearchBack_RestoresDependencyList(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t),
+		keyDown(), keyRunes("s"),
+		SearchResultsMsg{Query: "gazelle", Results: []ModuleResult{{Name: "gazelle", Version: "0.40.0"}}},
+	)
+	if got := app.list.list.Title; got != "Search: gazelle (1)" {
+		t.Fatalf("search title = %q", got)
+	}
+
+	for _, back := range []tea.Msg{keyRunes("b"), tea.KeyMsg{Type: tea.KeyEsc}} {
+		got := press(t, app, back)
+		if got.state != StateList {
+			t.Fatalf("state = %v, want StateList", got.state)
+		}
+		if title := got.list.list.Title; title != "demo - Dependencies" {
+			t.Fatalf("title after back = %q, want dependency list", title)
+		}
+		if n := len(got.list.list.Items()); n != 2 {
+			t.Fatalf("items after back = %d, want 2", n)
+		}
+		if sel, _ := got.list.list.SelectedItem().(ModuleItem); sel.name != "gazelle" {
+			t.Fatalf("selection after back = %q, want gazelle", sel.name)
+		}
+		if !strings.Contains(got.View(), "demo - Dependencies") {
+			t.Fatalf("view missing dependency title: %q", got.View())
+		}
+	}
+}
+
+func TestApp_SearchBack_RestoredListUsesCurrentSize(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("s"),
+		tea.WindowSizeMsg{Width: 60, Height: 20},
+		keyRunes("b"),
+	)
+	if w, h := app.list.list.Width(), app.list.list.Height(); w != 56 || h != 16 {
+		t.Fatalf("restored list size = %dx%d, want 56x16", w, h)
+	}
+}
+
+func TestApp_ResizeDuringInfo_AppliesToList(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), ModuleSelectedMsg{Item: ModuleItem{name: "gazelle"}})
+	app = press(t, app, tea.WindowSizeMsg{Width: 60, Height: 20}, keyRunes("b"))
+
+	if w, h := app.list.list.Width(), app.list.list.Height(); w != 56 || h != 16 {
+		t.Fatalf("list size after resize in info = %dx%d, want 56x16", w, h)
+	}
+}
+
+func TestApp_Info_DescribesSearchResultSource(t *testing.T) {
+	t.Parallel()
+	app := press(t, listedApp(t), keyRunes("s"),
+		SearchResultsMsg{Query: "rules_go", Results: []ModuleResult{{Name: "rules_go", Version: "0.51.0"}}},
+		ModuleSelectedMsg{Item: ModuleItem{name: "rules_go", version: "0.51.0"}},
+	)
+	view := app.View()
+	if strings.Contains(view, "from MODULE.bazel") {
+		t.Fatalf("search result described as a MODULE.bazel dependency: %q", view)
+	}
+	if !strings.Contains(view, "Search result for rules_go") {
+		t.Fatalf("info view missing search-result marker: %q", view)
+	}
+}
+
+func keyDown() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyDown} }
