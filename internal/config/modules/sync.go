@@ -346,7 +346,7 @@ func syncIncludePatches(_ *starlark.Thread, _ *starlark.Builtin, args starlark.T
 }
 
 // parseWorkflowVersions validates the versions selector of a workflow and
-// applies the default of latest(1). The caller adds skip_yanked for the default.
+// applies the default of latest(1).
 func parseWorkflowVersions(versionsVal starlark.Value) (*VersionSelector, error) {
 	if versionsVal == nil || versionsVal == starlark.None {
 		versions := newVersionSelector(VersionSelectorLatest)
@@ -359,6 +359,16 @@ func parseWorkflowVersions(versionsVal starlark.Value) (*VersionSelector, error)
 		return nil, fmt.Errorf("sync.workflow: versions must be a version selector, got %s", versionsVal.Type())
 	}
 	return v, nil
+}
+
+// defaultSkipYanked adds skip_yanked to a workflow that omits versions, so the
+// default latest(1) never selects a yanked version.
+func defaultSkipYanked(versionsVal starlark.Value, transforms []*TransformValue) []*TransformValue {
+	omitted := versionsVal == nil || versionsVal == starlark.None
+	if omitted && !slices.ContainsFunc(transforms, func(t *TransformValue) bool { return t.Kind == TransformSkipYanked }) {
+		return append(transforms, newTransformValue(TransformSkipYanked))
+	}
+	return transforms
 }
 
 // mergeTransformsAlias resolves the documented "transforms" keyword and its
@@ -465,9 +475,7 @@ func syncWorkflow(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 		}
 	}
 
-	if (versionsVal == nil || versionsVal == starlark.None) && !slices.ContainsFunc(transforms, func(t *TransformValue) bool { return t.Kind == TransformSkipYanked }) {
-		transforms = append(transforms, newTransformValue(TransformSkipYanked))
-	}
+	transforms = defaultSkipYanked(versionsVal, transforms)
 
 	// Create the workflow
 	w := &WorkflowValue{
