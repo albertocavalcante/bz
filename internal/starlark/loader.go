@@ -277,7 +277,10 @@ func (l *Loader) readFile(module, absPath string) ([]byte, error) {
 // is not a .star or .bzl file.
 func symlinkTargetIsStarlark(path string) error {
 	target, err := filepath.EvalSymlinks(path)
-	if err != nil || target == path || isStarlarkName(target) {
+	if err != nil {
+		return fmt.Errorf("cannot be resolved: %w", err)
+	}
+	if target == path || isStarlarkName(target) {
 		return nil
 	}
 	return fmt.Errorf("is a symlink to %s, which is not a .star or .bzl file", filepath.Base(target))
