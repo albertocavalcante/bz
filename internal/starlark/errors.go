@@ -8,6 +8,8 @@ import (
 	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/bz/internal/display"
 )
 
 // Sentinel errors for Starlark operations.
@@ -46,11 +48,11 @@ func (e *Error) Error() string {
 
 	// Write position if available
 	if e.Pos.IsValid() {
-		fmt.Fprintf(&b, "%s:%d:%d: ", e.Pos.Filename(), e.Pos.Line, e.Pos.Col)
+		fmt.Fprintf(&b, "%s:%d:%d: ", display.Escape(e.Pos.Filename()), e.Pos.Line, e.Pos.Col)
 	}
 
 	// Write message
-	b.WriteString(e.Message)
+	b.WriteString(display.Escape(e.Message))
 
 	// Write source snippet if available
 	if e.Source != "" {

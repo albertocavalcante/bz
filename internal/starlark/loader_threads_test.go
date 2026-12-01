@@ -150,3 +150,11 @@ func TestExec_LoadErrorsHaveLocationAndHelp(t *testing.T) {
 		})
 	}
 }
+
+func TestExec_ErrorTextIsEscaped(t *testing.T) {
+	t.Parallel()
+	_, err := New().ExecSource("dir/\x1b]0;x\x07.star", []byte("y = z\n"))
+
+	require.Error(t, err)
+	assert.Equal(t, `dir/\x1b]0;x\x07.star:1:5: undefined: z`, err.Error())
+}
