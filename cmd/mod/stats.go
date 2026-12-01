@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -31,6 +32,12 @@ Direct dependencies counts bazel_dep calls; total modules counts distinct
 name and version pairs, so one module under two repo names is two direct
 dependencies and one module.
 
+A root dependency whose override takes the module from somewhere other than the
+registry (git, archive, local_path, or an override that names a registry), or
+that has no known version, is listed as overridden and left out of every figure
+except the direct count. A single_version_override that sets "version" is
+analyzed at that version.
+
 Examples:
   bz mod stats
   bz mod stats --json
@@ -50,6 +57,10 @@ type Stats struct {
 	TotalModules   int `json:"total_modules"`
 	MaxDepth       int `json:"max_depth"`
 	DevDeps        int `json:"dev_dependencies"`
+	// Overridden lists root dependencies, as "name (kind)", whose module does
+	// not come from the registry bz queries. They are counted in
+	// DirectDeps but excluded from the other figures.
+	Overridden []string `json:"overridden"`
 }
 
 func runStats(cmd *cobra.Command, args []string) error {
@@ -90,7 +101,7 @@ func runStats(cmd *cobra.Command, args []string) error {
 }
 
 func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) *Stats {
-	stats := &Stats{}
+	stats := &Stats{Overridden: []string{}}
 
 	// Count direct dependencies
 	stats.DirectDeps = len(f.Deps)
@@ -111,9 +122,25 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 	allModules := make(map[depgraph.ModuleRef]bool)
 
 	// Add direct deps to all modules set
+	var roots []depgraph.ModuleRef
+	seenOverridden := make(map[string]bool)
 	for _, dep := range f.Deps {
-		key := depgraph.ModuleRef{Name: dep.Name.String(), Version: dep.Version.String()}
+		name, version := dep.Name.String(), dep.Version.String()
+		if ov, ok := f.VersionOverride(name); ok {
+			resolved, lookup := ov.LookupVersion(version)
+			if !lookup {
+				label := fmt.Sprintf("%s (%s)", name, ov.Kind())
+				if !seenOverridden[label] {
+					seenOverridden[label] = true
+					stats.Overridden = append(stats.Overridden, label)
+				}
+				continue
+			}
+			version = resolved
+		}
+		key := depgraph.ModuleRef{Name: name, Version: version}
 		allModules[key] = true
+		roots = append(roots, key)
 	}
 
 	distinctDirect := len(allModules)
@@ -122,8 +149,7 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 	maxDepth := 0
 	visited := make(map[depgraph.ModuleRef]bool)
 
-	for _, dep := range f.Deps {
-		key := depgraph.ModuleRef{Name: dep.Name.String(), Version: dep.Version.String()}
+	for _, key := range roots {
 		depth := resolveTransitiveDeps(ctx, reg, key, allModules, visited, 1)
 		if depth > maxDepth {
 			maxDepth = depth
@@ -191,6 +217,9 @@ func printStatsTable(w io.Writer, stats *Stats) error {
 	fmt.Fprintf(tw, "  Total modules:\t%d\n", stats.TotalModules)
 	fmt.Fprintf(tw, "  Max depth:\t%d\n", stats.MaxDepth)
 	fmt.Fprintf(tw, "  Dev dependencies:\t%d\n", stats.DevDeps)
+	if len(stats.Overridden) > 0 {
+		fmt.Fprintf(tw, "  Not analyzed (overridden):\t%s\n", strings.Join(stats.Overridden, ", "))
+	}
 
 	return tw.Flush()
 }

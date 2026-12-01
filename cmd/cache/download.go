@@ -174,23 +174,15 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
 			version := dep.Version.String()
-			ov, hasOverride := f.VersionOverride(name)
-			if !hasOverride && version == "" {
-				if all := f.OverridesFor(name); len(all) > 0 {
-					ov, hasOverride = all[0], true
+			fetchVersion, fetch, ov, _ := f.RootFetch(name, version)
+			if !fetch {
+				overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
+				if !downloadJSON {
+					fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(version))
 				}
+				continue
 			}
-			if hasOverride {
-				if skip := downloadSkipReason(ov, version); skip != "" {
-					overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
-					if !downloadJSON {
-						fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), skip)
-					}
-					continue
-				}
-				version = ov.ResolvedVersion(version)
-			}
-			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: version})
+			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: fetchVersion})
 		}
 
 		if len(modulesToDownload) == 0 {
@@ -261,19 +253,12 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// downloadSkipReason returns why a root dependency with an override is not
-// downloaded, or "" when it is. A dependency without a version has nothing to
-// fetch. One whose override names its own registry cannot be fetched from bz's
-// registry. Otherwise it is downloaded at the version Bazel selects, which is
-// what cache verify checks too.
-func downloadSkipReason(ov module.Override, version string) string {
-	switch {
-	case version == "":
+// downloadSkipReason says why module.File.RootFetch skipped a root dependency.
+func downloadSkipReason(version string) string {
+	if version == "" {
 		return "it has no bazel_dep version and the override supplies the module"
-	case ov.Registry != "":
-		return "the override names its own registry, which bz does not query"
 	}
-	return ""
+	return "the override names its own registry, which bz does not query"
 }
 
 // moduleVersion represents a module name and version pair.

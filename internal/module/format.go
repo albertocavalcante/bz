@@ -62,6 +62,16 @@ func (o Override) ResolvedVersion(declared string) string {
 	return declared
 }
 
+// LookupVersion returns the registry version to look this override's module up
+// at, and false when bz cannot look it up: the module comes from elsewhere
+// (git, archive, local_path or an override that names a registry) or no version
+// is known. A single_version_override that sets "version" supplies the version
+// when the bazel_dep has none.
+func (o Override) LookupVersion(declared string) (string, bool) {
+	version := o.ResolvedVersion(declared)
+	return version, o.FromDefaultRegistry() && version != ""
+}
+
 // Location renders where the override is declared as file:line:column, naming
 // root for an override in the root MODULE.bazel.
 func (o Override) Location(root string) string {

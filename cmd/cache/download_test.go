@@ -681,3 +681,16 @@ local_path_override(module_name = "inner", path = "../inner")
 	assert.Contains(t, stdout, "Skipping viareg: overridden (single_version_registry) at MODULE.bazel:8:1; the override names its own registry, which bz does not query\n")
 	assert.Contains(t, stdout, "Downloaded inner@1.0.0", "an override at the root does not stop a transitive dependency from being fetched")
 }
+
+func TestDownloadCmd_VersionlessDependencyWithPinningOverrideIsDownloadedAtThePin(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"vp": {Versions: []string{"1.0.0", "2.0.0"}}, "vm": {Versions: []string{"1.0.0"}}})
+	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "vp")
+bazel_dep(name = "vm")
+single_version_override(module_name = "vp", version = "2.0.0")
+multiple_version_override(module_name = "vm", versions = ["1.0.0"])
+`}, registryDir)
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Downloaded vp@2.0.0")
+	assert.Contains(t, stdout, "Skipping vm: overridden (multiple_version) at MODULE.bazel:5:1; it has no bazel_dep version and the override supplies the module\n")
+}

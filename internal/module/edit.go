@@ -464,6 +464,29 @@ func (f *File) VersionOverride(name string) (Override, bool) {
 	return Override{}, false
 }
 
+// RootFetch is the one rule cache download and cache verify share for a root
+// dependency: the version to fetch from the cache or registry, and false when
+// the module is not served by it. Override.LookupVersion decides whether the
+// registry describes the module; a dependency that has a version is still
+// fetched at that version when its override takes the module elsewhere, unless
+// the override names its own registry. ov and overridden describe the override
+// that made the decision, for messages.
+func (f *File) RootFetch(name, declared string) (version string, fetch bool, ov Override, overridden bool) {
+	ov, overridden = f.VersionOverride(name)
+	if !overridden && declared == "" {
+		if all := f.OverridesFor(name); len(all) > 0 {
+			ov, overridden = all[0], true
+		}
+	}
+	if !overridden {
+		return declared, true, Override{}, false
+	}
+	if resolved, lookup := ov.LookupVersion(declared); lookup {
+		return resolved, true, ov, true
+	}
+	return declared, declared != "" && ov.Registry == "", ov, true
+}
+
 // OverridesFor returns the overrides that target the named module.
 func (f *File) OverridesFor(name string) []Override {
 	var out []Override

@@ -317,5 +317,5 @@ bazel_dep(name = "rules_go", version = "0.50.1", repo_name = "io_bazel_rules_go"
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
 
-	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":0}`, buf.String())
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":0,"overridden":[]}`, buf.String())
 }

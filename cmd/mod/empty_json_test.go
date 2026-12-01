@@ -26,7 +26,7 @@ func TestEmptyWorkspace_JSONAndText(t *testing.T) {
 		{
 			name:     "licenses",
 			args:     []string{"licenses"},
-			wantJSON: `{"modules":[],"summary":{},"unchecked":0}`,
+			wantJSON: `{"modules":[],"summary":{},"unchecked":0,"overridden":0}`,
 			wantText: "No dependencies found.\n",
 		},
 	}

@@ -344,6 +344,13 @@ Dependency Statistics:
   Dev dependencies:        2
 ```
 
+A root dependency whose override takes the module from somewhere other than
+the registry (`git_override`, `archive_override`, `local_path_override`, or an
+override that names a `registry`), or that has no known version, is listed as
+`Not analyzed (overridden)` (`"overridden": ["name (kind)"]` in JSON). It
+counts in the direct dependencies figure and is left out of the others. A
+`single_version_override` that sets `version` is analyzed at that version.
+
 ### `bz mod why`
 
 Show the dependency path(s) that bring a module into your project.
@@ -449,6 +456,7 @@ bz mod licenses --check --allow=MIT,Apache-2.0
 | `--allow` | Comma-separated list of allowed licenses |
 | `--deny` | Comma-separated list of denied licenses |
 | `--allow-unknown` | With `--check`, accept modules whose license is `Unknown` |
+| `--allow-overridden` | With `--check`, accept modules whose override takes them from outside the registry |
 
 Licenses come from a `license` key in each registry `source.json`. That key is
 specific to bz: the Bazel Central Registry does not provide license data, so
@@ -473,12 +481,25 @@ partial evaluation. `NOASSERTION` and `unknown` count as `Unknown`. `NONE`
 means the module declares no license: it is shown as `NONE` and always fails
 `--check`, even with `--allow-unknown`.
 
+A module whose override takes it from somewhere other than the registry
+(`git_override`, `archive_override`, `local_path_override`, or an override that
+names a `registry`) is `overridden`: its `source.json` is not the module's
+source, so no license is read. It is listed apart (`overridden (<kind>)` in the
+table, `"override"` in JSON, counted in the top-level `overridden`), is neither
+checked nor unchecked, and does not make a plain listing fail. `--check` fails
+on it with `overridden: source not from the registry`, even with
+`--allow-unknown`, because its license cannot be verified from the registry.
+`--allow-overridden` accepts such modules unchecked; the pass message and
+`overridden_accepted` say how many were let through.
+A `single_version_override` that sets `version` is looked up at that version.
+
 In `--json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
 
 `--json` combines with `--summary` and `--check`. Every document has
-`summary` and `unchecked`. `--summary --json` omits `modules`. `--check --json`
+`summary`, `unchecked` and `overridden`. `--summary --json` omits `modules`. `--check --json`
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
-through by `--allow-unknown`) and `violations`. A failed check still prints the
+through by `--allow-unknown`), `overridden_accepted` (overridden modules let
+through by `--allow-overridden`) and `violations`. A failed check still prints the
 document and exits 1 with the error on stderr. In text mode `--check` prints
 only the verdict.
 
@@ -541,15 +562,15 @@ For air-gapped environments, bz provides cache management commands.
 
 Download modules and their transitive dependencies to the local cache.
 Root dependencies follow the same rule as `bz cache verify`. A dependency with
-no `bazel_dep` version and an override that supplies the module is skipped, and
-so is one whose override names its own `registry`, which bz does not query; they
+no usable version (no `bazel_dep` version and no pinned one) and an override that
+supplies the module is skipped, and so is one whose override names its own
+`registry`, which bz does not query; they
 are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
 counted neither as downloads nor as failures. If every dependency is skipped the
 command prints `Nothing to download: ...` instead of "No dependencies found".
-A dependency with no `bazel_dep` version is skipped even when a
-`single_version_override` pins one, as `cache verify` also does not check it;
-`graph` and `why`, which only read the graph, do use the pinned version. A
-dependency that has a version and an override is downloaded: at the pinned
+A dependency with no `bazel_dep` version is downloaded at the pinned version
+when a `single_version_override` pins one, and skipped otherwise. A dependency
+that has a version and an override is downloaded: at the pinned
 version for a `single_version_override` that sets `version`, otherwise at the
 `bazel_dep` version. A dependency with no version and no override still fails.
 Dependencies of the downloaded modules are resolved through the registry, as
@@ -624,7 +645,7 @@ Verifying cache for MODULE.bazel dependencies...
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
-A root dependency that has no version and an override (`local_path_override`, `git_override`, ...) has no registry version to cache. It is listed as skipped with a note, is not counted as missing, and its own dependencies are not checked. A root dependency that has both a version and an override is still checked against the cache. A dependency with no version and no override is reported missing. `--json` reports skipped modules in `skipped` and `skipped_modules`.
+A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--json` reports skipped modules in `skipped` and `skipped_modules`.
 
 Returns non-zero exit code if cache is incomplete.
 
