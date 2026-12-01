@@ -199,7 +199,7 @@ sync.workflow(
 bcr = registry.http("https://bcr.bazel.build")
 artifactory = registry.http_put(
     url = "https://artifactory.example.com/bazel-registry",
-    auth = auth.bearer(token = env("ARTIFACTORY_TOKEN")),
+    auth = auth.bearer_token(env = "ARTIFACTORY_TOKEN"),
 )
 
 sync.workflow(
