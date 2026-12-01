@@ -13,6 +13,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 var (
@@ -114,7 +115,7 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 		fmt.Fprintf(tw, "Repository:\t%s\n", meta.Repository[0])
 	}
 
-	latest := meta.LatestVersion()
+	latest := bzversion.Latest(meta.Versions, meta.YankedVersions)
 	if latest != "" {
 		fmt.Fprintf(tw, "Latest:\t%s\n", latest)
 	}
@@ -125,11 +126,10 @@ func printMetadataTable(w io.Writer, name string, meta *registry.Metadata) error
 	if len(meta.Versions) > 0 {
 		fmt.Fprintln(tw)
 		fmt.Fprintln(tw, "Recent versions:")
-		start := max(len(meta.Versions)-5, 0)
-		for i := len(meta.Versions) - 1; i >= start; i-- {
-			v := meta.Versions[i]
+		yankReason := bzversion.YankLookup(meta.YankedVersions)
+		for _, v := range bzversion.Newest(meta.Versions, 5) {
 			yanked := ""
-			if reason, ok := meta.YankedVersions[v]; ok {
+			if reason, ok := yankReason(v); ok {
 				yanked = fmt.Sprintf(" (yanked: %s)", reason)
 			}
 			fmt.Fprintf(tw, "  %s%s\n", v, yanked)

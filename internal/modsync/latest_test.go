@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/bz/internal/config"
@@ -229,6 +230,119 @@ func TestService_Run_LatestReportsUnparseableVersions(t *testing.T) {
 			meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
 			if err != nil || !slices.Equal(meta.Versions, []string{"1.0.0", "1.1.0"}) {
 				t.Errorf("synced = %+v, %v; want the two valid versions", meta, err)
+			}
+		})
+	}
+}
+
+func TestFilterRange_BazelOrder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		versions []string
+		min, max string
+		want     []string
+	}{
+		{"prerelease is below its release", []string{"1.0.0-rc1", "1.0.0", "1.1.0"}, "1.0.0", "", []string{"1.0.0", "1.1.0"}},
+		{"prerelease of the max is within it", []string{"1.0.0", "2.0.0-rc1", "2.0.0", "2.0.1"}, "", "2.0.0", []string{"1.0.0", "2.0.0-rc1", "2.0.0"}},
+		{"build metadata is ignored", []string{"1.0.0+b", "1.1.0+b", "1.2.0"}, "1.0.0", "1.1.0", []string{"1.0.0+b", "1.1.0+b"}},
+		{"bcr suffix orders after the release", []string{"1.0.0", "1.0.0.bcr.1", "1.0.0.bcr.2"}, "1.0.0.bcr.1", "", []string{"1.0.0.bcr.1", "1.0.0.bcr.2"}},
+		{"unparseable entry passes a min bound", []string{"0.5.0", "bad_1", "1.0.0"}, "1.0.0", "", []string{"bad_1", "1.0.0"}},
+		{"unparseable entry passes a max bound", []string{"0.5.0", "bad_1", "3.0.0"}, "", "1.0.0", []string{"0.5.0", "bad_1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := filterRange(tt.versions, tt.min, tt.max); !slices.Equal(got, tt.want) {
+				t.Errorf("filterRange(%q, %q, %q) = %q, want %q", tt.versions, tt.min, tt.max, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestService_Run_RangeBounds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		selector *config.VersionSelector
+		wantErr  string
+	}{
+		{"unparseable max", &config.VersionSelector{Type: "range", MaxVer: "1.2_x"}, `workflow "range": sync.range max "1.2_x" is not a valid Bazel version: invalid module version "1.2_x": must match`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"mod": {Versions: []string{"1.0.0"}}})
+			workflow := &config.Workflow{
+				Name:        "range",
+				Origin:      &config.Registry{Type: "file", URL: regDir},
+				Destination: &config.Registry{Type: "file", URL: t.TempDir()},
+				Modules:     []string{"mod"},
+				Versions:    tt.selector,
+			}
+			_, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), workflow.Name, Options{})
+			if err == nil || !strings.HasPrefix(err.Error(), tt.wantErr) {
+				t.Fatalf("Run() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestService_Run_TagStyleRangeBounds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		versions []string
+		min      string
+		wantErr  string
+		want     []string
+	}{
+		{
+			name:     "numeric catalog with a v bound is an error",
+			versions: []string{"1.0.0", "1.2.0", "1.3.0"},
+			min:      "v1.2",
+			wantErr:  "module mod: sync.range min \"v1.2\": Bazel orders v-prefixed versions after numeric ones, and the versions of mod are numeric\nhelp: did you mean \"1.2\"?",
+		},
+		{
+			name:     "v-prefixed catalog selects by its own tags",
+			versions: []string{"v0.99.2-rc0", "v0.7.0-alpha2", "v0.8.0"},
+			min:      "v0.7.0-alpha2",
+			want:     []string{"v0.7.0-alpha2", "v0.8.0", "v0.99.2-rc0"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			regDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"mod": {Versions: tt.versions}})
+			destDir := t.TempDir()
+			workflow := &config.Workflow{
+				Name:        "range",
+				Origin:      &config.Registry{Type: "file", URL: regDir},
+				Destination: &config.Registry{Type: "file", URL: destDir},
+				Modules:     []string{"mod"},
+				Versions:    &config.VersionSelector{Type: "range", MinVer: tt.min},
+			}
+			result, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), workflow.Name, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantErr != "" {
+				if len(result.Errors) != 1 || result.Errors[0].Error() != tt.wantErr {
+					t.Fatalf("errors = %v, want %q", result.Errors, tt.wantErr)
+				}
+				return
+			}
+			if len(result.Errors) != 0 {
+				t.Fatalf("errors = %v", result.Errors)
+			}
+			meta, err := registry.NewFileRegistry(destDir).GetMetadata(context.Background(), "mod")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.Clone(meta.Versions)
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("synced = %v, want %v", got, tt.want)
 			}
 		})
 	}

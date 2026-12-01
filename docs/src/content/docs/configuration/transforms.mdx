@@ -147,7 +147,7 @@ sync.workflow(
 
 ### Version Range
 
-Sync versions within a semver range:
+Sync versions within a range. Both bounds are inclusive and compared in Bazel's version order, so `1.0.0-rc1` is below `min = "1.0.0"`, `2.0.0-rc1` is within `max = "2.0.0"`, and build metadata (`+...`) is ignored. A bound that is not a valid Bazel version, such as one with a leading `v`, is an error that names the workflow; listed versions that cannot be parsed are reported per version instead of being skipped silently.
 
 ```starlark
 sync.workflow(

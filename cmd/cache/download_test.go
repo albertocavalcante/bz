@@ -547,3 +547,21 @@ func TestDownloadCmd_RejectsMalformedArgument(t *testing.T) {
 	require.EqualError(t, err, "invalid module argument \"a@b@c\": more than one '@'\n"+
 		"help: write <module> or <module>@<version>, for example rules_go@0.50.1")
 }
+
+func TestDownloadCmd_WithoutVersionUsesLatestStable(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {
+			Versions:       []string{"1.10.0", "1.9.0", "37.0-rc3", "1.11.0"},
+			YankedVersions: map[string]string{"1.11.0": "bad"},
+		},
+	})
+	downloadAll, downloadJSON = false, false
+
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "rules_go"})
+
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, stdout.String(), "rules_go@1.10.0")
+}

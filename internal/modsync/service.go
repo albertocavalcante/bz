@@ -63,6 +63,9 @@ func (s *Service) Run(ctx context.Context, workflowName string, opts Options) (*
 	if workflow.Versions.Type == "since" {
 		return nil, errSinceUnsupported(workflow.Name)
 	}
+	if err := checkRangeBounds(workflow); err != nil {
+		return nil, err
+	}
 
 	// Create and run the runner
 	r, err := newRunner(workflow, opts)

@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
+	"strings"
+
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/config"
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -125,7 +129,7 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 	}
 
 	// Filter versions based on workflow.Versions
-	versions, err := r.selectVersions(meta)
+	versions, err := r.selectVersions(moduleName, meta)
 	if err != nil {
 		return err
 	}
@@ -398,23 +402,68 @@ func errSinceUnsupported(workflow string) error {
 	return fmt.Errorf("workflow %q: sync.since is not supported yet: release dates are not available from the registry; use sync.latest, sync.range or sync.all", workflow)
 }
 
+// checkRangeBounds rejects sync.range bounds that are not Bazel versions, so
+// they cannot silently match nothing.
+func checkRangeBounds(workflow *config.Workflow) error {
+	sel := workflow.Versions
+	if sel.Type != "range" {
+		return nil
+	}
+	for _, bound := range []struct{ key, value string }{{"min", sel.MinVer}, {"max", sel.MaxVer}} {
+		if bound.value == "" {
+			continue
+		}
+		if err := bzversion.Check(bound.value); err != nil {
+			return fmt.Errorf("workflow %q: sync.range %s %q is not a valid Bazel version: %w", workflow.Name, bound.key, bound.value, err)
+		}
+	}
+	return nil
+}
+
 // selectVersions applies the workflow's version selector, failing for
 // selectors that cannot be honored instead of silently selecting nothing.
-func (r *runner) selectVersions(meta *registry.Metadata) ([]string, error) {
+func (r *runner) selectVersions(moduleName string, meta *registry.Metadata) ([]string, error) {
 	if r.workflow.Versions.Type == "since" {
 		return nil, errSinceUnsupported(r.workflow.Name)
+	}
+	if sel := r.workflow.Versions; sel.Type == "range" {
+		if err := checkTagStyleBounds(moduleName, sel, meta.Versions); err != nil {
+			return nil, err
+		}
 	}
 	return r.filterVersions(meta), nil
 }
 
-// filterRange filters versions by semver range.
+// checkTagStyleBounds rejects a numeric-looking tag bound such as "v1.2"
+// against a catalog without v-prefixed versions: Bazel orders "v1" after every
+// numeric release, so the range would silently match nothing.
+func checkTagStyleBounds(moduleName string, sel *config.VersionSelector, versions []string) error {
+	if slices.ContainsFunc(versions, func(v string) bool { return strings.HasPrefix(v, "v") }) {
+		return nil
+	}
+	for _, bound := range []struct{ key, value string }{{"min", sel.MinVer}, {"max", sel.MaxVer}} {
+		v := bound.value
+		if len(v) > 1 && v[0] == 'v' && v[1] >= '0' && v[1] <= '9' {
+			return fmt.Errorf("sync.range %s %q: Bazel orders v-prefixed versions after numeric ones, and the versions of %s are numeric\nhelp: did you mean %q?", bound.key, v, moduleName, v[1:])
+		}
+	}
+	return nil
+}
+
+// filterRange keeps versions between the inclusive bounds in Bazel order.
+// Entries that fail Check always pass so the per-version loop reports them,
+// as for sync.all. The bounds must already satisfy Check.
 func filterRange(versions []string, minVer, maxVer string) []string {
 	var filtered []string
 	for _, v := range versions {
-		if minVer != "" && bzversion.CompareStrings(v, minVer) < 0 {
+		if bzversion.Check(v) != nil {
+			filtered = append(filtered, v)
 			continue
 		}
-		if maxVer != "" && bzversion.CompareStrings(v, maxVer) > 0 {
+		if minVer != "" && bazelversion.Compare(v, minVer) < 0 {
+			continue
+		}
+		if maxVer != "" && bazelversion.Compare(v, maxVer) > 0 {
 			continue
 		}
 		filtered = append(filtered, v)

@@ -46,3 +46,29 @@ func TestLatestVersionsRejected(t *testing.T) {
 		t.Errorf("LatestVersions = %q, rejected %q", got, rejected)
 	}
 }
+
+func TestLatest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		versions []string
+		yanked   map[string]string
+		want     string
+	}{
+		{"list order ignored", []string{"1.9.0", "1.10.0", "1.2.0"}, nil, "1.10.0"},
+		{"stable beats later prerelease", []string{"36.0", "37.0-rc3"}, nil, "36.0"},
+		{"only prereleases", []string{"2.0-rc.2", "2.0-rc.10"}, nil, "2.0-rc.10"},
+		{"yanked exact key", []string{"1.0.0", "1.1.0"}, map[string]string{"1.1.0": "x"}, "1.0.0"},
+		{"yanked build spelling", []string{"1.0.0", "1.1.0"}, map[string]string{"1.1.0+b": "x"}, "1.0.0"},
+		{"all yanked", []string{"1.0.0"}, map[string]string{"1.0.0": "x"}, ""},
+		{"no versions", nil, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Latest(tt.versions, tt.yanked); got != tt.want {
+				t.Errorf("Latest(%q) = %q, want %q", tt.versions, got, tt.want)
+			}
+		})
+	}
+}

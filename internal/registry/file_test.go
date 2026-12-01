@@ -95,11 +95,6 @@ func TestFileRegistry_GetMetadata(t *testing.T) {
 	if len(meta.Versions) != 3 {
 		t.Errorf("len(Versions) = %d, want 3", len(meta.Versions))
 	}
-
-	// Latest stable version should be 0.50.0 (0.51.0-rc1 is prerelease, 0.49.0 is yanked)
-	if meta.LatestVersion() != "0.50.0" {
-		t.Errorf("LatestVersion() = %q, want %q", meta.LatestVersion(), "0.50.0")
-	}
 }
 
 func TestFileRegistry_GetMetadata_NotFound(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 const searchTimeout = 15 * time.Second
@@ -91,7 +92,7 @@ func searchModules(ctx context.Context, reg registry.Registry, query string) ([]
 	for _, result := range results {
 		item := ModuleResult{Name: result.Name}
 		if meta, metaErr := reg.GetMetadata(ctx, result.Name); metaErr == nil && meta != nil {
-			item.Version = meta.LatestVersion()
+			item.Version = bzversion.Latest(meta.Versions, meta.YankedVersions)
 		}
 		out = append(out, item)
 	}
