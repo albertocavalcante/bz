@@ -436,11 +436,14 @@ protobuf is required by:
 ```
 
 Paths end at the selected version and are listed shortest first, then in
-order of their module names and versions. Your module's `dev_dependency`
+order of their module names and versions. With several selected versions of
+the module (a `multiple_version_override`), each version's shortest paths are
+listed, the farther ones too. Your module's `dev_dependency`
 modules take part, as in `bazel mod explain`, unless
 `--ignore-dev-dependency` is set. A graph can have exponentially many
-paths, so at most 100 are listed; when more exist, a note says so (`"truncated"`
-in JSON).
+paths, so at most 100 are listed, though every selected version keeps at
+least its shortest path; when paths are left out, a note says so
+(`"truncated"` in JSON).
 
 A `git_override` or `archive_override` module is not fetched, so its
 dependencies are unknown: it is listed in `overridden`, and if the module is

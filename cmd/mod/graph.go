@@ -1,14 +1,12 @@
 package mod
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/go-bzlmod/graph"
-	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
@@ -197,9 +195,7 @@ func graphTree(f *module.File, g *graph.Graph) *GraphNode {
 	type edge struct{ from, to graph.ModuleKey }
 	sortedDeps := func(key graph.ModuleKey) []graph.ModuleKey {
 		deps := slices.Clone(g.Modules[key].Dependencies)
-		slices.SortFunc(deps, func(a, b graph.ModuleKey) int {
-			return cmp.Or(strings.Compare(a.Name, b.Name), bazelversion.Compare(a.Version, b.Version))
-		})
+		slices.SortFunc(deps, compareModuleKeys)
 		return slices.Compact(deps)
 	}
 	expands := make(map[edge]bool)

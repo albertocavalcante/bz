@@ -184,3 +184,70 @@ func TestWhy_BoundCoversEveryVersion(t *testing.T) {
 	require.Len(t, lines, 1+whyPathLimit+2, "64 paths to each of lib@1.0.0 and lib@2.0.0")
 	assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1])
 }
+
+// Each selected version keeps its own shortest paths, so a version farther
+// from the root still appears (bazel mod explain marks both).
+func TestWhy_EveryVersionKeepsItsShortestPath(t *testing.T) {
+	out, err := runWhyOn(t, map[string]testutil.TestModule{
+		"xx": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.0"}}},
+		"yy": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"mm@1.0"}}},
+		"mm": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@2.0"}}},
+		"tt": {Versions: []string{"1.0", "2.0"}},
+	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"xx\", version = \"1.0\")\n" +
+		"bazel_dep(name = \"yy\", version = \"1.0\")\nmultiple_version_override(module_name = \"tt\", versions = [\"1.0\", \"2.0\"])\n"}, "tt", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "tt is required by:\n  m -> xx@1.0 -> tt@1.0\n  m -> yy@1.0 -> mm@1.0 -> tt@2.0\n", out)
+}
+
+// Paths of one length are ordered by module name, then version, not by
+// the selected version they lead to.
+func TestWhy_EqualLengthPathsInNameOrder(t *testing.T) {
+	out, err := runWhyOn(t, map[string]testutil.TestModule{
+		"a":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.10"}}},
+		"b":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.9"}}},
+		"tt": {Versions: []string{"1.9", "1.10"}},
+	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0\")\n" +
+		"bazel_dep(name = \"a\", version = \"1.0\")\nmultiple_version_override(module_name = \"tt\", versions = [\"1.9\", \"1.10\"])\n"}, "tt", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "tt is required by:\n  m -> a@1.0 -> tt@1.10\n  m -> b@1.0 -> tt@1.9\n", out)
+}
+
+// A version with more shortest paths than the bound still leaves room for
+// the other version's path, and losing paths is reported.
+func TestWhy_TruncatedWhenAVersionLosesPaths(t *testing.T) {
+	const layers = 7
+	mods := map[string]testutil.TestModule{"tt": {Versions: []string{"1.0", "2.0"}}}
+	for i := range layers {
+		for _, side := range []string{"x", "y"} {
+			deps := []string{fmt.Sprintf("x%d@1.0", i+1), fmt.Sprintf("y%d@1.0", i+1)}
+			if i == layers-1 {
+				deps = []string{"tt@1.0"}
+			}
+			mods[fmt.Sprintf("%s%d", side, i)] = testutil.TestModule{Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": deps}}
+		}
+	}
+	const chain = 9
+	for i := range chain {
+		dep := fmt.Sprintf("c%d@1.0", i+1)
+		if i == chain-1 {
+			dep = "tt@2.0"
+		}
+		mods[fmt.Sprintf("c%d", i)] = testutil.TestModule{Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {dep}}}
+	}
+	files := map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"x0\", version = \"1.0\")\n" +
+		"bazel_dep(name = \"y0\", version = \"1.0\")\nbazel_dep(name = \"c0\", version = \"1.0\")\n" +
+		"multiple_version_override(module_name = \"tt\", versions = [\"1.0\", \"2.0\"])\n"}
+
+	for _, all := range []bool{false, true} {
+		out, err := runWhyOn(t, mods, files, "tt", func() { whyAll = all })
+		require.NoError(t, err)
+		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+		require.Len(t, lines, 1+whyPathLimit+2, "all=%v", all)
+		assert.Contains(t, lines[whyPathLimit], "-> tt@2.0", "all=%v: the longer version keeps its path", all)
+		assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1], "all=%v", all)
+
+		out, err = runWhyOn(t, mods, files, "tt", func() { whyAll, whyJSON = all, true })
+		require.NoError(t, err)
+		assert.Contains(t, out, `"truncated": true`, "all=%v", all)
+	}
+}

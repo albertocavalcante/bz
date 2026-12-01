@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
 	"github.com/albertocavalcante/go-bzlmod/graph"
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
@@ -62,7 +64,8 @@ type WhyResult struct {
 	Module string     `json:"module"`
 	Found  bool       `json:"found"`
 	Paths  [][]string `json:"paths"`
-	// Truncated is set when more paths exist than the ones listed.
+	// Truncated is set when some selected version has more paths than the
+	// ones listed.
 	Truncated bool `json:"truncated,omitempty"`
 	// Overridden lists, as "name (kind)", the git_override and
 	// archive_override modules bz does not fetch. Their dependencies are
@@ -142,33 +145,41 @@ func runWhy(cmd *cobra.Command, args []string) error {
 }
 
 // whyPaths lists the paths from the root to every selected version of
-// target, shortest first and then in order of their module keys, as
-// AllPathsLimit gives them. Without --all only the shortest are kept.
-// truncated reports that more paths exist than the ones returned.
+// target, shortest first and then by module name and version. Each version
+// gets its own AllPathsLimit search; without --all only its shortest paths
+// are kept. At most whyPathLimit paths are listed in all, but every version
+// keeps at least its shortest one. truncated reports that some version lost
+// paths.
 func whyPaths(g *graph.Graph, rootName, target string) (paths [][]string, truncated bool) {
-	var found [][]graph.ModuleKey
-	for _, key := range slices.SortedFunc(func(yield func(graph.ModuleKey) bool) {
-		for key := range g.Modules {
-			if key.Name == target && key != g.Root && !yield(key) {
-				return
+	var keys []graph.ModuleKey
+	for key := range g.Modules {
+		if key.Name == target && key != g.Root {
+			keys = append(keys, key)
+		}
+	}
+	slices.SortFunc(keys, compareModuleKeys)
+	var first, rest [][]graph.ModuleKey
+	for _, key := range keys {
+		p, complete := g.AllPathsLimit(g.Root, key, whyPathLimit)
+		if len(p) == 0 {
+			continue
+		}
+		slices.SortStableFunc(p, comparePaths)
+		if !whyAll {
+			if longer := slices.IndexFunc(p, func(q []graph.ModuleKey) bool { return len(q) > len(p[0]) }); longer >= 0 {
+				// A longer path was found, so every shortest one was too.
+				p, complete = p[:longer], true
 			}
 		}
-	}, func(a, b graph.ModuleKey) int { return strings.Compare(a.String(), b.String()) }) {
-		p, complete := g.AllPathsLimit(g.Root, key, whyPathLimit)
-		found = append(found, p...)
 		truncated = truncated || !complete
+		first, rest = append(first, p[0]), append(rest, p[1:]...)
 	}
-	slices.SortStableFunc(found, func(a, b []graph.ModuleKey) int { return len(a) - len(b) })
-	if !whyAll && len(found) > 0 {
-		shortest := slices.IndexFunc(found, func(p []graph.ModuleKey) bool { return len(p) > len(found[0]) })
-		if shortest >= 0 {
-			// A longer path was found, so every shortest one was too.
-			found, truncated = found[:shortest], false
-		}
+	slices.SortFunc(rest, comparePaths)
+	if room := max(whyPathLimit-len(first), 0); len(rest) > room {
+		rest, truncated = rest[:room], true
 	}
-	if len(found) > whyPathLimit {
-		found, truncated = found[:whyPathLimit], true
-	}
+	found := slices.Concat(first, rest)
+	slices.SortFunc(found, comparePaths)
 	for _, p := range found {
 		path := []string{rootName}
 		for _, key := range p[1:] {
@@ -181,6 +192,17 @@ func whyPaths(g *graph.Graph, rootName, target string) (paths [][]string, trunca
 		paths = append(paths, path)
 	}
 	return paths, truncated
+}
+
+// comparePaths orders paths shortest first, then by their modules' names and
+// versions.
+func comparePaths(a, b []graph.ModuleKey) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), slices.CompareFunc(a, b, compareModuleKeys))
+}
+
+// compareModuleKeys orders modules by name, then by Bazel's version order.
+func compareModuleKeys(a, b graph.ModuleKey) int {
+	return cmp.Or(strings.Compare(a.Name, b.Name), bazelversion.Compare(a.Version, b.Version))
 }
 
 // notFoundError reports a module no path reaches. With modules whose
