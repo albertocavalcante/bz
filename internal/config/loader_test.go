@@ -534,7 +534,7 @@ func TestLoader_RemovedConfigDefaultsHasHelp(t *testing.T) {
 
 	_, err := NewLoader().Load(configPath)
 
-	require.EqualError(t, err, "executing config file: "+configPath+":2:1: undefined: config\n  help: config.defaults() was removed; set defaults in .bzconfig.toml")
+	require.EqualError(t, err, "executing config file: "+configPath+":2:1: undefined: config\n  help: config.defaults() was removed; set defaults in .bz.toml")
 }
 
 func TestLoader_GlobIsNotAvailable(t *testing.T) {

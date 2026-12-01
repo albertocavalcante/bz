@@ -80,7 +80,7 @@ func (l *Loader) Load(filename string) (*Config, error) {
 // removedBuiltinHelp maps the error for a name that earlier versions defined
 // to the way to get the same result now.
 var removedBuiltinHelp = map[string]string{
-	"undefined: config": "config.defaults() was removed; set defaults in .bzconfig.toml",
+	"undefined: config": "config.defaults() was removed; set defaults in .bz.toml",
 	"undefined: glob":   "glob() was removed; list module names explicitly in modules = [...]",
 }
 

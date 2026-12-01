@@ -77,7 +77,7 @@ var redirectPolicy = httpclient.RedirectPolicy{
 	Subject:           "registry",
 	AllowHTTPSUpgrade: true,
 	Help: "change the registry URL to the redirect target if you trust it: --registry, BZ_REGISTRY, " +
-		"[network] registry in .bzconfig.toml, or the registry in the sync config",
+		"or the registry in the sync config",
 }
 
 // Type returns the registry type identifier.
