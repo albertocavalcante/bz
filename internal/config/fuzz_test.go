@@ -62,7 +62,7 @@ func FuzzConfigSource(f *testing.F) {
 	f.Add("x = []\nx.append(x)\nsync.workflow(name = \"a\", origin = x, destination = x, modules = x)\n")
 
 	f.Fuzz(func(t *testing.T, src string) {
-		interp := NewLoader().createInterpreter()
+		interp := NewLoader().createInterpreter(false)
 		modules.SetWorkflowRegistry(interp.Thread())
 
 		path := filepath.Join(t.TempDir(), "bz.star")

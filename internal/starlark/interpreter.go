@@ -1,7 +1,6 @@
 package starlark
 
 import (
-	"os"
 	"path/filepath"
 
 	"go.starlark.net/starlark"
@@ -45,6 +44,9 @@ type Interpreter struct {
 
 	// maxSteps is the execution step budget of each thread.
 	maxSteps uint64
+
+	// trusted lifts load() confinement for the executed file.
+	trusted bool
 }
 
 // Option configures an Interpreter.
@@ -89,6 +91,13 @@ func WithBuiltin(name string, fn *starlark.Builtin) Option {
 	}
 }
 
+// WithTrustedConfig lets load() read outside the directory of the executed
+// file. Without it, load() is confined to that directory. Use it only for
+// configuration the user owns.
+func WithTrustedConfig() Option {
+	return func(i *Interpreter) { i.trusted = true }
+}
+
 // WithMaxSteps sets the execution step budget of the interpreter's threads.
 // The budget is cumulative across files executed on the same thread.
 func WithMaxSteps(n uint64) Option {
@@ -120,10 +129,14 @@ func New(opts ...Option) *Interpreter {
 	i.thread.SetMaxExecutionSteps(i.maxSteps)
 
 	// Create loader with predeclared values
-	i.loader = NewLoader(
+	loaderOpts := []LoaderOption{
 		WithLoaderPredeclared(i.predeclared),
 		WithLoaderFileOptions(i.fileOptions),
-	)
+	}
+	if i.trusted {
+		loaderOpts = append(loaderOpts, WithTrustedLoads())
+	}
+	i.loader = NewLoader(loaderOpts...)
 
 	// Set up load function on thread
 	i.thread.Load = i.loader.Load
@@ -150,8 +163,13 @@ func (i *Interpreter) ExecFile(filename string) (starlark.StringDict, error) {
 		return nil, err
 	}
 
-	// Read the file
-	src, err := os.ReadFile(absPath)
+	leave, err := i.loader.enter(filepath.Dir(absPath))
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+
+	src, err := i.loader.readEntry(absPath)
 	if err != nil {
 		return nil, err
 	}

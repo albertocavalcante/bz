@@ -175,3 +175,80 @@ func TestExec_EvaluationErrorTextIsEscaped(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, path+`:1:13: unknown conversion %\x1b`, err.Error())
 }
+
+func TestExec_LoadIsConfinedToTheConfigDirectory(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	cfgDir := filepath.Join(base, "cfg")
+	require.NoError(t, os.MkdirAll(filepath.Join(cfgDir, "sub"), 0o755))
+	outside := writeStar(t, base, "outside.star", "x = 1\n")
+	writeStar(t, cfgDir, "inside.star", "y = 2\n")
+	writeStar(t, cfgDir, "secret.env", "TOKEN = hunter2\n")
+	require.NoError(t, os.Symlink(outside, filepath.Join(cfgDir, "escape.star")))
+	require.NoError(t, os.Symlink("inside.star", filepath.Join(cfgDir, "alias.star")))
+	require.NoError(t, os.Symlink("secret.env", filepath.Join(cfgDir, "disguised.star")))
+	require.NoError(t, os.Symlink(base, filepath.Join(cfgDir, "up")))
+
+	const absHelp = "load() paths are relative to the loading file; keep loaded files inside the config directory"
+	const leaveHelp = "loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there"
+	tests := []struct {
+		name string
+		load string
+		want string // "" means the load succeeds
+	}{
+		{"sibling", `./inside.star`, ""},
+		{"nested path back inside", `./sub/../inside.star`, ""},
+		{"symlink inside the tree", `alias.star`, ""},
+		{"absolute", outside, "load path " + `"` + outside + `"` + " is absolute\n  help: " + absHelp},
+		{"parent directory", `../outside.star`, `load path "../outside.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"parent through a bare name", `sub/../../outside.star`, `load path "sub/../../outside.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"symlink out of the tree", `escape.star`, `load path "escape.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"symlinked directory out of the tree", `up/outside.star`, `load path "up/outside.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"parent of a missing file", `../missing.star`, `load path "../missing.star" leaves the config directory ` + cfgDir + "\n  help: " + leaveHelp},
+		{"symlink to a non-starlark file", `disguised.star`, `load path "disguised.star" is a symlink to secret.env, which is not a .star or .bzl file` + "\n  help: load() only reads Starlark files"},
+		{"not a starlark file", `./secret.env`, `load path "./secret.env" is not a .star or .bzl file` + "\n  help: load() only reads Starlark files; rename the file or use a .star extension"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			main := writeStar(t, cfgDir, "main.star", "load("+`"`+tt.load+`"`+", \"y\")\n")
+			_, err := New().ExecFile(main)
+			if tt.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, main+":1:1: cannot load "+tt.load+": "+tt.want, err.Error())
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
+func TestExec_TrustedConfigMayLoadOutsideItsDirectory(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	cfgDir := filepath.Join(base, "cfg")
+	require.NoError(t, os.MkdirAll(cfgDir, 0o755))
+	writeStar(t, base, "shared.star", "y = 2\n")
+	require.NoError(t, os.Symlink(filepath.Join(base, "shared.star"), filepath.Join(cfgDir, "linked.star")))
+	main := writeStar(t, cfgDir, "config.star", "load(\"../shared.star\", \"y\")\nload(\"linked.star\", \"y\")\n")
+
+	_, err := New(WithTrustedConfig()).ExecFile(main)
+	require.NoError(t, err)
+
+	_, err = New().ExecFile(main)
+	require.Error(t, err)
+}
+
+func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	cfgDir := filepath.Join(base, "cfg")
+	require.NoError(t, os.MkdirAll(cfgDir, 0o755))
+	writeStar(t, base, "elsewhere.star", "x = 1\n")
+	entry := filepath.Join(cfgDir, "bz.star")
+	require.NoError(t, os.Symlink("../elsewhere.star", entry))
+
+	_, err := New().ExecFile(entry)
+
+	require.EqualError(t, err, "config file "+entry+" is a symlink that leaves its directory\n  help: keep the config file itself in its directory; symlinks must be relative and stay inside it")
+}

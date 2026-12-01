@@ -24,6 +24,15 @@ type Loader struct {
 	// loading tracks modules currently being loaded (for cycle detection)
 	loading map[string]bool
 
+	// trusted lifts the confinement below, for configuration the user owns.
+	trusted bool
+
+	// root and rootDir confine load() to the directory tree of the entry
+	// config file while it executes. All reads go through root, so a symlink
+	// that leaves the tree cannot be followed, even if it changes after a check.
+	root    *os.Root
+	rootDir string
+
 	// predeclared are globals available to all loaded files
 	predeclared starlark.StringDict
 
@@ -39,6 +48,30 @@ type cacheEntry struct {
 
 // LoaderOption configures a Loader.
 type LoaderOption func(*Loader)
+
+// WithTrustedLoads lets load() read files outside the directory of the entry
+// config file. Use it only for configuration the user owns, such as the
+// user-level config, which may be a symlink farm managed by a dotfiles tool.
+func WithTrustedLoads() LoaderOption {
+	return func(l *Loader) { l.trusted = true }
+}
+
+// enter confines load() to dir until the returned function is called. A
+// trusted loader is not confined.
+func (l *Loader) enter(dir string) (func(), error) {
+	if l.trusted {
+		return func() {}, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	l.root, l.rootDir = root, filepath.Clean(dir)
+	return func() {
+		_ = root.Close()
+		l.root, l.rootDir = nil, ""
+	}, nil
+}
 
 // WithLoaderPredeclared sets predeclared globals for loaded files.
 func WithLoaderPredeclared(predeclared starlark.StringDict) LoaderOption {
@@ -81,45 +114,65 @@ func (l *Loader) Load(thread *starlark.Thread, module string) (starlark.StringDi
 		return nil, err
 	}
 
-	return l.loadFile(thread, absPath)
+	return l.loadFile(thread, module, absPath)
 }
 
-// resolvePath resolves a module name to an absolute path.
+// resolvePath resolves a module name to an absolute path next to the loading
+// file. The working directory is never searched.
 func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, error) {
-	// Get the directory of the current file being executed
-	currentFile := ""
-	if callFrame := thread.CallFrame(0); callFrame.Pos.Filename() != "" {
-		currentFile = callFrame.Pos.Filename()
+	currentFile := thread.CallFrame(0).Pos.Filename()
+	if currentFile == "" {
+		return "", fmt.Errorf("load(%q) with no current file", module)
+	}
+	if filepath.IsAbs(module) {
+		return "", WithHelp(
+			fmt.Errorf("load path %q is absolute", module),
+			"load() paths are relative to the loading file; keep loaded files inside the config directory",
+		)
+	}
+	if !isStarlarkName(module) {
+		return "", WithHelp(
+			fmt.Errorf("load path %q is not a .star or .bzl file", module),
+			"load() only reads Starlark files; rename the file or use a .star extension",
+		)
 	}
 
-	// Handle relative imports
-	if strings.HasPrefix(module, "./") || strings.HasPrefix(module, "../") {
-		if currentFile == "" {
-			return "", fmt.Errorf("relative import %q with no current file", module)
+	dir := filepath.Dir(currentFile)
+	abs, err := filepath.Abs(filepath.Join(dir, module))
+	if err != nil {
+		return "", err
+	}
+	if !l.trusted && !within(l.rootDir, abs) {
+		return "", l.leavesRoot(module)
+	}
+	explicit := strings.HasPrefix(module, "./") || strings.HasPrefix(module, "../")
+	if !explicit {
+		if _, err := os.Lstat(abs); err != nil {
+			return "", WithHelp(
+				fmt.Errorf("%w: %s (searched %s)", ErrModuleNotFound, module, dir),
+				moduleNotFoundHelp,
+			)
 		}
-		baseDir := filepath.Dir(currentFile)
-		return filepath.Abs(filepath.Join(baseDir, module))
 	}
+	return abs, nil
+}
 
-	var dirs []string
-	if currentFile != "" {
-		dirs = append(dirs, filepath.Dir(currentFile))
-	}
-	for _, dir := range dirs {
-		candidate, err := filepath.Abs(filepath.Join(dir, module))
-		if err == nil && l.fileExists(candidate) {
-			return candidate, nil
-		}
-	}
-
-	if filepath.IsAbs(module) && l.fileExists(module) {
-		return module, nil
-	}
-
-	return "", WithHelp(
-		fmt.Errorf("%w: %s (searched %s)", ErrModuleNotFound, module, strings.Join(dirs, ", ")),
-		moduleNotFoundHelp,
+func (l *Loader) leavesRoot(module string) error {
+	return WithHelp(
+		fmt.Errorf("load path %q leaves the config directory %s", module, l.rootDir),
+		"loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there",
 	)
+}
+
+func isStarlarkName(name string) bool {
+	ext := filepath.Ext(name)
+	return ext == ".star" || ext == ".bzl"
+}
+
+// within reports whether path is dir or lies under it.
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // moduleNotFoundHelp is shown when a load() path does not resolve. The
@@ -127,14 +180,8 @@ func (l *Loader) resolvePath(thread *starlark.Thread, module string) (string, er
 // the same files wherever bz runs.
 const moduleNotFoundHelp = "the working directory is not searched; put the file next to the loading file or use a path relative to it"
 
-// fileExists checks if a file exists.
-func (l *Loader) fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 // loadFile loads a file by absolute path, using cache and cycle detection.
-func (l *Loader) loadFile(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
+func (l *Loader) loadFile(thread *starlark.Thread, module, absPath string) (starlark.StringDict, error) {
 	l.mu.Lock()
 
 	// Check cache
@@ -157,7 +204,7 @@ func (l *Loader) loadFile(thread *starlark.Thread, absPath string) (starlark.Str
 	l.mu.Unlock()
 
 	// Load the file
-	globals, err := l.doLoad(thread, absPath)
+	globals, err := l.doLoad(thread, module, absPath)
 
 	// Update cache
 	l.mu.Lock()
@@ -170,11 +217,15 @@ func (l *Loader) loadFile(thread *starlark.Thread, absPath string) (starlark.Str
 
 // doLoad executes the file on the loading thread so thread-locals, print and
 // the execution step budget carry over into loaded files.
-func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.StringDict, error) {
+func (l *Loader) doLoad(thread *starlark.Thread, module, absPath string) (starlark.StringDict, error) {
 	// Read file content
-	src, err := l.readFile(absPath)
+	src, err := l.readFile(module, absPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, WithHelp(fmt.Errorf("%w: %s", ErrModuleNotFound, absPath), moduleNotFoundHelp)
+	}
+	var help *helpError
+	if errors.As(err, &help) {
+		return nil, err
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", absPath, err)
@@ -189,7 +240,49 @@ func (l *Loader) doLoad(thread *starlark.Thread, absPath string) (starlark.Strin
 	return globals, nil
 }
 
-// readFile reads a file's content.
-func (l *Loader) readFile(absPath string) ([]byte, error) {
-	return os.ReadFile(absPath)
+// readFile reads a loaded file. A confined loader reads through the root, which
+// refuses any path that resolves outside it, and checks that a symlink does not
+// turn a .star name into some other kind of file, whose text would otherwise
+// show up in parse errors.
+func (l *Loader) readFile(module, absPath string) ([]byte, error) {
+	if l.trusted {
+		return os.ReadFile(absPath)
+	}
+	rel, err := filepath.Rel(l.rootDir, absPath)
+	if err != nil {
+		return nil, l.leavesRoot(module)
+	}
+	if target, err := filepath.EvalSymlinks(absPath); err == nil && !isStarlarkName(target) {
+		return nil, WithHelp(
+			fmt.Errorf("load path %q is a symlink to %s, which is not a .star or .bzl file", module, filepath.Base(target)),
+			"load() only reads Starlark files",
+		)
+	}
+	src, err := l.root.ReadFile(rel)
+	if err != nil && isRootEscape(err) {
+		return nil, l.leavesRoot(module)
+	}
+	return src, err
+}
+
+// isRootEscape reports whether err is os.Root refusing a path that leaves the root.
+func isRootEscape(err error) bool {
+	return strings.Contains(err.Error(), "path escapes from parent")
+}
+
+// readEntry reads the entry config file. A confined loader refuses a symlink
+// that leaves the file's directory.
+func (l *Loader) readEntry(absPath string) ([]byte, error) {
+	if l.trusted {
+		return os.ReadFile(absPath)
+	}
+	src, err := l.root.ReadFile(filepath.Base(absPath))
+	if err != nil && isRootEscape(err) {
+		return nil, &Error{
+			Message: fmt.Sprintf("config file %s is a symlink that leaves its directory", absPath),
+			Cause:   err,
+			Help:    "keep the config file itself in its directory; symlinks must be relative and stay inside it",
+		}
+	}
+	return src, err
 }
