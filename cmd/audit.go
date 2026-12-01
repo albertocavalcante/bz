@@ -52,7 +52,7 @@ Bazel module name as the package name. It only finds modules whose name equals
 the upstream package name; bz says so and prints a note on stderr.
 
 A module pinned by single_version_override is queried at the pinned version;
-modules taken from elsewhere by an override (git, archive, local_path, or an
+other overridden modules (git, archive, local_path, multiple_version, or an
 override that names a registry) are unmatchable. Transitive dependencies are not
 audited. Every run reports how many direct dependencies were queried and lists
 each one that was not, with the reason.
@@ -367,8 +367,8 @@ func printAuditCoverage(w io.Writer, vulns []AuditVuln, modules []ModuleCoverage
 		}
 		fmt.Fprintf(w, "Queried %d of %s %s named after the module.\n", s.Checked, deps(s.Total), as)
 	} else {
-		// OSV matches the repository and tag exactly, and an unknown tag gets
-		// the same empty answer as a clean one, so show what was asked.
+		// OSV matches the repository name case-sensitively and answers an
+		// unknown tag as if it were clean, so show what was asked.
 		at, end := "their upstream GitHub tags", "."
 		if s.Total == 1 {
 			at = "its upstream GitHub tag"

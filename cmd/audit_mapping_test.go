@@ -346,16 +346,18 @@ func TestAudit_NoEmptyAnswerNoteWhenTheRunFails(t *testing.T) {
 }
 
 // An override that names a registry takes the module from a source bz does
-// not query, even when it pins a version; a multiple_version_override leaves
-// the module in bz's registry at the declared version.
+// not query, even when it pins a version. Under multiple_version_override
+// Bazel may build several versions, none necessarily the bazel_dep one.
 func TestAudit_OverridesDecideWhatIsQueried(t *testing.T) {
 	auditProject(t, `module(name = "app", version = "1.0.0")
 
 bazel_dep(name = "zlib", version = "1.2.11")
 bazel_dep(name = "abseil-cpp", version = "20240722.0")
+bazel_dep(name = "bzip2", version = "1.0.8")
 
 single_version_override(module_name = "zlib", version = "1.2.11", registry = "https://registry.example.invalid")
 multiple_version_override(module_name = "abseil-cpp", versions = ["20240116.2", "20240722.0"])
+multiple_version_override(module_name = "bzip2", versions = ["1.0.6", "1.0.9"])
 `)
 	upstreamRegistry(t)
 	queries := osvRecorder(t, func(string) string { return `{}` })
@@ -365,10 +367,12 @@ multiple_version_override(module_name = "abseil-cpp", versions = ["20240116.2", 
 	assert.Equal(t, 0, code)
 	var got AuditResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
+	const multiple = "dependents are moved to an allowed version; bz does not choose among them"
 	assert.Equal(t, []ModuleCoverage{
 		{Module: "zlib", Version: "1.2.11", Status: "unmatchable",
-			Reason: "overridden (single_version) at MODULE.bazel:6:1: Bazel fetches it from the override's registry, which bz does not query"},
-		{Module: "abseil-cpp", Version: "20240722.0", Status: "checked", Query: &Upstream{"GIT", "https://github.com/abseil/abseil-cpp", "20240722.0"}},
+			Reason: "overridden (single_version) at MODULE.bazel:7:1: Bazel fetches it from the override's registry, which bz does not query"},
+		{Module: "abseil-cpp", Version: "20240722.0", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:8:1: " + multiple},
+		{Module: "bzip2", Version: "1.0.8", Status: "unmatchable", Reason: "overridden (multiple_version) at MODULE.bazel:9:1: " + multiple},
 	}, got.Modules)
-	assert.Len(t, queries(), 1)
+	assert.Empty(t, queries())
 }

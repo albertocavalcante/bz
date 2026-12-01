@@ -181,9 +181,9 @@ func fixedVersion(v *osv.Vulnerability, current string) (string, error) {
 }
 
 // moduleFix is the --fix suggestion for a module declared in f. bz mod update
-// leaves overridden modules alone, so an overridden module that planQuery
-// queried (a single_version_override or multiple_version_override without a
-// registry) gets the override to edit instead of a command.
+// leaves overridden modules alone, and the only overridden modules planQuery
+// queries are pinned by a single_version_override without a registry, so those
+// get the override to edit instead of a command.
 func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, cov ModuleCoverage, vulns []*osv.Vulnerability, registrySetting string) AuditFix {
 	name, current := cov.Module, cov.Version
 	ov, overridden := f.VersionOverride(name)

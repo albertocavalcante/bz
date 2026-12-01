@@ -49,9 +49,12 @@ type ModuleCoverage struct {
 // planQuery decides the OSV query for one direct dependency of f. With an
 // ecosystem the module name is the package name; otherwise the registry's
 // source.json leads to the upstream repository and tag. An overridden module
-// is queried only where Override.LookupVersion says bz's registry describes
-// it, at the version Bazel uses: the pinned one for single_version_override
-// (Bazel 9.3.3, Discovery.applyOverrides).
+// is queried only when Override.LookupVersion says bz's registry describes it
+// and Bazel builds one version of it: the pinned one for single_version_override
+// (Bazel 9.3.3, Discovery.applyOverrides). Under multiple_version_override each
+// dependent gets the lowest allowed version at or above its own, and several
+// can coexist (Selection.computeSelectionGroup, allowedVersionSet.ceiling), so
+// no single version describes the module.
 func planQuery(ctx context.Context, f *module.File, reg registry.Registry, ecosystem, name, version string) ModuleCoverage {
 	cov := ModuleCoverage{Module: name, Version: version}
 	unmatchable := func(reason string) ModuleCoverage {
@@ -61,9 +64,9 @@ func planQuery(ctx context.Context, f *module.File, reg registry.Registry, ecosy
 	if ov, ok := f.VersionOverride(name); ok {
 		looked, lookup := ov.LookupVersion(version)
 		switch {
-		case lookup:
+		case lookup && ov.Type != module.OverrideMultipleVersion:
 			cov.Version = looked
-		case !ov.FromDefaultRegistry():
+		case lookup || !ov.FromDefaultRegistry():
 			reason := ov.SkipReason()
 			if ov.Registry != "" {
 				reason = "Bazel fetches it from the override's registry, which bz does not query"
