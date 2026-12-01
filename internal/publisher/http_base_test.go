@@ -2,7 +2,9 @@ package publisher
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,7 +50,9 @@ func TestNewHTTPPublisher_EscapesOpaqueBase(t *testing.T) {
 }
 
 // Errors from HEAD, PUT and MKCOL never contain the base URL's userinfo,
-// whether a password or a username-only token, and name the URL once.
+// whether a password or a username-only token, and name the URL once. The
+// connection failure comes from a dialer that always fails: dialing the port
+// of a closed test server could reach another server that reused it.
 func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -59,9 +63,7 @@ func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer failing.Close()
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closedURL := closed.URL
-	closed.Close()
+	const unreachable = "http://127.0.0.1:9"
 
 	for _, userinfo := range []string{"user:" + secret, secret} {
 		withUserinfo := func(raw string) *HTTPPublisher {
@@ -71,25 +73,26 @@ func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 			}
 			return pub
 		}
-		status, conn := withUserinfo(failing.URL), withUserinfo(closedURL)
+		status, conn := withUserinfo(failing.URL), withUserinfo(unreachable)
+		refusing := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("connection refused by the test dialer")
+		}}
+		conn.transport = refusing
 		_, headStatus := status.Exists(ctx, "rules_go/1.0/MODULE.bazel")
 		_, headConn := conn.Exists(ctx, "rules_go/1.0/MODULE.bazel")
 
-		// Connection errors end with OS text, so those cases check a prefix.
 		for _, c := range []struct {
-			err   error
-			want  string
-			exact bool
+			err  error
+			want string
 		}{
-			{headStatus, "HEAD " + failing.URL + file + ": HTTP 500", true},
-			{status.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + failing.URL + file + ": HTTP 500", true},
-			{headConn, "HEAD " + closedURL + file + ": dial tcp ", false},
-			{conn.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + closedURL + file + ": dial tcp ", false},
-			{conn.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"), "MKCOL " + closedURL + "/registry/rules_go: dial tcp ", false},
+			{headStatus, "HEAD " + failing.URL + file + ": HTTP 500"},
+			{status.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + failing.URL + file + ": HTTP 500"},
+			{headConn, "HEAD " + unreachable + file + ": connection refused by the test dialer"},
+			{conn.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + unreachable + file + ": connection refused by the test dialer"},
+			{conn.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"), "MKCOL " + unreachable + "/registry/rules_go: connection refused by the test dialer"},
 		} {
-			got := fmt.Sprint(c.err)
-			if c.err == nil || !strings.HasPrefix(got, c.want) || (c.exact && got != c.want) || strings.Contains(got, secret) {
-				t.Errorf("userinfo %q:\n got: %v\nwant: %s (exact: %v)", userinfo, c.err, c.want, c.exact)
+			if got := fmt.Sprint(c.err); got != c.want {
+				t.Errorf("userinfo %q:\n got: %v\nwant: %s", userinfo, c.err, c.want)
 			}
 		}
 	}
