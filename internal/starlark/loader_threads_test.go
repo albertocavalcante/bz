@@ -302,3 +302,111 @@ func TestExec_EntryFileSymlinkLeavingItsDirectoryIsRefused(t *testing.T) {
 
 	require.EqualError(t, err, "config file "+entry+" is a symlink that leaves its directory\n  help: keep the config file itself in its directory; symlinks must be relative and stay inside it")
 }
+
+// growPrelude defines spin(), which burns enough steps (~10 ms) between 1 MiB
+// allocations that the watchdog polls several times, even with GOMAXPROCS=1.
+// The tests below hold 64 MiB under an 8 MiB budget; without a watchdog the
+// script finishes and they fail after ~64 MiB.
+const growPrelude = "def spin():\n    for _ in range(200000):\n        pass\n\n"
+
+func TestExec_MemoryBudgetStopsGradualGrowth(t *testing.T) {
+	const help = "\n  help: the script allocated more memory than the budget allows; look for a loop that grows a string, list or dict"
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{"string", growPrelude + "s = \"\"\nfor i in range(64):\n    s += \"x\" * (1 << 20)\n    spin()\n"},
+		{"list", growPrelude + "xs = []\nfor i in range(64):\n    xs.append(\"x\" * (1 << 20))\n    spin()\n"},
+		{"dict", growPrelude + "d = {}\nfor i in range(64):\n    d[i] = \"x\" * (1 << 20)\n    spin()\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeStar(t, t.TempDir(), "bz.star", tt.src)
+
+			_, err := New(WithMemoryBudget(8 << 20)).ExecFile(path)
+
+			require.Error(t, err)
+			msg := err.Error()
+			assert.True(t, strings.HasPrefix(msg, path+":"), msg)
+			assert.True(t, strings.HasSuffix(msg, ": Starlark computation cancelled: exceeded the memory budget"+help), msg)
+		})
+	}
+}
+
+func TestExec_MemoryBudgetAppliesToLoadedFiles(t *testing.T) {
+	dir := t.TempDir()
+	lib := writeStar(t, dir, "lib.star", growPrelude+"xs = []\nfor i in range(64):\n    xs.append(\"x\" * (1 << 20))\n    spin()\n")
+	main := writeStar(t, dir, "bz.star", "load(\"./lib.star\", \"xs\")\n")
+
+	_, err := New(WithMemoryBudget(8 << 20)).ExecFile(main)
+
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), lib+":"), err.Error())
+	assert.Contains(t, err.Error(), "exceeded the memory budget")
+}
+
+func TestExec_MemoryBudgetIgnoresHeapShrinkingBelowTheBaseline(t *testing.T) {
+	path := writeStar(t, t.TempDir(), "bz.star", "n = 0\nfor i in range(300000):\n    n += i\n")
+	reads := 0
+	interp := New(WithMemoryBudget(1 << 20))
+	// The first read is the baseline. After that the reader alternates between
+	// just above the baseline and below it, as when a collection sweeps what was
+	// there before: code that reads twice per poll sees "above" then "below" and
+	// wraps the unsigned difference.
+	interp.heapReader = func() uint64 {
+		reads++
+		switch {
+		case reads == 1:
+			return 100 << 20
+		case reads%2 == 0:
+			return 100<<20 + 1
+		default:
+			return 1 << 20
+		}
+	}
+
+	globals, err := interp.ExecFile(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, "44999850000", globals["n"].String())
+}
+
+func TestHeapExceeded(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		h, base, limit uint64
+		want           bool
+	}{
+		{"below baseline does not wrap", 10, 100, 5, false},
+		{"equal to baseline", 100, 100, 5, false},
+		{"growth within budget", 105, 100, 5, false},
+		{"growth past budget", 106, 100, 5, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, heapExceeded(tt.h, tt.base, tt.limit))
+		})
+	}
+}
+
+func TestExec_MemoryBudgetLeavesNormalConfigsAlone(t *testing.T) {
+	path := writeStar(t, t.TempDir(), "bz.star", "xs = [str(i) * 10 for i in range(100000)]\nn = len(xs)\n")
+
+	globals, err := New(WithMemoryBudget(256 << 20)).ExecFile(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, "100000", globals["n"].String())
+}
+
+func TestEndMemoryWatch_UncancelsAfterALateCancel(t *testing.T) {
+	path := writeStar(t, t.TempDir(), "bz.star", "x = 1\n")
+	interp := New()
+	interp.thread.Cancel("late")
+
+	interp.endMemoryWatch(func() bool { return true }, nil)
+
+	_, err := interp.ExecFile(path)
+	require.NoError(t, err)
+}
