@@ -55,6 +55,8 @@ type File struct {
 	// origins records where statements that came from included files were
 	// declared. Statements of the root file have no entry.
 	origins map[ast.Statement]Origin
+	// sources holds the file each statement in origins was read from.
+	sources map[ast.Statement]*ast.ModuleFile
 }
 
 // Origin says where a statement was declared.
@@ -289,6 +291,7 @@ func fromExpanded(path string, x *ast.ExpandedFile) *File {
 		Path:    path,
 		raw:     root,
 		origins: map[ast.Statement]Origin{},
+		sources: map[ast.Statement]*ast.ModuleFile{},
 	}
 	for _, es := range x.Statements {
 		if es.File == root {
@@ -299,6 +302,7 @@ func fromExpanded(path string, x *ast.ExpandedFile) *File {
 			continue
 		}
 		f.origins[es.Statement] = Origin{File: es.File.Path, Pos: es.Span(), Chain: es.Chain}
+		f.sources[es.Statement] = es.File
 		f.add(es.Statement)
 	}
 	return f
