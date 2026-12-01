@@ -37,7 +37,9 @@ var sbomCmd = &cobra.Command{
 	Long: `Generate a Software Bill of Materials (SBOM) for your Bazel module.
 
 This command parses your MODULE.bazel and generates an SBOM in standard formats
-containing all direct and transitive dependencies.
+containing all direct and transitive dependencies. The document describes your
+module and its dependency edges. Download locations, licenses and copyright are
+NOASSERTION: bz does not read them yet.
 
 Supported formats:
   - spdx (default): SPDX 2.3 JSON format
@@ -47,8 +49,8 @@ Output is sorted and has no random identifiers, so the same bz version,
 MODULE.bazel and registry contents give the same bytes. SPDX requires a
 creation time: it is SOURCE_DATE_EPOCH when set, otherwise the current time.
 CycloneDX output has a timestamp only when SOURCE_DATE_EPOCH is set. --output
-replaces a regular file atomically and writes other targets, such as /dev/null
-or a FIFO, in place.
+replaces a regular file atomically when its directory is writable and writes
+other targets, such as /dev/null or a FIFO, in place.
 
 Examples:
   bz sbom
@@ -107,8 +109,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid registry: %w", err)
 	}
 
-	// Collect dependencies
-	deps := make(map[string]*sbom.Dependency)
+	deps := make(map[string]*sbom.Module)
 
 	if sbomIncludeTransitive && len(f.Deps) > 0 {
 		if err := cmdutil.CheckRegistryNetwork("sbom", reg); err != nil {
@@ -119,28 +120,26 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
 			ver := dep.Version.String()
-			collectTransitiveDeps(ctx, reg, registryURL, name, ver, deps, visited)
+			collectTransitiveDeps(ctx, reg, f, registryURL, name, ver, deps, visited)
 		}
 	} else {
-		// Only direct dependencies
 		for _, dep := range f.Deps {
-			name := dep.Name.String()
-			ver := dep.Version.String()
-			key := name + "@" + ver
-			deps[key] = &sbom.Dependency{
-				Name:             name,
-				Version:          ver,
-				DownloadLocation: sbom.DownloadLocation(registryURL, name, ver),
-			}
+			m := sbomModule(f, registryURL, dep.Name.String(), dep.Version.String())
+			deps[m.Key()] = m
 		}
 	}
 
-	root := sbom.Module{Name: f.Name(), Version: f.Version()}
-	list := make([]sbom.Dependency, 0, len(deps))
-	for _, dep := range deps {
-		list = append(list, *dep)
+	graph := sbom.Graph{
+		Root:       sbom.Module{Name: f.Name(), Version: f.Version()},
+		Transitive: sbomIncludeTransitive,
 	}
-	meta := sbom.Meta{Created: created}
+	for _, dep := range f.Deps {
+		graph.Root.DirectDeps = append(graph.Root.DirectDeps, sbomModule(f, registryURL, dep.Name.String(), dep.Version.String()).Key())
+	}
+	for _, dep := range deps {
+		graph.Deps = append(graph.Deps, *dep)
+	}
+	meta := sbom.Meta{Created: created, ToolVersion: buildInfo().Version}
 
 	var doc any
 	switch format {
@@ -148,11 +147,12 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		if !fixedTime {
 			meta.Created = time.Now() // SPDX 2.3 requires creationInfo.created
 		}
-		meta.ToolVersion = buildInfo().Version
-		doc = sbom.SPDX(root, list, meta)
+		doc, err = sbom.SPDX(graph, meta)
 	case sbomFormatCycloneDX:
-		meta.ToolVersion = version
-		doc = sbom.CycloneDX(root, list, meta)
+		doc, err = sbom.CycloneDX(graph, meta)
+	}
+	if err != nil {
+		return err
 	}
 
 	if sbomOutput == "" {
@@ -168,19 +168,26 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// writeSBOMOutput replaces a regular file atomically. Anything else, such as
-// /dev/null, a FIFO or a /dev/fd path, is written in place: renaming over it
-// would replace the special file or fail. A regular file in a directory the
-// user cannot write is also written in place, as it could be before.
+// writeSBOMOutput replaces a regular file atomically. Other targets are
+// written in place because renaming over them would replace them or fail:
+// /dev/null, a FIFO, a /dev/fd path, a symlink whose target does not exist
+// yet (writing creates the target), and a file in a directory the user
+// cannot write, where no temporary file can be created.
 func writeSBOMOutput(path string, data []byte) error {
-	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+	info, err := os.Stat(path)
+	if (err == nil && !info.Mode().IsRegular()) || (errors.Is(err, fs.ErrNotExist) && isSymlink(path)) {
 		return writeInPlace(path, data)
 	}
-	err := module.WriteFileAtomic(path, data)
+	err = module.WriteFileAtomic(path, data)
 	if errors.Is(err, fs.ErrPermission) {
 		return writeInPlace(path, data)
 	}
 	return withoutPath(err)
+}
+
+func isSymlink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
 }
 
 func writeInPlace(path string, data []byte) error {
@@ -205,25 +212,24 @@ func withoutPath(err error) error {
 func collectTransitiveDeps(
 	ctx context.Context,
 	reg registry.Registry,
+	f *module.File,
 	registryURL, name, ver string,
-	deps map[string]*sbom.Dependency,
+	deps map[string]*sbom.Module,
 	visited map[string]bool,
 ) {
-	key := name + "@" + ver
-	if visited[key] {
+	dep := sbomModule(f, registryURL, name, ver)
+	if visited[dep.Key()] || name == f.Name() {
 		return
 	}
-	visited[key] = true
-
-	dep := &sbom.Dependency{
-		Name:             name,
-		Version:          ver,
-		DownloadLocation: sbom.DownloadLocation(registryURL, name, ver),
+	visited[dep.Key()] = true
+	deps[dep.Key()] = dep
+	if dep.DepsUnknown {
+		return
 	}
-	deps[key] = dep
 
 	depRefs, err := depgraph.FetchDeps(ctx, reg, depgraph.ModuleRef{Name: name, Version: ver})
 	if err != nil {
+		dep.DepsUnknown = true
 		return
 	}
 
@@ -231,7 +237,20 @@ func collectTransitiveDeps(
 	for _, depRef := range depRefs {
 		depName := depRef.Name
 		depVer := depRef.Version
-		dep.DirectDeps = append(dep.DirectDeps, depName+"@"+depVer)
-		collectTransitiveDeps(ctx, reg, registryURL, depName, depVer, deps, visited)
+		dep.DirectDeps = append(dep.DirectDeps, sbomModule(f, registryURL, depName, depVer).Key())
+		collectTransitiveDeps(ctx, reg, f, registryURL, depName, depVer, deps, visited)
 	}
+}
+
+// sbomModule describes a dependency. A module with a git, archive or
+// local_path override does not come from the registry: Bazel gives it an
+// empty version, and bz does not read its MODULE.bazel.
+func sbomModule(f *module.File, registryURL, name, ver string) *sbom.Module {
+	for _, o := range f.OverridesFor(name) {
+		switch o.Type {
+		case "git", "archive", "local_path":
+			return &sbom.Module{Name: name, DepsUnknown: true}
+		}
+	}
+	return &sbom.Module{Name: name, Version: ver, Registry: registryURL}
 }
