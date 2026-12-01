@@ -39,12 +39,6 @@ func NewLoader() *Loader {
 	return &Loader{}
 }
 
-// WithWorkingDir sets the working directory for config file resolution.
-func (l *Loader) WithWorkingDir(dir string) *Loader {
-	l.workingDir = dir
-	return l
-}
-
 // Load loads and parses a bz.star file.
 func (l *Loader) Load(filename string) (*Config, error) {
 	// Resolve to absolute path

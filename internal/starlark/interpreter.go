@@ -281,12 +281,6 @@ func (i *Interpreter) Thread() *starlark.Thread {
 	return i.thread
 }
 
-// Predeclared returns the predeclared globals.
-// Modifications to the returned dict will affect the interpreter.
-func (i *Interpreter) Predeclared() starlark.StringDict {
-	return i.predeclared
-}
-
 // Call calls a Starlark function with the given arguments.
 // This is useful for calling functions defined in executed files.
 //

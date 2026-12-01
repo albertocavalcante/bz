@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"sync/atomic"
-	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -130,54 +129,4 @@ type SimpleSpinner struct {
 	writer  io.Writer
 	done    chan struct{}
 	running atomic.Bool
-}
-
-// NewSimpleSpinner creates a new simple spinner.
-func NewSimpleSpinner(w io.Writer, message string) *SimpleSpinner {
-	return &SimpleSpinner{
-		message: message,
-		writer:  w,
-		done:    make(chan struct{}),
-	}
-}
-
-// Start begins the spinner animation.
-func (s *SimpleSpinner) Start() {
-	if IsQuiet() {
-		return
-	}
-
-	s.running.Store(true)
-	frames := []string{".", "..", "..."}
-	go func() {
-		i := 0
-		ticker := time.NewTicker(200 * time.Millisecond)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-s.done:
-				return
-			case <-ticker.C:
-				if f, ok := s.writer.(*os.File); ok && isTerminal(f) {
-					// Clear line and write spinner
-					_, _ = io.WriteString(s.writer, "\r"+s.message+frames[i%len(frames)]+"   \r")
-				}
-				i++
-			}
-		}
-	}()
-}
-
-// Stop stops the spinner and clears the line.
-func (s *SimpleSpinner) Stop() {
-	if !s.running.Load() {
-		return
-	}
-	close(s.done)
-	s.running.Store(false)
-	// Clear the spinner line
-	if f, ok := s.writer.(*os.File); ok && isTerminal(f) {
-		_, _ = io.WriteString(s.writer, "\r                                                  \r")
-	}
 }

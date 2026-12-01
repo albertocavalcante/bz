@@ -73,11 +73,6 @@ func MetadataPath(name string) string {
 	return path.Join(ModulesDir, name, MetadataFile)
 }
 
-// VersionPath returns the path to a version directory: modules/<name>/<version>
-func VersionPath(name, version string) string {
-	return path.Join(ModulesDir, name, version)
-}
-
 // ModuleBazelPath returns the path to MODULE.bazel: modules/<name>/<version>/MODULE.bazel
 func ModuleBazelPath(name, version string) string {
 	return path.Join(ModulesDir, name, version, ModuleBazelFile)

@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -18,6 +15,37 @@ import (
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
+
+type listedRegistry struct {
+	modules map[string]*registry.Metadata
+}
+
+func listRegistry(modules map[string]*registry.Metadata) *listedRegistry {
+	return &listedRegistry{modules: modules}
+}
+
+func (l *listedRegistry) GetMetadata(_ context.Context, module string) (*registry.Metadata, error) {
+	if meta, ok := l.modules[module]; ok {
+		return meta, nil
+	}
+	return nil, registry.ErrModuleNotFound
+}
+
+func (l *listedRegistry) GetModuleBazel(_ context.Context, _, _ string) ([]byte, error) {
+	return nil, registry.ErrModuleNotFound
+}
+
+func (l *listedRegistry) ListModules(_ context.Context) ([]string, error) {
+	names := make([]string, 0, len(l.modules))
+	for name := range l.modules {
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+func (l *listedRegistry) Type() string { return "mock" }
+
+func (l *listedRegistry) String() string { return "mock://test" }
 
 type failingSearchRegistry struct {
 	err error
@@ -45,7 +73,7 @@ func (f *failingSearchRegistry) String() string {
 
 func TestSearchModules(t *testing.T) {
 	t.Run("returns results with latest version", func(t *testing.T) {
-		reg := registry.NewMockRegistry(map[string]*registry.Metadata{
+		reg := listRegistry(map[string]*registry.Metadata{
 			"rules_go": {
 				Versions: []string{"0.50.0", "0.51.0"},
 			},
@@ -87,7 +115,7 @@ func TestSearchModules(t *testing.T) {
 	})
 
 	t.Run("empty query returns empty results", func(t *testing.T) {
-		reg := registry.NewMockRegistry(map[string]*registry.Metadata{
+		reg := listRegistry(map[string]*registry.Metadata{
 			"rules_go": {Versions: []string{"0.51.0"}},
 		})
 
@@ -304,35 +332,4 @@ func TestInitModule(t *testing.T) {
 			t.Fatalf("ModuleInitializedMsg.Path = %q, want %q", initMsg.Path, "/tmp/work/MODULE.bazel")
 		}
 	})
-}
-
-func TestAddDependency_RefusesModuleDeclaredInIncludedFile(t *testing.T) {
-	dir := t.TempDir()
-	root := "module(name = \"m\")\ninclude(\"//d:x.MODULE.bazel\")\n"
-	if err := os.MkdirAll(filepath.Join(dir, "d"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(root), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "d", "x.MODULE.bazel"), []byte("bazel_dep(name = \"b\", version = \"1\")\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
-
-	errMsg, ok := AddDependency("b", "2", false)().(ErrMsg)
-	if !ok || !strings.Contains(errMsg.Err.Error(), "b is already declared in d/x.MODULE.bazel:1") {
-		t.Fatalf("want already-declared ErrMsg, got %#v", errMsg)
-	}
-
-	if _, ok := AddDependency("c", "3", false)().(DepAddedMsg); !ok {
-		t.Fatal("adding a new module must succeed")
-	}
-	got, err := os.ReadFile(filepath.Join(dir, "MODULE.bazel"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := root + "bazel_dep(name = \"c\", version = \"3\")\n"; string(got) != want {
-		t.Errorf("MODULE.bazel = %q, want %q", got, want)
-	}
 }

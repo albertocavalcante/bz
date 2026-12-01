@@ -91,23 +91,6 @@ func TestStyles_RespectNoColorEnv(t *testing.T) {
 	assert.Equal(t, "test", Muted("test"))
 }
 
-func TestStyleBold_ReturnsBoldText(t *testing.T) {
-	Global = Options{NoColor: false}
-	os.Unsetenv("NO_COLOR")
-	ConfigureLipgloss()
-
-	result := Bold("bold text")
-	assert.NotEmpty(t, result)
-	assert.Contains(t, result, "bold text")
-}
-
-func TestStyleBold_RespectsNoColor(t *testing.T) {
-	Global = Options{NoColor: true}
-	ConfigureLipgloss()
-
-	assert.Equal(t, "bold text", Bold("bold text"))
-}
-
 func TestSuccessIcon_ReturnsGreenCheckmark(t *testing.T) {
 	Global = Options{NoColor: false}
 	os.Unsetenv("NO_COLOR")

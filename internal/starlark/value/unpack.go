@@ -124,14 +124,6 @@ func (u *Unpacker) Validate() error {
 	return nil
 }
 
-// RemainingArgs returns any unconsumed positional arguments.
-func (u *Unpacker) RemainingArgs() starlark.Tuple {
-	if u.argIndex >= len(u.args) {
-		return nil
-	}
-	return u.args[u.argIndex:]
-}
-
 // convert converts a Starlark value to a Go value.
 func (u *Unpacker) convert(name string, val starlark.Value, dest any) error {
 	switch d := dest.(type) {

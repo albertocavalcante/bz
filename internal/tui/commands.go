@@ -122,25 +122,3 @@ func SearchModules(query string) tea.Cmd {
 		}
 	}
 }
-
-// AddDependency adds a dependency to MODULE.bazel
-func AddDependency(name, version string, dev bool) tea.Cmd {
-	return func() tea.Msg {
-		path, err := module.Find()
-		if err != nil {
-			return ErrMsg{Err: err}
-		}
-
-		ws, err := module.OpenWorkspace(path)
-		if err != nil {
-			return ErrMsg{Err: err}
-		}
-		defer ws.Close()
-
-		if err := ws.AddDeps([]module.DepSpec{{Name: name, Version: version, Dev: dev}}); err != nil {
-			return ErrMsg{Err: err}
-		}
-
-		return DepAddedMsg{Name: name, Version: version}
-	}
-}
