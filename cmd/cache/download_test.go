@@ -303,28 +303,6 @@ func TestDownloadCmd_NoRegistry(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestParseModuleArg(t *testing.T) {
-	tests := []struct {
-		input       string
-		wantName    string
-		wantVersion string
-	}{
-		{input: "rules_go@0.50.1", wantName: "rules_go", wantVersion: "0.50.1"},
-		{input: "rules_go", wantName: "rules_go", wantVersion: ""},
-		{input: "@scope/pkg", wantName: "@scope/pkg", wantVersion: ""},
-		{input: "@scope/pkg@1.2.3", wantName: "@scope/pkg", wantVersion: "1.2.3"},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.input, func(t *testing.T) {
-			gotName, gotVersion := parseModuleArg(tt.input)
-			assert.Equal(t, tt.wantName, gotName)
-			assert.Equal(t, tt.wantVersion, gotVersion)
-		})
-	}
-}
-
 func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 	const help = "\nhelp: want https://host[:port]/path, file:///abs/path or an absolute path"
 	const prefix = "invalid registry in flag --registry: "

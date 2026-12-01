@@ -51,7 +51,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("module argument required")
 	}
-	name, version, err := modulearg.ParseStrict(args[0])
+	name, version, err := modulearg.ParseStrict(args[0], false)
 	if err != nil {
 		return err
 	}

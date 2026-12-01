@@ -77,7 +77,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 
 	requested := make(map[string]bool)
 	for _, arg := range args {
-		name, version, err := modulearg.ParseStrict(arg)
+		name, version, err := modulearg.ParseStrict(arg, true)
 		if err != nil {
 			return err
 		}
@@ -86,10 +86,6 @@ func runAdd(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("module %q specified more than once", name)
 		}
 		requested[name] = true
-
-		if version == "" {
-			return fmt.Errorf("version required: use %s@<version>", name)
-		}
 
 		if decls := ws.File.Declarations(name); len(decls) > 0 {
 			if file := ws.RelPath(decls[0]); file != filepath.Base(modulePath) {

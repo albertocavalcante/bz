@@ -376,7 +376,7 @@ func TestAddCmd_DryRunMultiple(t *testing.T) {
 func TestAddCmd_RefusesInvalidArgument(t *testing.T) {
 	const moduleContent = "module(name = \"test_module\", version = \"1.0.0\")\n"
 	const rule = `must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'`
-	const help = "\nhelp: write <module> or <module>@<version>, for example rules_go@0.50.1"
+	const help = "\nhelp: write <module>@<version>, for example rules_go@0.50.1"
 	tests := []struct {
 		name     string
 		arg      string
@@ -416,5 +416,19 @@ func TestAddCmd_RefusesInvalidArgument(t *testing.T) {
 			require.NoError(t, rerr)
 			assert.Equal(t, moduleContent, string(got))
 		})
+	}
+}
+
+func TestAddCmd_RequiresVersionMessage(t *testing.T) {
+	tmpDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"), []byte("module(name = \"m\")\n"), 0o644))
+	t.Chdir(tmpDir)
+	addNoVerify, addDev, addDryRun = true, false, false
+	defer func() { addNoVerify = false }()
+
+	for _, arg := range []string{"rules_python", "rules_python@"} {
+		err := addCmd.RunE(addCmd, []string{arg})
+		require.EqualError(t, err, `invalid module argument "`+arg+`": version is missing`+
+			"\nhelp: write <module>@<version>, for example rules_go@0.50.1")
 	}
 }

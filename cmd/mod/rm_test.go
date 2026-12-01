@@ -83,8 +83,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer rmCmd.SetOut(os.Stdout)
 
 	err = rmCmd.RunE(rmCmd, []string{"nonexistent"})
-	require.EqualError(t, err, "cannot remove nonexistent: not a bazel_dep in MODULE.bazel\n"+
-		"help: run `bz mod list` to see declared dependencies; nothing was removed")
+	require.EqualError(t, err, "cannot remove \"nonexistent\": not a bazel_dep in MODULE.bazel\n"+
+		"note: nothing was removed\n"+
+		"help: run `bz mod list` to see declared dependencies")
 
 	// File should be unchanged
 	content, err := os.ReadFile(modulePath)
@@ -181,8 +182,9 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 
 	// Remove one that exists and one that doesn't
 	err = rmCmd.RunE(rmCmd, []string{"rules_go", "nonexistent"})
-	require.EqualError(t, err, "cannot remove nonexistent: not a bazel_dep in MODULE.bazel\n"+
-		"help: run `bz mod list` to see declared dependencies; nothing was removed")
+	require.EqualError(t, err, "cannot remove \"nonexistent\": not a bazel_dep in MODULE.bazel\n"+
+		"note: nothing was removed\n"+
+		"help: run `bz mod list` to see declared dependencies")
 
 	content, err := os.ReadFile(modulePath)
 	require.NoError(t, err)
@@ -249,4 +251,71 @@ register_toolchains("@rules_go//go:toolchain")
 	// But other references (like in register_toolchains) are preserved
 	assert.Contains(t, string(content), "@rules_go//go:toolchain")
 	assert.Contains(t, string(content), "rules_python")
+}
+
+func TestRmCmd_NotFoundMessages(t *testing.T) {
+	const moduleContent = `module(name = "test_module", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.50.1")
+`
+	tests := []struct {
+		name   string
+		args   []string
+		dryRun bool
+		want   string
+	}{
+		{
+			name: "version suffix points at the declared name",
+			args: []string{"rules_go@0.50.1"},
+			want: "cannot remove \"rules_go@0.50.1\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: did you mean \"rules_go\"? Name the module without a version",
+		},
+		{
+			name: "typo suggests the declared name",
+			args: []string{"rule_go"},
+			want: "cannot remove \"rule_go\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: did you mean \"rules_go\"? Name the module without a version",
+		},
+		{
+			name:   "dry run also fails",
+			args:   []string{"nonexistent"},
+			dryRun: true,
+			want: "cannot remove \"nonexistent\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: run `bz mod list` to see declared dependencies",
+		},
+		{
+			name: "repeated names are listed once",
+			args: []string{"nonexistent", "nonexistent", "other"},
+			want: "cannot remove \"nonexistent\", \"other\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: run `bz mod list` to see declared dependencies",
+		},
+		{
+			name: "control bytes are escaped",
+			args: []string{"\x1b[31mred"},
+			want: "cannot remove \"\\x1b[31mred\": not a bazel_dep in MODULE.bazel\n" +
+				"note: nothing was removed\n" +
+				"help: run `bz mod list` to see declared dependencies",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			modulePath := filepath.Join(tmpDir, "MODULE.bazel")
+			require.NoError(t, os.WriteFile(modulePath, []byte(moduleContent), 0o644))
+			t.Chdir(tmpDir)
+			rmDryRun = tt.dryRun
+			defer func() { rmDryRun = false }()
+
+			err := rmCmd.RunE(rmCmd, tt.args)
+			require.EqualError(t, err, tt.want)
+
+			got, rerr := os.ReadFile(modulePath)
+			require.NoError(t, rerr)
+			assert.Equal(t, moduleContent, string(got))
+		})
+	}
 }
