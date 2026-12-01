@@ -83,6 +83,13 @@ func TestWriteFailures(t *testing.T) {
 				"  - b@1: write: HTTP 500\n",
 		},
 		{
+			name: "control characters are escaped",
+			errs: []error{failure("module bad\x1b]0;x\x07", "invalid module name"), failure("rules_go@1.0", "HEAD /x: redirected to http://a\x1b[31m/x"+"\nnote: from \x1b[2Jserver")},
+			want: "  - module bad\\x1b]0;x\\x07: invalid module name\n" +
+				"  - rules_go@1.0: HEAD /x: redirected to http://a\\x1b[31m/x\n" +
+				"    note: from \\x1b[2Jserver\n",
+		},
+		{
 			name: "error without a subject",
 			errs: []error{context.Canceled},
 			want: "  - context canceled\n",

@@ -11,6 +11,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/config"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/modsync"
 )
 
@@ -161,7 +162,8 @@ func runSync(cmd *cobra.Command, args []string) error {
 
 // writeFailures lists each cause once. Failures with the same error share a
 // line, and note and help lines shared by several causes follow them once,
-// indented under the list, instead of repeating for every version.
+// indented under the list, instead of repeating for every version. Subjects
+// and causes can carry registry or server text, so every line is escaped.
 func writeFailures(w io.Writer, errs []error) {
 	type cause struct {
 		subjects []string
@@ -194,12 +196,12 @@ func writeFailures(w io.Writer, errs []error) {
 			g.causes = append(g.causes, c)
 		}
 		if subject != "" {
-			c.subjects = append(c.subjects, subject)
+			c.subjects = append(c.subjects, display.Escape(subject))
 		}
 	}
 	for _, g := range groups {
 		for _, c := range g.causes {
-			line := c.head
+			line := display.Escape(c.head)
 			if len(c.subjects) > 0 {
 				line = strings.Join(c.subjects, ", ") + ": " + line
 			}
@@ -207,7 +209,7 @@ func writeFailures(w io.Writer, errs []error) {
 		}
 		if g.tail != "" {
 			for _, line := range strings.Split(g.tail, "\n") {
-				fmt.Fprintf(w, "    %s\n", line)
+				fmt.Fprintf(w, "    %s\n", display.Escape(line))
 			}
 		}
 	}
