@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -325,5 +326,39 @@ func TestGitPublisher_Revert(t *testing.T) {
 	}
 	if got := gitOutput(t, verifyDir, "show", "HEAD:m/1.0/source.json"); got != "old" {
 		t.Errorf("source.json = %q, want old", got)
+	}
+}
+
+// Put replaces a file in the clone rather than writing through a symbolic
+// link committed in the repository.
+func TestGitPublisher_PutDoesNotFollowSymlinks(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("git checks out symbolic links as files on Windows by default")
+	}
+	remoteDir := setupTestGitRepo(t)
+	work := t.TempDir()
+	runGit(t, work, "clone", remoteDir, ".")
+	if err := os.MkdirAll(filepath.Join(work, "m", "1.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../README.md", filepath.Join(work, "m", "1.0", "MODULE.bazel")); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, work, "add", ".")
+	runGit(t, work, "commit", "-m", "link")
+	runGit(t, work, "push", "origin", "main")
+
+	pub, err := NewGitPublisher(remoteDir, "main")
+	if err != nil {
+		t.Fatalf("NewGitPublisher() error = %v", err)
+	}
+	defer pub.Close()
+	err = pub.Put(context.Background(), "m/1.0/MODULE.bazel", []byte("module"))
+	if want := `write file: cannot replace non-regular file "m/1.0/MODULE.bazel"`; err == nil || err.Error() != want {
+		t.Errorf("Put() error = %v, want %s", err, want)
+	}
+	if got, err := pub.root.ReadFile("README.md"); err != nil || string(got) != "# Test Repo\n" {
+		t.Errorf("README.md = %q, %v; want it unchanged", got, err)
 	}
 }

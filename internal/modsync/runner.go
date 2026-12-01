@@ -210,14 +210,15 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 	moduleBazelPath := path.Join(moduleName, version, registry.ModuleBazelFile)
 	sourceJSONPath := path.Join(moduleName, version, registry.SourceFile)
 	var state mirrorVersionState
-	if r.local != nil {
-		state, err = readMirrorVersion(r.local, moduleName, version)
+	if reader, ok := r.dest.(versionReader); ok {
+		state, err = readMirrorVersion(reader, moduleName, version)
 	} else {
 		state.hasModule, err = r.dest.Exists(ctx, moduleBazelPath)
 		if err == nil && state.hasModule {
 			// Without MODULE.bazel, which is written last, the version is
 			// rewritten in full. Earlier releases wrote it first, so a
 			// version they left without source.json is completed here.
+			// HTTP destinations are not read back, so only existence counts.
 			state.hasSource, err = r.dest.Exists(ctx, sourceJSONPath)
 		}
 	}
@@ -293,6 +294,8 @@ type versionFile struct {
 func (r *runner) writeVersion(ctx context.Context, files []versionFile) error {
 	var written []string
 	for _, f := range files {
+		// A failed write can leave its own file partial, so it is reverted too.
+		written = append(written, f.path)
 		if err := r.dest.Put(ctx, f.path, f.content); err != nil {
 			err = fmt.Errorf("write %s: %w", path.Base(f.path), err)
 			if reverter, ok := r.dest.(publisher.Reverter); ok {
@@ -302,7 +305,6 @@ func (r *runner) writeVersion(ctx context.Context, files []versionFile) error {
 			}
 			return err
 		}
-		written = append(written, f.path)
 	}
 	return nil
 }
@@ -347,10 +349,10 @@ func (r *runner) fetchVersion(ctx context.Context, moduleName, version string, h
 		}
 	}
 
-	if r.local != nil {
-		if !hasModule && !validModule(moduleBazel, moduleName, version) {
-			return nil, nil, fmt.Errorf("MODULE.bazel is empty or invalid")
-		}
+	// A destination that is read back must not receive a MODULE.bazel its
+	// own check rejects, or the version would be rewritten on every sync.
+	if _, checked := r.dest.(versionReader); checked && !hasModule && !validModule(moduleBazel, moduleName, version) {
+		return nil, nil, fmt.Errorf("MODULE.bazel is empty or invalid")
 	}
 
 	return moduleBazel, sourceJSON, nil

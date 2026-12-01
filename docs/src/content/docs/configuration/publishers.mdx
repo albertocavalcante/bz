@@ -94,7 +94,7 @@ A `303 See Other` answer to an upload also fails the version: the server may hav
 
 ### Failed Uploads
 
-bz uploads a version's `source.json` before its `MODULE.bazel` and skips a version only when both files exist. A version whose upload failed is uploaded again by the next sync, and a complete version is never uploaded twice. A version with `MODULE.bazel` but no `source.json`, which earlier releases could leave behind, is completed.
+bz uploads a version's `source.json` before its `MODULE.bazel` and skips a version only when both files exist. To check, it sends a `HEAD` request for `MODULE.bazel` and, when that exists, a second `HEAD` for `source.json`; the server's files are not read back. A version whose upload failed is uploaded again by the next sync, and a complete version is never uploaded twice. A version with `MODULE.bazel` but no `source.json`, which earlier releases could leave behind, is completed.
 
 ## Git Publisher
 
@@ -118,12 +118,12 @@ sync.workflow(
 ### Git Workflow
 
 The git publisher:
-1. Clones the repository (or pulls if already cloned)
+1. Makes a fresh shallow clone of the branch on every run
 2. Writes module files to the working directory
 3. Commits changes with a descriptive message
 4. Pushes to the remote branch
 
-A version whose files cannot all be written is left out of the commit, and the next sync writes it again. A version with `MODULE.bazel` but no `source.json`, which earlier releases could commit, is completed.
+bz checks each version in the clone the same way it checks a file destination: a version whose `MODULE.bazel` or `source.json` is missing or invalid is written again, and a `MODULE.bazel` from the origin that fails the check is refused. A version whose files cannot all be written is left out of the commit.
 
 ### Authentication
 
@@ -150,6 +150,10 @@ The publisher is automatically selected based on the registry type and context:
 | `registry.http_put()` | HTTP GET | HTTP PUT |
 | `registry.file()` | File read | File write |
 | `registry.git()` | Git clone | Git commit/push |
+
+<Aside type="caution">
+Only file destinations receive the patches and overlays that a version's `source.json` lists. A version with patches or an overlay that is synced to an `http_put` or `git` destination cannot be fetched by Bazel from it yet.
+</Aside>
 
 ## Examples
 

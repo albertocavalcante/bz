@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/coord"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // GitPublisher writes module files to a git repository.
@@ -106,11 +107,10 @@ func (p *GitPublisher) Revert(paths ...string) error {
 		if !seen {
 			continue
 		}
-		name := filepath.FromSlash(path)
 		var err error
 		if prior.existed {
-			err = p.root.WriteFile(name, prior.content, 0o644)
-		} else if err = p.root.Remove(name); errors.Is(err, fs.ErrNotExist) {
+			err = replaceInRoot(p.root, path, prior.content)
+		} else if err = p.root.Remove(filepath.FromSlash(path)); errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
 		if err != nil {
@@ -118,6 +118,18 @@ func (p *GitPublisher) Revert(paths ...string) error {
 		}
 	}
 	return nil
+}
+
+// Read returns a file from the clone, with the size and file-type limits of
+// registry reads.
+func (p *GitPublisher) Read(path string) ([]byte, error) {
+	if p.root == nil {
+		return nil, errors.New("git publisher is closed")
+	}
+	if err := coord.ValidateRegistryPath(path); err != nil {
+		return nil, err
+	}
+	return registry.ReadBounded(p.root, filepath.FromSlash(path))
 }
 
 // Exists checks if a file exists in the cloned repository.

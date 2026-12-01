@@ -78,7 +78,7 @@ No. Sync only copies registry metadata. The actual source archives (tarballs, zi
 
 ### What happens if a module already exists?
 
-bz skips a version only when the destination already has all of its files. A version left incomplete by a failed run is written again on the next sync.
+bz skips a version only when the destination already has all of its files. A version left incomplete by a failed run is written again on the next sync. For `http_put` and `git` destinations those files are `MODULE.bazel` and `source.json`: patches and overlays are published only to file destinations, so Bazel cannot yet fetch a version that needs them from a remote destination.
 
 ### Can I sync only specific modules?
 

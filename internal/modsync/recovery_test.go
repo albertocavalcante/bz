@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -129,83 +128,123 @@ func TestRemoteRecovery_HTTPPut(t *testing.T) {
 	}
 }
 
-// failingGit fails one write before it reaches the clone.
+// failingGit fails one write. With partial set, the write first leaves an
+// empty file behind, as an interrupted non-atomic write would.
 type failingGit struct {
 	*publisher.GitPublisher
-	fail string
+	fail      string
+	partial   bool
+	revertErr error
 }
 
 func (p *failingGit) Put(ctx context.Context, path string, content []byte) error {
-	if path == p.fail {
-		return errors.New("injected write failure")
+	if path != p.fail {
+		return p.GitPublisher.Put(ctx, path, content)
 	}
-	return p.GitPublisher.Put(ctx, path, content)
+	if p.partial {
+		if err := p.GitPublisher.Put(ctx, path, nil); err != nil {
+			return err
+		}
+	}
+	return errors.New("injected write failure")
 }
 
-// A version whose files cannot all be written is left out of the commit, and
-// the next sync commits it exactly once.
+func (p *failingGit) Revert(paths ...string) error {
+	if p.revertErr != nil {
+		return p.revertErr
+	}
+	return p.GitPublisher.Revert(paths...)
+}
+
+// A version whose files cannot all be written is left out of the commit, a
+// committed version with a missing or invalid file is repaired, and the next
+// sync commits a version exactly once.
 func TestRemoteRecovery_Git(t *testing.T) {
 	git := isolateGit(t)
+	const module20 = `module(name = "rules_go", version = "2.0")`
 	for _, tc := range []struct {
 		name      string
-		preload   string // a file already committed
-		fail      string // the write that fails in the first run
-		wantFirst []string
-		wantRetry []string // files in the retry's commit; nil for no commit
+		preload   map[string]string // files already committed
+		dest      failingGit        // the first run's failure
+		wantErr   string            // the first run's errors
+		wantFirst []string          // files in the first run's commit
+		wantRetry []string          // files in the retry's commit; nil for no commit
 	}{
 		{
 			name:      "source.json write fails",
-			fail:      "rules_go/2.0/source.json",
+			dest:      failingGit{fail: "rules_go/2.0/source.json"},
+			wantErr:   "rules_go@2.0: write source.json: injected write failure",
 			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
 			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
 		},
 		{
 			name:      "MODULE.bazel write fails",
-			fail:      "rules_go/2.0/MODULE.bazel",
+			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel"},
+			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure",
 			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
 			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
 		},
 		{
-			name:      "version without source.json is completed",
-			preload:   "rules_go/2.0/MODULE.bazel",
+			name:      "MODULE.bazel write fails after a partial write",
+			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel", partial: true},
+			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure",
+			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
+			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
+		},
+		{
+			// The orphan source.json is committed, but without MODULE.bazel
+			// the version is not present and the retry completes it.
+			name:      "revert fails",
+			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel", revertErr: errors.New("injected revert failure")},
+			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure\ninjected revert failure",
 			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/source.json"},
+			wantRetry: []string{"rules_go/2.0/MODULE.bazel"},
+		},
+		{
+			name:      "version without source.json is completed",
+			preload:   map[string]string{"rules_go/2.0/MODULE.bazel": module20},
+			wantErr:   "<nil>",
+			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/source.json"},
+		},
+		{
+			name:      "empty MODULE.bazel is replaced",
+			preload:   map[string]string{"rules_go/2.0/MODULE.bazel": "", "rules_go/2.0/source.json": `{"url": "https://example.com/a.tar.gz"}`},
+			wantErr:   "<nil>",
+			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/MODULE.bazel"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			remote, work := t.TempDir(), t.TempDir()
 			git(t, remote, "init", "--bare", "--initial-branch=main")
 			git(t, work, "init", "--initial-branch=main")
-			if tc.preload != "" {
-				file := filepath.Join(work, filepath.FromSlash(tc.preload))
+			for name, content := range tc.preload {
+				file := filepath.Join(work, filepath.FromSlash(name))
 				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(file, []byte("preloaded"), 0o644); err != nil {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				git(t, work, "add", ".")
 			}
+			git(t, work, "add", "-A")
 			git(t, work, "commit", "--allow-empty", "-m", "base")
 			git(t, work, "push", remote, "main")
 			base := git(t, remote, "rev-parse", "main")
 
 			origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0", "2.0"}}})
-			runSync := func(fail string) {
+			runSync := func(dest failingGit, wantErr string) {
 				t.Helper()
 				pub, err := publisher.NewGitPublisher(remote, "main")
 				if err != nil {
 					t.Fatal(err)
 				}
+				dest.GitPublisher = pub
 				r := &runner{
 					workflow: recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
 					source:   registry.NewFileRegistry(origin),
-					dest:     &failingGit{GitPublisher: pub, fail: fail},
+					dest:     &dest,
 				}
 				defer r.close()
-				wantErr := "<nil>"
-				if fail != "" {
-					wantErr = "rules_go@2.0: write " + path.Base(fail) + ": injected write failure"
-				}
 				if got := fmt.Sprint(errors.Join(r.run(t.Context()).Errors...)); got != wantErr {
 					t.Errorf("errors = %q, want %q", got, wantErr)
 				}
@@ -216,13 +255,13 @@ func TestRemoteRecovery_Git(t *testing.T) {
 				return strings.Split(out, "\n")
 			}
 
-			runSync(tc.fail)
+			runSync(tc.dest, tc.wantErr)
 			if got := changed("main"); !slices.Equal(got, tc.wantFirst) || git(t, remote, "rev-parse", "main^") != base {
 				t.Errorf("first commit:\n got: %q\nwant: %q (one commit on the base)", got, tc.wantFirst)
 			}
 			first := git(t, remote, "rev-parse", "main")
 
-			runSync("")
+			runSync(failingGit{}, "<nil>")
 			head := git(t, remote, "rev-parse", "main")
 			switch {
 			case tc.wantRetry == nil && head != first:
@@ -231,10 +270,42 @@ func TestRemoteRecovery_Git(t *testing.T) {
 				t.Errorf("retry commit:\n got: %q\nwant: %q (one commit on the first)", changed("main"), tc.wantRetry)
 			}
 
-			runSync("")
+			runSync(failingGit{}, "<nil>")
 			if again := git(t, remote, "rev-parse", "main"); again != head {
 				t.Errorf("third sync committed %q, want no commit", changed("main"))
 			}
 		})
+	}
+}
+
+// A git destination is checked like a file destination, so an origin
+// MODULE.bazel that the check rejects is refused instead of being committed
+// and rewritten on every sync.
+func TestRemoteRecovery_GitRefusesInvalidModule(t *testing.T) {
+	git := isolateGit(t)
+	remote, work := t.TempDir(), t.TempDir()
+	git(t, remote, "init", "--bare", "--initial-branch=main")
+	git(t, work, "init", "--initial-branch=main")
+	git(t, work, "commit", "--allow-empty", "-m", "base")
+	git(t, work, "push", remote, "main")
+	base := git(t, remote, "rev-parse", "main")
+
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0"}}})
+	bad := filepath.Join(origin, "modules", "rules_go", "1.0", "MODULE.bazel")
+	if err := os.WriteFile(bad, []byte(`module(name = "other", version = "1.0")`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(&config.Config{Workflows: []*config.Workflow{
+		recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
+	}})
+	result, err := svc.Run(t.Context(), "sync", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fmt.Sprint(errors.Join(result.Errors...)), "rules_go@1.0: MODULE.bazel is empty or invalid"; got != want {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if head := git(t, remote, "rev-parse", "main"); head != base {
+		t.Errorf("sync committed %s, want no commit", head)
 	}
 }

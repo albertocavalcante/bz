@@ -180,9 +180,9 @@ func replaceInRoot(root *os.Root, path string, content []byte) error {
 	return root.Rename(temp, name)
 }
 
-// putInRoot validates a registry path and writes content under root,
-// creating parent directories. os.Root refuses any path that would resolve
-// outside root, including through symbolic links.
+// putInRoot validates a registry path and atomically writes content under
+// root, creating parent directories. os.Root refuses any path that would
+// resolve outside root, including through symbolic links.
 func putInRoot(root *os.Root, path string, content []byte) error {
 	if err := coord.ValidateRegistryPath(path); err != nil {
 		return err
@@ -192,7 +192,7 @@ func putInRoot(root *os.Root, path string, content []byte) error {
 	if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return fmt.Errorf("create directories: %w", err)
 	}
-	if err := root.WriteFile(name, content, 0o644); err != nil {
+	if err := replaceInRoot(root, path, content); err != nil {
 		return fmt.Errorf("write file: %w", err)
 	}
 	return nil
