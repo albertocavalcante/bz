@@ -278,7 +278,8 @@ func TestNewClient_Defaults(t *testing.T) {
 	client := NewClient()
 
 	assert.Equal(t, DefaultAPIURL, client.apiURL)
-	assert.Equal(t, http.DefaultClient, client.httpClient)
+	assert.NotSame(t, http.DefaultClient, client.httpClient)
+	assert.Equal(t, requestTimeout, client.httpClient.Timeout)
 }
 
 func TestHTTPClient_Query_SendsPackageAsGiven(t *testing.T) {

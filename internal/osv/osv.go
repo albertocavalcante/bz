@@ -12,12 +12,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 )
 
 // DefaultAPIURL is the default OSV API endpoint.
 const DefaultAPIURL = "https://api.osv.dev/v1/query"
+
+// HTTP client limits.
+const (
+	requestTimeout   = 30 * time.Second
+	maxRedirects     = 10 // net/http's default
+	maxResponseBytes = 32 << 20
+	// maxErrorBodyShown bounds the part of an error response put in a message.
+	maxErrorBodyShown = 512
+)
 
 // Severity levels for vulnerabilities.
 type Severity string
@@ -169,13 +184,87 @@ func WithHTTPClient(hc *http.Client) ClientOption {
 // NewClient creates a new OSV API client.
 func NewClient(opts ...ClientOption) *HTTPClient {
 	c := &HTTPClient{
-		apiURL:     DefaultAPIURL,
-		httpClient: http.DefaultClient,
+		apiURL: DefaultAPIURL,
+		httpClient: &http.Client{
+			Timeout:       requestTimeout,
+			Transport:     newTransport(),
+			CheckRedirect: sameOriginRedirect,
+		},
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 	return c
+}
+
+// newTransport returns a transport private to one client. http.DefaultTransport
+// is shared by the whole process and anything can flush it with
+// CloseIdleConnections, failing in-flight requests. A default replaced by
+// another RoundTripper cannot be cloned and is used as is, so the
+// request-counting spy in cmd/offline_test.go keeps seeing the requests.
+func newTransport() http.RoundTripper {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return http.DefaultTransport
+}
+
+// sameOriginRedirect follows a redirect only within the scheme, host and port
+// of the original request. api.osv.dev does not redirect, so anything else is
+// a proxy or an attacker choosing where the package name and version go.
+func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if origin(req.URL) != origin(via[0].URL) {
+		return fmt.Errorf("redirect leaves the OSV API origin: %s -> %s\n"+
+			"note: only redirects within the same scheme, host and port are followed; api.osv.dev does not redirect\n"+
+			"help: check for a proxy or captive portal on this network",
+			quoteURL(via[0].URL.String()), quoteURL(req.URL.String()))
+	}
+	return nil
+}
+
+// origin returns scheme://host:port with the default port made explicit.
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// displayURL redacts credentials and drops the query and fragment, which may
+// hold secrets. A string that does not parse is cut at the first '?' or '#'.
+func displayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		if i := strings.IndexAny(raw, "?#"); i >= 0 {
+			raw = raw[:i]
+		}
+		return bzconfig.RedactURL(raw)
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return bzconfig.RedactURL(u.String())
+}
+
+// quoteURL quotes a URL for a message; %q escapes the control and
+// bidirectional characters a Location header from the network may carry.
+func quoteURL(raw string) string {
+	return fmt.Sprintf("%q", displayURL(raw))
+}
+
+// redactTransportError copies URL errors with display-safe URLs while
+// preserving the cause for errors.Is and errors.As.
+func redactTransportError(err error) error {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return err
+	}
+	return &url.Error{Op: urlErr.Op, URL: displayURL(urlErr.URL), Err: redactTransportError(urlErr.Err)}
 }
 
 // Query checks a package for known vulnerabilities. The ecosystem is required.
@@ -205,21 +294,46 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("send request: %w", err)
+		return nil, fmt.Errorf("send request: %w", redactTransportError(err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(bodyBytes))
+		return nil, statusError(resp)
 	}
 
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(data) > maxResponseBytes {
+		return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit", maxResponseBytes)
+	}
 	var queryResp QueryResponse
-	if err := json.NewDecoder(resp.Body).Decode(&queryResp); err != nil {
+	if err := json.Unmarshal(data, &queryResp); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
 	return convertVulns(queryResp.Vulns, req.Package), nil
+}
+
+// statusError describes a non-200 response. The body is untrusted text of
+// unbounded size, so at most maxErrorBodyShown bytes of it are shown, quoted.
+func statusError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyShown+1))
+	note := ""
+	if len(body) > maxErrorBodyShown {
+		body = body[:maxErrorBodyShown]
+		note = fmt.Sprintf(" (body truncated to %d bytes)", maxErrorBodyShown)
+	}
+	return fmt.Errorf("OSV API returned status %d: %s%s", resp.StatusCode, escapeText(body), note)
+}
+
+// escapeText escapes control and bidirectional characters so remote text
+// cannot drive the terminal; printable text is left as is.
+func escapeText(b []byte) string {
+	q := strconv.Quote(string(b))
+	return q[1 : len(q)-1]
 }
 
 // convertVulns transforms OSV API vulnerabilities, found for pkg, to our internal format.
