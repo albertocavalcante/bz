@@ -215,13 +215,13 @@ Enforce license policies using `--check` with `--allow` or `--deny`:
 <TabItem label="Deny List">
 ```bash
 # Fail if any copyleft licenses are found
-bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0
+bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later
 ```
 
 If a denied license is found:
 ```
 license policy violation: 1 of 4 modules failed the check
-  - protobuf@25.3: "GPL-3.0" (denied by --deny)
+  - protobuf@25.3: "GPL-3.0-only" (denied by --deny)
 ```
 Exit code: 1
 </TabItem>
@@ -238,7 +238,7 @@ license policy violation: 1 of 4 modules failed the check
 ```
 Exit code: 1
 
-`--allow` and `--deny` compare single SPDX license identifiers. A compound or unrecognized value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not evaluated" instead of being guessed at.
+`--allow` and `--deny` compare single license identifiers exactly (ignoring case). bz does not validate values against the SPDX License List, so `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later` and a misspelling like `GPLv3` matches nothing: list the current identifiers in `--deny`, and prefer `--allow` for compliance gates. A compound value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not evaluated" instead of being guessed at. `NOASSERTION`, `NONE` and `unknown` count as `Unknown`.
 </TabItem>
 </Tabs>
 
@@ -247,7 +247,7 @@ Exit code: 1
 ```yaml
 # GitHub Actions
 - name: License check
-  run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0 --allow-unknown
+  run: bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause --allow-unknown
 ```
 
 `--check` fails on `Unknown` licenses and on modules whose `source.json` could not be read. Add `--allow-unknown` only when you accept modules with no license data, as with the BCR; the pass message then says how many were not evaluated.
@@ -260,9 +260,9 @@ Exit code: 1
 | MIT License | `MIT` |
 | BSD 2-Clause | `BSD-2-Clause` |
 | BSD 3-Clause | `BSD-3-Clause` |
-| GNU GPL v2 | `GPL-2.0` |
-| GNU GPL v3 | `GPL-3.0` |
-| GNU LGPL v3 | `LGPL-3.0` |
+| GNU GPL v2 | `GPL-2.0-only`, `GPL-2.0-or-later` |
+| GNU GPL v3 | `GPL-3.0-only`, `GPL-3.0-or-later` |
+| GNU LGPL v3 | `LGPL-3.0-only`, `LGPL-3.0-or-later` |
 | Mozilla Public License 2.0 | `MPL-2.0` |
 
 <Aside type="tip">
@@ -490,7 +490,7 @@ jobs:
 
       - name: License compliance
         if: ${{ !cancelled() }}
-        run: bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0 --allow-unknown
+        run: bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause --allow-unknown
 
       - name: Generate SBOM
         if: ${{ !cancelled() }}

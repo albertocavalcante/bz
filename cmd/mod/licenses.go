@@ -41,9 +41,13 @@ not be fetched or parsed, or its license value is not a string.
 
 Use --check with --allow or --deny to verify license compliance. The check
 fails when any module is unchecked, and when any license is Unknown unless
---allow-unknown is given. --allow and --deny compare single SPDX license
-identifiers such as MIT; a compound or unrecognized expression is reported as
-not evaluated and fails the check.
+--allow-unknown is given. --allow and --deny compare single license
+identifiers exactly (case-insensitively), such as MIT; bz does not validate
+values against the SPDX License List, so GPL-3.0 does not match GPL-3.0-only
+or GPL-3.0-or-later and a misspelling such as GPLv3 matches nothing. Use the
+current identifiers in --deny, and prefer --allow for compliance gates. A
+compound expression (OR, AND, WITH, "+", "/", ",") is reported as not
+evaluated and fails the check. NOASSERTION and NONE count as Unknown.
 
 --json composes with --check and --summary: the same facts are emitted as one
 JSON document, and a failed check still exits non-zero.
@@ -52,7 +56,7 @@ Examples:
   bz mod licenses                         # List all licenses
   bz mod licenses --json                  # Output as JSON
   bz mod licenses --summary               # Show license summary only
-  bz mod licenses --check --deny=GPL-3.0  # Check for denied licenses
+  bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
   bz mod licenses --check --allow=MIT,Apache-2.0`,
 	RunE: runLicenses,
 }
@@ -159,7 +163,11 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 	case summary.Check != nil && !summary.Check.Passed:
 		return errors.New(violationMessage(summary.Check))
 	case summary.Check == nil && summary.Unchecked > 0:
-		return fmt.Errorf("could not check the license of %d of %d modules", summary.Unchecked, len(licenses))
+		where := "see the unchecked list above"
+		if licensesJSON {
+			where = `each failed module has an "error" field`
+		}
+		return fmt.Errorf("could not check the license of %d of %d modules\nhelp: check --registry and your network connection, then retry (%s)", summary.Unchecked, len(licenses), where)
 	}
 	return nil
 }
@@ -216,7 +224,7 @@ func violationMessage(c *CheckResult) string {
 		fmt.Fprintf(&sb, "  - %s@%s: %s\n", bzconfig.DisplayPath(v.Name), bzconfig.DisplayPath(v.Version), detail)
 	}
 	if notEvaluated {
-		sb.WriteString("help: --allow and --deny compare single SPDX license identifiers such as MIT; evaluate compound expressions by hand\n")
+		sb.WriteString("help: --allow and --deny compare single license identifiers such as MIT; evaluate compound expressions by hand\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
@@ -241,7 +249,8 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 }
 
 // getLicense returns Unknown when source.json is readable but names no
-// license, and an error when it could not be fetched or parsed.
+// license (absent, empty, NOASSERTION, NONE or "unknown"), and an error when it
+// could not be fetched or parsed or its license is not a string.
 func getLicense(ctx context.Context, reg registry.Registry, moduleName, version string) (string, error) {
 	sg, ok := reg.(registry.SourceGetter)
 	if !ok {
@@ -264,7 +273,8 @@ func getLicense(ctx context.Context, reg registry.Registry, moduleName, version 
 	if !ok {
 		return "", errors.New("source.json: license is not a string")
 	}
-	if license == "" {
+	switch strings.ToUpper(license) {
+	case "", "NOASSERTION", "NONE", "UNKNOWN":
 		return unknownLicense, nil
 	}
 	return license, nil
@@ -385,7 +395,7 @@ func checkLicenses(licenses []ModuleLicense) *CheckResult {
 		v := Violation{Name: lic.Name, Version: lic.Version, License: lic.License}
 		switch {
 		case lic.Error != "":
-			v.Reason = "license lookup failed: " + lic.Error
+			v.Reason = "license lookup failed: " + bzconfig.DisplayPath(lic.Error)
 		case lic.License == unknownLicense:
 			if licensesAllowUnknown {
 				res.UnknownAccepted++

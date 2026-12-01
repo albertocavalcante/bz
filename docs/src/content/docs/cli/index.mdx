@@ -436,7 +436,7 @@ Display license information for all dependencies.
 bz mod licenses                          # list all licenses
 bz mod licenses --json                   # output as JSON
 bz mod licenses --summary                # show license counts only
-bz mod licenses --check --deny=GPL-3.0   # check for denied licenses
+bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
 bz mod licenses --check --allow=MIT,Apache-2.0
 ```
 
@@ -461,10 +461,14 @@ the command exit 1, and `--check` fails on it even with `--allow-unknown`.
 `--check` also fails on `Unknown` unless `--allow-unknown` is given, and a pass
 says how many Unknown modules were accepted.
 
-`--allow` and `--deny` compare single SPDX license identifiers such as `MIT`
-(case-insensitive). A compound or unrecognized value (`Apache-2.0 OR MIT`,
-`GPL-2.0+`, `MIT/Apache-2.0`) is reported as not evaluated and fails the check;
-there is no partial evaluation.
+`--allow` and `--deny` compare single license identifiers such as `MIT`
+exactly, ignoring case. bz does not validate values against the SPDX License
+List: `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later`, and a
+misspelling such as `GPLv3` matches nothing, so list the current identifiers in
+`--deny` and prefer `--allow` for compliance gates. A compound value
+(`Apache-2.0 OR MIT`, `GPL-2.0+`, `MIT/Apache-2.0`) is reported as not
+evaluated and fails the check; there is no partial evaluation. `NOASSERTION`,
+`NONE` and `unknown` count as `Unknown`.
 
 `--json` combines with `--summary` and `--check`. Every document has
 `summary` and `unchecked`. `--summary --json` omits `modules`. `--check --json`
@@ -473,7 +477,8 @@ through by `--allow-unknown`) and `violations`. A failed check still prints the
 document and exits 1 with the error on stderr. In text mode `--check` prints
 only the verdict.
 
-**Example output:**
+**Example output** (from a registry that carries `license`; against the Bazel
+Central Registry every module shows `Unknown`):
 ```
 Module          Version  License
 ------          -------  -------
@@ -486,14 +491,14 @@ Summary: 3 Apache-2.0
 
 **Policy checking:**
 ```bash
-# Fail if any GPL license is found (and, without --allow-unknown, on Unknown)
-bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0
+# Only allow specific licenses (the recommended gate)
+bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause
+
+# Deny list: use current SPDX identifiers; a deprecated GPL-3.0 would not match GPL-3.0-or-later
+bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later
 
 # Same, but accept modules with no license data (every module on the BCR)
-bz mod licenses --check --deny=GPL-2.0,GPL-3.0,LGPL-3.0 --allow-unknown
-
-# Only allow specific licenses
-bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause
+bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later --allow-unknown
 ```
 
 ### `bz sbom`
