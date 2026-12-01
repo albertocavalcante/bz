@@ -39,7 +39,7 @@ func TestHTTPPublisher_OwnsItsTransport(t *testing.T) {
 	}
 
 	def := http.DefaultTransport.(*http.Transport)
-	if a.transport.Proxy == nil && def.Proxy != nil {
+	if at := a.transport.(*http.Transport); at.Proxy == nil && def.Proxy != nil {
 		t.Error("cloned transport lost the default proxy settings")
 	}
 }
@@ -76,33 +76,31 @@ func TestHTTPPublisher_Timeout(t *testing.T) {
 type failingRoundTripper struct{}
 
 func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("the replaced default transport must not be used")
+	return nil, errors.New("the replaced default transport was used")
 }
 
-// TestHTTPPublisher_NonStandardDefaultTransport checks that a replaced
-// http.DefaultTransport does not make NewHTTPPublisher panic and that the
-// publisher still works.
+// TestHTTPPublisher_ReplacedDefaultTransport checks the shared rule of
+// httpclient.Transport: a replaced http.DefaultTransport (instrumentation, a
+// test double) cannot be cloned and is used as is, and Close leaves it alone.
 //
 // It mutates a global, so it deliberately does not call t.Parallel(). That is
 // safe: the testing package runs sequential tests to completion before it
 // resumes any parallel test (which pauses at its t.Parallel() call), so no
 // other test in this package can observe the swap.
-func TestHTTPPublisher_NonStandardDefaultTransport(t *testing.T) {
+func TestHTTPPublisher_ReplacedDefaultTransport(t *testing.T) {
 	orig := http.DefaultTransport
 	http.DefaultTransport = failingRoundTripper{}
 	t.Cleanup(func() { http.DefaultTransport = orig })
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-	}))
-	defer srv.Close()
-
-	pub, err := NewHTTPPublisher(srv.URL, nil)
+	pub, err := NewHTTPPublisher("https://example.com", nil)
 	if err != nil {
 		t.Fatalf("NewHTTPPublisher() error = %v", err)
 	}
-	defer pub.Close()
-	if err := pub.Put(context.Background(), "m/a.json", []byte("x")); err != nil {
-		t.Fatalf("Put() error = %v", err)
+	err = pub.Put(context.Background(), "m/a.json", []byte("x"))
+	if want := "PUT https://example.com/m/a.json: the replaced default transport was used"; err == nil || err.Error() != want {
+		t.Errorf("Put() error = %v, want %s", err, want)
+	}
+	if err := pub.Close(); err != nil {
+		t.Errorf("Close() error = %v", err)
 	}
 }
