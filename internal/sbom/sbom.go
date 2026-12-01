@@ -21,8 +21,20 @@ type Module struct {
 	Registry   string   // URL of the registry the module came from; empty for the root
 	DirectDeps []string // Key of each direct dependency
 	// DepsUnknown marks a module whose MODULE.bazel was not read, such as a
-	// non-registry override; it has no DirectDeps.
+	// git_override that bz does not fetch; it has no DirectDeps.
 	DepsUnknown bool
+	Source      *Source // nil when unknown
+}
+
+// Source is where a module's sources come from: its registry source.json or
+// a non-registry override.
+type Source struct {
+	Type   string // "archive", "git_repository" or "local_path"
+	URL    string // archive URL
+	Remote string // git remote
+	Commit string
+	Tag    string
+	Branch string
 }
 
 // Key returns name@version, with "_" for an empty version as Bazel prints it

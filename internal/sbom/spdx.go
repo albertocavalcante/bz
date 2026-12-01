@@ -118,7 +118,7 @@ func spdxPackage(m Module) SPDXPackage {
 		SPDXID:           spdxID(m),
 		Name:             displayName(m),
 		VersionInfo:      m.Version,
-		DownloadLocation: noAssertion,
+		DownloadLocation: downloadLocation(m.Source),
 		LicenseConcluded: noAssertion,
 		LicenseDeclared:  noAssertion,
 		CopyrightText:    noAssertion,
@@ -127,6 +127,29 @@ func spdxPackage(m Module) SPDXPackage {
 		pkg.ExternalRefs = []SPDXExternalRef{{"PACKAGE-MANAGER", "purl", p}}
 	}
 	return pkg
+}
+
+// downloadLocation returns the SPDX 2.3 downloadLocation (clause 7.7): the
+// archive URL, a git+<remote>@<revision> VCS location, or NOASSERTION for a
+// local path or anything that is not an HTTP(S) URL.
+func downloadLocation(s *Source) string {
+	if s == nil {
+		return noAssertion
+	}
+	switch s.Type {
+	case "archive":
+		if u := cleanHTTPURL(s.URL); u != nil {
+			return u.String()
+		}
+	case "git_repository":
+		if u := cleanHTTPURL(s.Remote); u != nil {
+			if rev := cmp.Or(s.Commit, s.Tag, s.Branch); rev != "" {
+				return "git+" + u.String() + "@" + rev
+			}
+			return "git+" + u.String()
+		}
+	}
+	return noAssertion
 }
 
 // spdxID returns a readable package ID. SPDX IDs allow only letters, digits,

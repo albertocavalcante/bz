@@ -32,27 +32,37 @@ func purl(m Module) string {
 }
 
 // repositoryURL returns the repository_url qualifier for an HTTP(S)
-// registry: "" for the BCR (the type's default), otherwise the URL without
-// credentials, path parameters, query or fragment, which can carry secrets.
+// registry: "" for the BCR (the type's default), otherwise the cleaned URL.
 // ok is false for anything that is not an HTTP(S) URL.
 func repositoryURL(registryURL string) (repo string, ok bool) {
-	u, err := url.Parse(registryURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	u := cleanHTTPURL(registryURL)
+	if u == nil {
 		return "", false
+	}
+	if u.Scheme == "https" && u.Hostname() == "bcr.bazel.build" && (u.Port() == "" || u.Port() == "443") && strings.Trim(u.Path, "/") == "" {
+		return "", true
+	}
+	return strings.TrimRight(u.String(), "/"), true
+}
+
+// cleanHTTPURL parses an absolute HTTP(S) URL and drops what can carry
+// secrets: credentials, path parameters, query and fragment. It returns nil
+// for anything else.
+func cleanHTTPURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil
 	}
 	escaped, _, _ := strings.Cut(u.EscapedPath(), ";")
 	path, err := url.PathUnescape(escaped)
 	if err != nil {
-		return "", false
+		return nil
 	}
 	u.User = nil
 	u.Host = strings.ToLower(u.Host)
 	u.Path, u.RawPath = path, escaped
 	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
-	if u.Scheme == "https" && u.Hostname() == "bcr.bazel.build" && (u.Port() == "" || u.Port() == "443") && strings.Trim(u.Path, "/") == "" {
-		return "", true
-	}
-	return strings.TrimRight(u.String(), "/"), true
+	return u
 }
 
 // purlEncode percent-encodes every byte except ASCII letters, digits, the

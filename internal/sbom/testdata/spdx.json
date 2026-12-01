@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "my_app",
-  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-a1634a79a59c294a95c60f3e8927755c00fdcd00d0043446f9283884eefc1540",
+  "documentNamespace": "https://spdx.org/spdxdocs/my_app-1.2.3-32c278349ee677220c7e98b501b91f7068136db0dba30ede676135de8a7258eb",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -102,7 +102,7 @@
     {
       "SPDXID": "SPDXRef-Package-over-0bf809160e510181",
       "name": "over",
-      "downloadLocation": "NOASSERTION",
+      "downloadLocation": "git+https://github.com/x/over.git@0123abcd",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
@@ -129,7 +129,7 @@
       "SPDXID": "SPDXRef-Package-rules-x-1.0.0-d8636467cc40e96f",
       "name": "rules_x",
       "versionInfo": "1.0.0",
-      "downloadLocation": "NOASSERTION",
+      "downloadLocation": "https://github.com/x/rules_x/releases/download/v1.0.0/rules_x-v1.0.0.tar.gz",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",

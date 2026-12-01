@@ -319,7 +319,7 @@ Example SPDX output for a project that depends on `rules_go`, which depends on `
       "SPDXID": "SPDXRef-Package-rules-go-0.50.1-d7c134f8c2102f7b",
       "name": "rules_go",
       "versionInfo": "0.50.1",
-      "downloadLocation": "NOASSERTION",
+      "downloadLocation": "https://github.com/bazelbuild/rules_go/releases/download/v0.50.1/rules_go-v0.50.1.zip",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
@@ -380,14 +380,26 @@ Example CycloneDX output for the same project:
       "name": "platforms",
       "version": "0.0.10",
       "purl": "pkg:bazel/platforms@0.0.10",
-      "bom-ref": "platforms@0.0.10"
+      "bom-ref": "platforms@0.0.10",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/bazelbuild/platforms/releases/download/0.0.10/platforms-0.0.10.tar.gz"
+        }
+      ]
     },
     {
       "type": "library",
       "name": "rules_go",
       "version": "0.50.1",
       "purl": "pkg:bazel/rules_go@0.50.1",
-      "bom-ref": "rules_go@0.50.1"
+      "bom-ref": "rules_go@0.50.1",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/bazelbuild/rules_go/releases/download/v0.50.1/rules_go-v0.50.1.zip"
+        }
+      ]
     }
   ],
   "dependencies": [
@@ -402,22 +414,34 @@ Example CycloneDX output for the same project:
 
 Both formats validate against the official SPDX 2.3 and CycloneDX 1.4 JSON schemas.
 
-- **Root module**: the SPDX document `DESCRIBES` your module, and the CycloneDX `metadata.component` is your module. Your module `DEPENDS_ON` its direct dependencies. With `--include-transitive` (the default), each dependency's own edges are listed too. A dependency on your module's own name points at your module, as in Bazel.
-- **Unknown edges**: bz does not read the `MODULE.bazel` of a module with a `git_override`, `archive_override` or `local_path_override`, or of a module the registry could not serve. SPDX marks such a module `DEPENDS_ON NOASSERTION`, and CycloneDX leaves it out of `dependencies`, because an entry without `dependsOn` means "no dependencies".
+- **Root module**: the SPDX document `DESCRIBES` your module, and the CycloneDX `metadata.component` is your module. Your module `DEPENDS_ON` its direct dependencies. With `--include-transitive` (the default), each dependency's own edges are listed too. A dependency on your module's own name is your module, as in Bazel, so it is not listed again.
+- **Unknown edges**: bz does not fetch `git_override` or `archive_override` sources, so it cannot read their `MODULE.bazel`. SPDX marks such a module `DEPENDS_ON NOASSERTION`, and CycloneDX leaves it out of `dependencies`, because an entry without `dependsOn` means "no dependencies". Their dependencies are missing from the SBOM, and other modules may be listed at lower versions than Bazel selects; a note on stderr names these modules. `local_path_override` modules are read and fully resolved.
 - **Package IDs**: an SPDX ID is the module name and version with characters SPDX IDs cannot hold replaced by `-`, plus 16 hex digits of the SHA-256 of `name@version`, so `a_b@1.0` and `a-b@1.0` stay distinct: `SPDXRef-Package-a-b-1.0-c39e07d44c2b7e7c`.
 - **Package URLs** follow the registered [`pkg:bazel` type](https://github.com/package-url/purl-spec/blob/main/types/bazel-definition.json): `pkg:bazel/<name>@<version>`, percent-encoded (`1.0+b1` becomes `1.0%2Bb1`). A module from an HTTP(S) registry other than the BCR gets a `repository_url` qualifier without credentials, query or fragment. Only modules from an HTTP(S) registry get a purl: a purl without `repository_url` names a BCR module, and a local path identifies nothing off your machine. Your own module, modules with a non-registry override, and modules from a file registry have none.
-- **Not yet reported**: `downloadLocation`, licenses and copyright are `NOASSERTION`. bz does not read `source.json` or license data for SBOMs yet.
+- **Download location** comes from the registry's `source.json`: the archive URL, or `git+<remote>@<commit>` for a git source, and the same for a `git_override` or `archive_override`. CycloneDX gives it as a `distribution` or `vcs` external reference. Credentials, query and fragment are dropped because they can carry secrets. Your own module, `local_path_override` modules and non-HTTP(S) locations are `NOASSERTION`.
+- **Not yet reported**: licenses and copyright are `NOASSERTION`.
 - **Validation**: module names and versions must follow Bazel's rules. An invalid one fails the command and names the module.
 
-### Include/Exclude Transitive Dependencies
+### Which Modules Are Listed
+
+bz resolves your `MODULE.bazel` statically with minimal version selection and your overrides, and lists the selected versions, not every version some dependency asks for. A module the registry cannot serve fails the command and names the module.
+
+Bazel's built-in `bazel_tools` module also requires modules (its `MODULE.tools`), and they can raise the versions selected for your dependencies, such as `rules_java` or `platforms`. Which ones depends on the Bazel release, so bz includes them only when it knows the release: from `--bazel-version`, then `USE_BAZEL_VERSION`, then the first line of `.bazelversion`, the order Bazelisk gives its flag, environment variable and file (bz does not read `.bazeliskrc`). Without a release, or with one bz has no data for, those modules may be listed at lower versions than Bazel selects. For a release between the ones bz has data for, bz uses the closest one and a note names it. Modules that only `bazel_tools` requires take part in selection but are not listed, as in `bazel mod graph`.
 
 ```bash
-# Include all transitive dependencies (default)
+# Every selected module (default)
 bz sbom --include-transitive=true
 
-# Direct dependencies only
+# Your direct dependencies only, at their selected versions
 bz sbom --include-transitive=false
+
+# Also list your module's dev_dependency modules
+bz sbom --include-dev
 ```
+
+Dev dependencies are left out by default because an SBOM describes what ships; this matches `bazel build --ignore_dev_dependency`. A plain `bazel build` resolves them too, so with dev dependencies present Bazel can select higher versions of shared modules than this SBOM shows.
+
+Resolution needs the registry. In offline mode (`--offline` or `BZ_OFFLINE`), bz reads the default registry from its cache instead; run `bz cache download` while online first. With a Bazel release, the cache also needs `bazel_tools`' dependencies; the error names the missing ones and the single `bz cache download` command that fetches them. An explicit `--registry` URL is refused in offline mode, because cache entries do not record which registry they came from. Earlier versions of bz listed the declared versions for `--include-transitive=false` without contacting the registry.
 
 ### Reproducible Output
 

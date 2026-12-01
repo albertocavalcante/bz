@@ -30,11 +30,19 @@ type CycloneDXTool struct {
 
 // CycloneDXComponent represents a component in the CycloneDX BOM.
 type CycloneDXComponent struct {
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"`
-	PURL    string `json:"purl,omitempty"`
-	BOMRef  string `json:"bom-ref,omitempty"`
+	Type               string                       `json:"type"`
+	Name               string                       `json:"name"`
+	Version            string                       `json:"version,omitempty"`
+	PURL               string                       `json:"purl,omitempty"`
+	BOMRef             string                       `json:"bom-ref,omitempty"`
+	ExternalReferences []CycloneDXExternalReference `json:"externalReferences,omitempty"`
+}
+
+// CycloneDXExternalReference points at a component's source archive
+// ("distribution") or repository ("vcs").
+type CycloneDXExternalReference struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
 }
 
 // CycloneDXDependency represents a dependency relationship.
@@ -83,11 +91,31 @@ func CycloneDX(g Graph, meta Meta) (CycloneDXBOM, error) {
 }
 
 func cycloneDXComponent(m Module, kind string) CycloneDXComponent {
-	return CycloneDXComponent{
+	comp := CycloneDXComponent{
 		Type:    kind,
 		Name:    displayName(m),
 		Version: m.Version,
 		PURL:    purl(m),
 		BOMRef:  m.Key(),
 	}
+	if m.Source == nil {
+		return comp
+	}
+	var ref CycloneDXExternalReference
+	switch m.Source.Type {
+	case "archive":
+		ref.Type = "distribution"
+		if u := cleanHTTPURL(m.Source.URL); u != nil {
+			ref.URL = u.String()
+		}
+	case "git_repository":
+		ref.Type = "vcs"
+		if u := cleanHTTPURL(m.Source.Remote); u != nil {
+			ref.URL = u.String()
+		}
+	}
+	if ref.URL != "" {
+		comp.ExternalReferences = []CycloneDXExternalReference{ref}
+	}
+	return comp
 }
