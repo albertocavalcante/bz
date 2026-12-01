@@ -276,6 +276,11 @@ func registryUpgradeError(name, registryURL string, cause error) error {
 		name, source, cause, shown, help)
 }
 
+const (
+	overrideSingleVersion   = "single_version"
+	overrideMultipleVersion = "multiple_version"
+)
+
 // overrideLocation renders where an override is declared as file:line:column.
 func overrideLocation(ov module.Override, root string) string {
 	file := root
@@ -288,11 +293,11 @@ func overrideLocation(ov module.Override, root string) string {
 // overrideSkipReason says why bz leaves an overridden module alone.
 func overrideSkipReason(ov module.Override) string {
 	switch {
-	case ov.Type == "single_version" && ov.Pins:
+	case ov.Type == overrideSingleVersion && ov.Pins:
 		return "the bazel_dep version has no effect"
-	case ov.Type == "single_version":
+	case ov.Type == overrideSingleVersion:
 		return "bz queries only its own registry, not the override's"
-	case ov.Type == "multiple_version":
+	case ov.Type == overrideMultipleVersion:
 		return "dependents are moved to an allowed version; bz does not choose among them"
 	}
 	return "Bazel does not take it from the registry"
@@ -307,15 +312,15 @@ func overrideRefusal(name string, ov module.Override, root string) error {
 
 	var meaning, note, help string
 	switch {
-	case ov.Type == "single_version" && ov.Pins:
+	case ov.Type == overrideSingleVersion && ov.Pins:
 		meaning = fmt.Sprintf("is pinned to %s by single_version_override", detail)
 		note = "Bazel ignores the bazel_dep version for a module pinned this way, so a bump would have no effect"
 		help = "change `version` in the single_version_override at " + loc
-	case ov.Type == "single_version":
+	case ov.Type == overrideSingleVersion:
 		meaning = fmt.Sprintf("is fetched from its own registry %s by single_version_override", bzconfig.DisplayPath(ov.Registry))
 		note = "bz queries only its own registry, so it cannot tell what is newer there"
 		help = "set the version in bazel_dep by hand"
-	case ov.Type == "multiple_version":
+	case ov.Type == overrideMultipleVersion:
 		meaning = fmt.Sprintf("is resolved by multiple_version_override (%s)", detail)
 		note = "the module still comes from the registry; dependents move up to the nearest allowed version and a requirement above all of them fails resolution"
 		help = "add the new version to `versions` in the multiple_version_override at " + loc + " and set the bazel_dep version yourself"
