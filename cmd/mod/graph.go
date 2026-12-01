@@ -1,24 +1,28 @@
 package mod
 
 import (
-	"context"
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/go-bzlmod/graph"
+	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/depgraph"
 	"github.com/albertocavalcante/bz/internal/module"
-	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/resolve"
 )
 
 var (
-	graphFormat string
-	graphJSON   bool
-	graphDepth  int
+	graphFormat       string
+	graphJSON         bool
+	graphDepth        int
+	graphIgnoreDev    bool
+	graphBazelVersion string
 )
 
 const (
@@ -33,8 +37,15 @@ var graphCmd = &cobra.Command{
 	Short: "Display module dependency graph",
 	Long: `Display the dependency graph of your Bazel module.
 
-This command parses your MODULE.bazel and recursively fetches dependencies
-from the registry to build a complete dependency tree.
+This command resolves your MODULE.bazel the way Bazel does, with minimal
+version selection and your overrides, and prints the selected version of
+every module, in the layout bazel mod graph uses. A module whose version
+selection raised shows the version its parent asked for as "(was X)"; a
+module expanded elsewhere is marked "(*)" and an edge back up the tree
+"(cycle)". The modules Bazel's built-in bazel_tools requires take part only when
+bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
+.bazelversion). Your module's dev_dependency modules take part, as in Bazel;
+--ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
 
 Output formats:
   - ascii (default): ASCII art tree
@@ -48,7 +59,9 @@ Examples:
   bz mod graph --format=json
   bz mod graph --json
   bz mod graph --depth=2
-  bz mod graph --format=mermaid`,
+  bz mod graph --format=mermaid
+  bz mod graph --ignore-dev-dependency
+  bz mod graph --bazel-version=8.4.0`,
 	RunE: runGraph,
 }
 
@@ -56,17 +69,33 @@ func configureGraphCmd() {
 	graphCmd.Flags().StringVar(&graphFormat, "format", graphFormatASCII, "Output format (ascii, dot, json, mermaid)")
 	graphCmd.Flags().BoolVar(&graphJSON, "json", false, "Output as JSON (shortcut for --format=json)")
 	graphCmd.Flags().IntVar(&graphDepth, "depth", 0, "Maximum depth to traverse (0 = unlimited)")
+	// Bazel's --ignore_dev_dependency (RepositoryOptions, Bazel 9.3.3): dev
+	// dependencies take part unless it is set.
+	graphCmd.Flags().BoolVar(&graphIgnoreDev, "ignore-dev-dependency", false,
+		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
+	graphCmd.Flags().StringVar(&graphBazelVersion, "bazel-version", "",
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
 	Cmd.AddCommand(graphCmd)
 }
 
 // GraphNode represents a node in the dependency graph.
 type GraphNode struct {
-	Name         string       `json:"name"`
-	Version      string       `json:"version,omitempty"`
-	Dependencies []*GraphNode `json:"dependencies,omitempty"`
-	IsCycle      bool         `json:"is_cycle,omitempty"`
-	// Override is the kind of override that decides where this module comes
-	// from. Its dependencies are not looked up, so it has no children here.
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	// RequestedVersion is the version the parent's bazel_dep asks for, when
+	// selection or an override chose another.
+	RequestedVersion string       `json:"requested_version,omitempty"`
+	Dependencies     []*GraphNode `json:"dependencies,omitempty"`
+	IsCycle          bool         `json:"is_cycle,omitempty"`
+	// Repeated marks an occurrence of a module that is not expanded here;
+	// its dependencies, if any, are listed where it is expanded.
+	Repeated bool `json:"repeated,omitempty"`
+	// DevDependency marks a module that only the root module's
+	// dev_dependency modules require.
+	DevDependency bool `json:"dev_dependency,omitempty"`
+	// Override is the kind of root override that applies to this module. A
+	// git or archive override's dependencies are unknown, so it has no
+	// children.
 	Override string `json:"override,omitempty"`
 }
 
@@ -81,80 +110,48 @@ func runGraph(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	f, err := module.FindAndLoad()
-	if err != nil {
-		return err
-	}
-
-	ctx := cmdutil.CommandContext(cmd)
-
-	// Create network-aware registry
-	reg, err := createNetworkAwareRegistry()
-	if err != nil {
-		return err
-	}
-
-	// Build the dependency graph
-	rootName := f.Name()
-	if rootName == "" {
-		rootName = "root"
-	}
-
-	root := &GraphNode{
-		Name:    rootName,
-		Version: f.Version(),
-	}
-
-	// Track visited modules to detect cycles
-	visited := make(map[string]bool)
-	visiting := make(map[string]bool) // Currently in recursion stack
-
-	// Mark root as visiting to detect cycles back to root
-	rootKey := rootName
-	if f.Version() != "" {
-		rootKey = rootName + "@" + f.Version()
-	}
-	visiting[rootKey] = true
-	// Also mark just the name (without version) to detect cycles to root by name
-	visiting[rootName] = true
-
-	// Build graph recursively with spinner
-	err = cli.WithSpinner("Building dependency graph...", func() error {
-		for _, dep := range f.Deps {
-			name := dep.Name.String()
-			version := dep.Version.String()
-			ov, overridden := f.VersionOverride(name)
-			if overridden {
-				resolved, lookup := ov.LookupVersion(version)
-				version = resolved
-				if !lookup {
-					root.Dependencies = append(root.Dependencies, &GraphNode{Name: name, Version: version, Override: ov.Kind()})
-					continue
-				}
-			}
-			child := buildGraph(ctx, reg, name, version, visited, visiting, 1)
-			if overridden {
-				child.Override = ov.Kind()
-			}
-			root.Dependencies = append(root.Dependencies, child)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-
-	out := cmd.OutOrStdout()
-
-	// Determine output format
 	format := graphFormat
 	if graphJSON {
 		format = graphFormatJSON
 	}
-
 	switch format {
-	case graphFormatASCII:
-		return printASCIITree(out, root)
+	case graphFormatASCII, graphFormatDOT, graphFormatJSON, graphFormatMermaid:
+	default:
+		return fmt.Errorf("unknown format: %s (valid formats: ascii, dot, json, mermaid)", format)
+	}
+
+	f, err := module.FindAndLoad()
+	if err != nil {
+		return err
+	}
+	registryURL, err := resolvedRegistryURL()
+	if err != nil {
+		return err
+	}
+
+	var result *resolve.Result
+	err = cli.WithSpinner("Resolving dependency graph...", func() error {
+		var err error
+		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
+			Command:          "mod graph",
+			RegistryURL:      registryURL,
+			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
+			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
+				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
+			IncludeDev:       !graphIgnoreDev,
+			BazelVersion:     graphBazelVersion,
+			BazelVersionFlag: "--bazel-version",
+		})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+graphUnfetchedNote(result.UnfetchedOverrides))
+	root := graphTree(f, result.Graph)
+
+	out := cmd.OutOrStdout()
+	switch format {
 	case graphFormatDOT:
 		return printDOTGraph(out, root)
 	case graphFormatJSON:
@@ -162,56 +159,97 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	case graphFormatMermaid:
 		return printMermaidGraph(out, root)
 	default:
-		return fmt.Errorf("unknown format: %s (valid formats: ascii, dot, json, mermaid)", format)
+		return printASCIITree(out, root)
 	}
 }
 
-// buildGraph recursively builds the dependency graph.
-func buildGraph(ctx context.Context, reg registry.Registry, name, version string, visited, visiting map[string]bool, depth int) *GraphNode {
-	key := name + "@" + version
-	node := &GraphNode{
-		Name:    name,
-		Version: version,
+// graphUnfetchedNote names the git_override and archive_override modules
+// whose dependencies are not shown.
+func graphUnfetchedNote(names []string) string {
+	if len(names) == 0 {
+		return ""
 	}
-
-	// Check for cycle (in current recursion stack)
-	// Check both the exact key and just the module name (for root module cycles)
-	if visiting[key] || visiting[name] {
-		node.IsCycle = true
-		return node
+	count := "1 module uses"
+	if len(names) > 1 {
+		count = fmt.Sprintf("%d modules use", len(names))
 	}
+	return fmt.Sprintf("note: %s git_override or archive_override, which bz does not fetch: %s\n"+
+		"  their dependencies are not shown, and other modules may be shown at lower versions than Bazel selects\n",
+		count, strings.Join(names, ", "))
+}
 
-	// Check depth limit - don't recurse beyond this depth
-	if graphDepth > 0 && depth > graphDepth {
-		return node
+// graphTree turns the resolved graph into the printed tree the way bazel mod
+// graph does (ModExecutor.expandAndPrune and its ResultGraphPruner, Bazel
+// 9.3.3). A breadth-first walk over children sorted by name and version
+// picks, for each module, the one edge its dependencies are expanded under:
+// the first that reaches it, so the alphabetically first parent on a
+// shortest path. Every other occurrence is marked repeated, and an edge back
+// to a module on the current path is a cycle. --depth drops the children
+// below it, but not cycles, which are found first. Children are listed
+// cycles first, then repeated ones, then expanded ones, each by name and
+// version (ResultNode.getChildrenSortedByEdgeType). The resolver already
+// maps a dependency on the root module's name to the root, as Bazel does.
+func graphTree(f *module.File, g *graph.Graph) *GraphNode {
+	rootName := f.Name()
+	if rootName == "" {
+		rootName = "root"
 	}
-
-	// Mark as being visited (in current recursion)
-	visiting[key] = true
-	defer func() { visiting[key] = false }()
-
-	// If already fully visited, we still need to show it but don't recurse
-	if visited[key] {
-		return node
+	type edge struct{ from, to graph.ModuleKey }
+	sortedDeps := func(key graph.ModuleKey) []graph.ModuleKey {
+		deps := slices.Clone(g.Modules[key].Dependencies)
+		slices.SortFunc(deps, func(a, b graph.ModuleKey) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), bazelversion.Compare(a.Version, b.Version))
+		})
+		return slices.Compact(deps)
 	}
-	visited[key] = true
-
-	deps, err := depgraph.FetchDeps(ctx, reg, depgraph.ModuleRef{Name: name, Version: version})
-	if err != nil {
-		// Module not found in registry - just return the node without children
-		return node
+	expands := make(map[edge]bool)
+	visited := map[graph.ModuleKey]bool{g.Root: true}
+	queue := sortedDeps(g.Root)
+	for _, key := range queue {
+		visited[key], expands[edge{g.Root, key}] = true, true
 	}
-
-	// Add dependencies (only if we haven't reached the depth limit)
-	// Depth limit check: if graphDepth > 0 and we're at max depth, don't add children
-	if graphDepth == 0 || depth < graphDepth {
-		for _, dep := range deps {
-			child := buildGraph(ctx, reg, dep.Name, dep.Version, visited, visiting, depth+1)
-			node.Dependencies = append(node.Dependencies, child)
+	for ; len(queue) > 0; queue = queue[1:] {
+		for _, dep := range sortedDeps(queue[0]) {
+			if !visited[dep] {
+				visited[dep], expands[edge{queue[0], dep}] = true, true
+				queue = append(queue, dep)
+			}
 		}
 	}
 
-	return node
+	onPath := map[graph.ModuleKey]bool{g.Root: true}
+	var children func(parent graph.ModuleKey, level int) []*GraphNode
+	children = func(parent graph.ModuleKey, level int) []*GraphNode {
+		var cycles, repeated, expanded []*GraphNode
+		for _, key := range sortedDeps(parent) {
+			node := &GraphNode{Name: key.Name, Version: key.Version}
+			if n := g.Modules[key]; n != nil {
+				if requested := n.RequestedVersions[parent]; requested != "" && requested != key.Version {
+					node.RequestedVersion = requested
+				}
+				node.DevDependency = n.DevDependency
+			}
+			if ov, ok := f.VersionOverride(key.Name); ok {
+				node.Override = ov.Kind()
+			}
+			switch {
+			case onPath[key]:
+				node.IsCycle = true
+				cycles = append(cycles, node)
+			case graphDepth > 0 && level > graphDepth:
+			case !expands[edge{parent, key}]:
+				node.Repeated = true
+				repeated = append(repeated, node)
+			default:
+				onPath[key] = true
+				node.Dependencies = children(key, level+1)
+				onPath[key] = false
+				expanded = append(expanded, node)
+			}
+		}
+		return slices.Concat(cycles, repeated, expanded)
+	}
+	return &GraphNode{Name: rootName, Version: f.Version(), Dependencies: children(g.Root, 1)}
 }
 
 // printASCIITree prints the graph as an ASCII tree.
@@ -236,11 +274,20 @@ func printASCIIChildren(w io.Writer, children []*GraphNode, prefix string) {
 		if child.Version != "" {
 			nodeName += "@" + child.Version
 		}
+		if child.RequestedVersion != "" {
+			nodeName += " (was " + child.RequestedVersion + ")"
+		}
 		if child.Override != "" {
 			nodeName += " [overridden (" + child.Override + ")]"
 		}
-		if child.IsCycle {
+		if child.DevDependency {
+			nodeName += " (dev)"
+		}
+		switch {
+		case child.IsCycle:
 			nodeName += " (cycle)"
+		case child.Repeated:
+			nodeName += " (*)"
 		}
 
 		fmt.Fprintf(w, "%s%s%s\n", prefix, connector, nodeName)
