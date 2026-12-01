@@ -513,8 +513,6 @@ func registryFromConfig(cfg *config.Registry) (registry.Registry, error) {
 	}
 
 	switch cfg.Type {
-	case "git":
-		return nil, fmt.Errorf("a registry.git origin cannot be read; clone %s and use registry.file", cfg.URL)
 	case "http", "https":
 		return registry.NewHTTPRegistry(cfg.URL), nil
 	case "file":

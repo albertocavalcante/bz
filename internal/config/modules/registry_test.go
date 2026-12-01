@@ -282,27 +282,9 @@ func TestRegistryGit(t *testing.T) {
 			{starlark.String("ref"), starlark.String("v1.0.0")},
 		})
 
-		want := "registry.git: ref is not supported (bz publishes to a branch); use branch = \"v1.0.0\""
+		want := "registry.git: ref is not supported: bz publishes to a branch, so use branch = with a branch name"
 		if err == nil || !strings.HasSuffix(err.Error(), want) {
 			t.Fatalf("error = %v, want suffix %q", err, want)
-		}
-	})
-
-	t.Run("errors when both branch and ref provided", func(t *testing.T) {
-		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
-		fn := RegistryModule()["git"].(*starlark.Builtin)
-
-		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
-			{starlark.String("url"), starlark.String("git@github.com:myorg/bcr.git")},
-			{starlark.String("branch"), starlark.String("main")},
-			{starlark.String("ref"), starlark.String("v1.0.0")},
-		})
-		if err == nil {
-			t.Fatal("expected error when both branch and ref provided")
-		}
-		if !strings.Contains(err.Error(), "both") {
-			t.Errorf("error should mention 'both': %v", err)
 		}
 	})
 

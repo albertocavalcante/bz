@@ -46,7 +46,7 @@ bz mod sync --config /path/to/config.star --workflow myworkflow
 bz supports:
 - **HTTP/HTTPS** - Any BCR-compatible HTTP registry, as a source or a destination
 - **File** - Local filesystem paths, as a source or a destination
-- **Git** - Git repositories, as a sync destination only (a `registry.git` origin fails with "module not found")
+- **Git** - Git repositories, as a sync destination only (a `registry.git` origin is rejected when the configuration loads)
 
 ### Can I use private registries?
 

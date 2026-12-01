@@ -33,7 +33,11 @@ type priorFile struct {
 
 // gitTimeout bounds every git command, so an unreachable or stalled remote
 // cannot hang a sync.
-const gitTimeout = 5 * time.Minute
+var gitTimeout = 5 * time.Minute
+
+// gitWaitDelay is how long a killed git may keep the output pipes open. git
+// starts helpers (git-remote-https, ssh) that inherit them and outlive it.
+const gitWaitDelay = 3 * time.Second
 
 // NewGitPublisher creates a new git repository publisher.
 // It clones the repository to a temporary directory; an empty repository
@@ -209,21 +213,23 @@ func (p *GitPublisher) clone(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	refs, lsErr := lsRemote(ctx, p.repoURL)
-	if lsErr == nil && refs == "" {
-		return p.bootstrap(ctx)
+	if ctx.Err() == nil {
+		refs, lsErr := lsRemote(ctx, p.repoURL)
+		if lsErr == nil && refs == "" {
+			return p.bootstrap(ctx)
+		}
 	}
-	return fmt.Errorf("git clone: %s: %w", strings.TrimSpace(stderr), err)
+	return fmt.Errorf("git clone: %w", gitFailure(ctx, stderr, err))
 }
 
 // bootstrap turns the work directory into a clone of an empty remote.
 func (p *GitPublisher) bootstrap(ctx context.Context) error {
 	for _, args := range [][]string{
 		{"init", "--initial-branch=" + p.branch},
-		{"remote", "add", "origin", p.repoURL},
+		{"remote", "add", "--", "origin", p.repoURL},
 	} {
 		if _, stderr, err := execGit(ctx, p.workDir, args...); err != nil {
-			return fmt.Errorf("git %s: %s: %w", args[0], strings.TrimSpace(stderr), err)
+			return fmt.Errorf("git %s: %w", args[0], gitFailure(ctx, stderr, err))
 		}
 	}
 	return nil
@@ -236,16 +242,33 @@ func lsRemote(ctx context.Context, url string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// runGit runs git in dir (the current directory when empty) with the scrubbed
-// environment and returns its stdout and stderr.
+// execGit runs git in dir (the current directory when empty) with the
+// scrubbed environment and returns its stdout and stderr. A killed git cannot
+// keep the call waiting for its helpers' pipes longer than gitWaitDelay.
 func execGit(ctx context.Context, dir string, args ...string) (stdout, stderr string, err error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv()
+	cmd.WaitDelay = gitWaitDelay
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()
 	return out.String(), errOut.String(), err
+}
+
+// gitFailure explains a failed git command: the deadline or cancellation when
+// that is why it was killed, otherwise git's own message.
+func gitFailure(ctx context.Context, stderr string, err error) error {
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		return fmt.Errorf("timed out after %s", gitTimeout)
+	case context.Canceled:
+		return errors.New("canceled")
+	}
+	if msg := strings.TrimSpace(stderr); msg != "" {
+		return errors.New(msg)
+	}
+	return err
 }
 
 // runGitCommand runs a git command and returns an error if it fails.
@@ -254,11 +277,7 @@ func (p *GitPublisher) runGitCommand(ctx context.Context, args ...string) error 
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	if _, stderr, err := execGit(ctx, p.workDir, args...); err != nil {
-		errMsg := strings.TrimSpace(stderr)
-		if errMsg == "" {
-			errMsg = err.Error()
-		}
-		return fmt.Errorf("%s", errMsg)
+		return gitFailure(ctx, stderr, err)
 	}
 
 	return nil
@@ -280,19 +299,19 @@ var repoSelectingEnv = []string{
 
 // gitEnv returns the current environment without repository-selecting
 // variables, so git subprocesses act only on the publisher's clone, and with
-// GIT_TERMINAL_PROMPT=0 so a remote that wants credentials fails instead of
-// waiting for a person.
+// GIT_TERMINAL_PROMPT=0 last so git's own username and password prompt cannot
+// wait for a person even if the caller set it to 1. It does not cover other
+// prompts, such as ssh's.
 func gitEnv() []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env)+1)
-	out = append(out, "GIT_TERMINAL_PROMPT=0")
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		if !isRepoSelectingEnv(name) {
 			out = append(out, kv)
 		}
 	}
-	return out
+	return append(out, "GIT_TERMINAL_PROMPT=0")
 }
 
 func isRepoSelectingEnv(name string) bool {

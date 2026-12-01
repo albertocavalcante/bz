@@ -6,6 +6,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
@@ -411,7 +412,7 @@ func workflowOrigin(name string, v starlark.Value) (*RegistryValue, error) {
 		return nil, fmt.Errorf("sync.workflow: origin must be a registry value, got %s", v.Type())
 	}
 	if origin.Kind == RegistryTypeGit {
-		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, origin.URL)
+		return nil, fmt.Errorf("sync.workflow %q: a registry.git origin cannot be read (bz only publishes to git); clone %s and use registry.file with the path of the clone as the origin", name, redactedURL(origin.URL))
 	}
 	return origin, nil
 }
@@ -549,4 +550,9 @@ func SyncModule() starlark.StringDict {
 		"skip_yanked":         starlark.NewBuiltin("sync.skip_yanked", syncSkipYanked),
 		"include_patches":     starlark.NewBuiltin("sync.include_patches", syncIncludePatches),
 	}
+}
+
+// redactedURL quotes a config URL for a message without its credentials.
+func redactedURL(raw string) string {
+	return fmt.Sprintf("%q", bzconfig.RedactURL(raw))
 }

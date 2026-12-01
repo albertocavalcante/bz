@@ -2,11 +2,12 @@ package publisher
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitPublisher_BootstrapsAnEmptyRepository(t *testing.T) {
@@ -61,8 +62,78 @@ func TestGitPublisher_CanceledContextStopsTheClone(t *testing.T) {
 }
 
 func TestGitEnv_NeverPromptsForCredentials(t *testing.T) {
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	env := gitEnv()
+	if got := env[len(env)-1]; got != "GIT_TERMINAL_PROMPT=0" {
+		t.Fatalf("last gitEnv() entry = %q, want GIT_TERMINAL_PROMPT=0 so an inherited value cannot win", got)
+	}
+}
+
+// A remote that accepts the connection and never answers must fail at the
+// deadline even though git's helper keeps its pipes open.
+func TestGitPublisher_SilentRemoteTimesOut(t *testing.T) {
+	skipIfNoGit(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	old := gitTimeout
+	gitTimeout = time.Second
+	t.Cleanup(func() { gitTimeout = old })
+
+	start := time.Now()
+	_, err = NewGitPublisher(t.Context(), "http://"+ln.Addr().String()+"/registry.git", "main")
+
+	if err == nil || err.Error() != "git clone: timed out after 1s" {
+		t.Fatalf("NewGitPublisher() error = %v, want %q", err, "git clone: timed out after 1s")
+	}
+	if elapsed := time.Since(start); elapsed > gitTimeout+gitWaitDelay+5*time.Second {
+		t.Fatalf("took %s, want the deadline plus the wait delay", elapsed)
+	}
+}
+
+// Bootstrapping an empty repository must not overwrite what another run pushed
+// first: the push is a plain push, never forced.
+func TestGitPublisher_BootstrapDoesNotForcePush(t *testing.T) {
 	t.Parallel()
-	if !slices.Contains(gitEnv(), "GIT_TERMINAL_PROMPT=0") {
-		t.Fatal("gitEnv() does not set GIT_TERMINAL_PROMPT=0")
+	skipIfNoGit(t)
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--bare", "--initial-branch=main")
+	pub, err := NewGitPublisher(t.Context(), remote, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+
+	other := t.TempDir()
+	runGit(t, other, "init", "--initial-branch=main")
+	if err := os.WriteFile(filepath.Join(other, "theirs.txt"), []byte("theirs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, other, "add", ".")
+	runGit(t, other, "commit", "-m", "theirs")
+	runGit(t, other, "push", remote, "main")
+
+	if err := pub.Put(t.Context(), "rules_go/0.50.0/MODULE.bazel", []byte("mine")); err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Finalize(t.Context(), "mine"); err == nil {
+		t.Fatal("Finalize() overwrote a commit pushed first; the push must be rejected")
+	}
+
+	verify := t.TempDir()
+	runGit(t, verify, "clone", "--branch", "main", remote, ".")
+	if _, err := os.Stat(filepath.Join(verify, "theirs.txt")); err != nil {
+		t.Fatalf("the other run's commit is gone: %v", err)
 	}
 }

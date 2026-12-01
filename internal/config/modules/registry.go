@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,12 +165,8 @@ func registryGit(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, k
 		return nil, err
 	}
 
-	// Cannot specify both branch and ref
-	if branch != "" && ref != "" {
-		return nil, fmt.Errorf("registry.git: cannot specify both 'branch' and 'ref'")
-	}
 	if ref != "" {
-		return nil, fmt.Errorf("registry.git: ref is not supported (bz publishes to a branch); use branch = %q", ref)
+		return nil, errors.New("registry.git: ref is not supported: bz publishes to a branch, so use branch = with a branch name")
 	}
 
 	r := newRegistryValue(RegistryTypeGit, url)

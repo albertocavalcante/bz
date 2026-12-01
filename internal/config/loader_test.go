@@ -216,7 +216,26 @@ sync.workflow(
 
 		require.Error(t, err)
 		assert.True(t, strings.HasSuffix(err.Error(), "sync.workflow \"test\": a registry.git origin cannot be read (bz only publishes to git); "+
-			"clone https://github.com/example/registry.git and use registry.file with the path of the clone as the origin"), err.Error())
+			"clone \"https://github.com/example/registry.git\" and use registry.file with the path of the clone as the origin"), err.Error())
+	})
+
+	t.Run("git origin error hides credentials", func(t *testing.T) {
+		t.Parallel()
+		configPath := filepath.Join(t.TempDir(), "bz.star")
+		require.NoError(t, os.WriteFile(configPath, []byte(`
+sync.workflow(
+    name = "test",
+    origin = registry.git(url = "https://user:s3cret@example.com/reg.git"),
+    destination = registry.file("/tmp/registry"),
+    modules = ["test"],
+)
+`), 0o644))
+
+		_, err := NewLoader().Load(configPath)
+
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "s3cret")
+		assert.Contains(t, err.Error(), `clone "https://xxxxx@example.com/reg.git" and use`)
 	})
 
 	t.Run("http_put with auth", func(t *testing.T) {
