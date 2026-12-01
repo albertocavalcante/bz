@@ -204,27 +204,12 @@ func isWindowsAbsolutePath(path string) bool {
 // share: file://server/share/dir is \\server\share\dir. Elsewhere /C:/dir is
 // an ordinary absolute path and a host is refused.
 func fileURLPath(raw string, windows bool) (string, error) {
-	shown := bzconfig.RedactURL(raw)
-	fail := func(problem, help string) (string, error) {
-		return "", fmt.Errorf("file URL %q: %s\nhelp: %s", shown, problem, help)
-	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return fail("not a valid URL", "write file:///absolute/path and percent-encode special characters")
+		return "", fileURLError(raw, "not a valid URL", "write file:///absolute/path and percent-encode special characters")
 	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return fail("a file URL cannot have a query or fragment", "percent-encode '?' as %3F and '#' as %23 in the path")
-	}
-	if u.User != nil {
-		return fail("a file URL cannot have credentials", "write file:///absolute/path")
-	}
-	if u.Port() != "" {
-		return fail("a file URL cannot have a port", "write file:///absolute/path")
-	}
-	for _, r := range u.Path {
-		if unicode.IsControl(r) {
-			return fail("the path contains a control character", "remove it from the path")
-		}
+	if problem, help := fileURLProblem(u); problem != "" {
+		return "", fileURLError(raw, problem, help)
 	}
 	host := u.Hostname()
 	if host == "localhost" {
@@ -233,28 +218,52 @@ func fileURLPath(raw string, windows bool) (string, error) {
 	p := u.Path
 	switch {
 	case windows && len(host) == 1:
-		return fail(fmt.Sprintf("host %q looks like a drive letter, not a server", host),
+		return "", fileURLError(raw, fmt.Sprintf("host %q looks like a drive letter, not a server", host),
 			"write file:///"+host+":/path for a drive, or file://server/share/path for a share")
 	case host != "" && !windows:
-		return fail(fmt.Sprintf("host %q is not supported on this platform", host),
+		return "", fileURLError(raw, fmt.Sprintf("host %q is not supported on this platform", host),
 			"write file:///absolute/path, with three slashes and no host")
+	case host != "" && (p == "" || p == "/"):
+		return "", fileURLError(raw, "a UNC file URL needs a share", "write file://server/share/dir")
 	case host != "":
-		if p == "" || p == "/" {
-			return fail("a UNC file URL needs a share", "write file://server/share/dir")
-		}
 		return `\\` + host + strings.ReplaceAll(p, "/", `\`), nil
 	case p == "":
-		return fail("missing path", "write file:///absolute/path")
+		return "", fileURLError(raw, "missing path", "write file:///absolute/path")
 	case !strings.HasPrefix(p, "/"):
-		return fail("the path is not absolute", "write file:///absolute/path")
+		return "", fileURLError(raw, "the path is not absolute", "write file:///absolute/path")
 	}
-	if windows && len(p) == 3 && isDriveLetter(p[1]) && p[2] == ':' {
-		return p[1:] + `\`, nil
+	return drivePath(p, windows), nil
+}
+
+// fileURLProblem reports what a file URL has that no platform accepts.
+func fileURLProblem(u *url.URL) (problem, help string) {
+	switch {
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
+		return "a file URL cannot have a query or fragment", "percent-encode '?' as %3F and '#' as %23 in the path"
+	case u.User != nil:
+		return "a file URL cannot have credentials", "write file:///absolute/path"
+	case u.Port() != "":
+		return "a file URL cannot have a port", "write file:///absolute/path"
+	case strings.ContainsFunc(u.Path, unicode.IsControl):
+		return "the path contains a control character", "remove it from the path"
 	}
-	if windows && len(p) >= 3 && isWindowsAbsolutePath(p[1:]) {
-		return strings.ReplaceAll(p[1:], "/", `\`), nil
+	return "", ""
+}
+
+func fileURLError(raw, problem, help string) error {
+	return fmt.Errorf("file URL %q: %s\nhelp: %s", bzconfig.RedactURL(raw), problem, help)
+}
+
+// drivePath turns /C:/dir into C:\dir and /C: into C:\ on Windows; any other
+// path, and every path elsewhere, is returned as is.
+func drivePath(p string, windows bool) string {
+	switch {
+	case windows && len(p) == 3 && isDriveLetter(p[1]) && p[2] == ':':
+		return p[1:] + `\`
+	case windows && len(p) >= 3 && isWindowsAbsolutePath(p[1:]):
+		return strings.ReplaceAll(p[1:], "/", `\`)
 	}
-	return p, nil
+	return p
 }
 
 func isDriveLetter(c byte) bool {
