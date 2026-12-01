@@ -120,7 +120,7 @@ func syntaxHelp(msg string) string {
 	case msg == "syntax error near indent":
 		return "start each statement in the first column; indentation is only allowed inside brackets"
 	}
-	if m := syntaxNearWord.FindStringSubmatch(msg); m != nil && !starlarkKeywords[m[1]] {
+	if m := syntaxNearWord.FindStringSubmatch(msg); len(m) == 2 && !starlarkKeywords[m[1]] {
 		return fmt.Sprintf("a ',' (inside a call) or a line break may be missing before %s", m[1])
 	}
 	return ""
