@@ -100,7 +100,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 			latest := bzversion.Latest(meta.Versions, meta.YankedVersions)
 			info := latest
 			if meta.Homepage != "" {
-				info = fmt.Sprintf("%s  %s", latest, truncateRunes(meta.Homepage, 50))
+				info = fmt.Sprintf("%s  %s", latest, display.Escape(truncateRunes(meta.Homepage, 50)))
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "  %-30s %s\n", r.Name, info)
 		} else {

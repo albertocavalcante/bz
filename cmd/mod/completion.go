@@ -9,6 +9,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/module"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 // completionTimeout is the maximum time allowed for completion requests.
@@ -76,6 +77,9 @@ func completeVersions(_ *cobra.Command, moduleName, versionPrefix string) ([]str
 	// Return versions in reverse order (newest first)
 	for i := len(meta.Versions) - 1; i >= 0; i-- {
 		v := meta.Versions[i]
+		if bzversion.Check(v) != nil {
+			continue
+		}
 		if versionPrefix == "" || strings.HasPrefix(v, versionPrefix) {
 			completions = append(completions, moduleName+"@"+v)
 		}

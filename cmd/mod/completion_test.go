@@ -287,3 +287,19 @@ func TestAddCmd_CompletesOnlyValidModuleNames(t *testing.T) {
 
 	assert.Equal(t, []string{"rules_go"}, completions)
 }
+
+// Versions come from registry metadata; only usable ones are offered.
+func TestAddCmd_CompletesOnlyValidVersions(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "modules", "rules_go")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
+		[]byte(`{"versions": ["1.0.0", "1.1.0\u001b[2J", "1.2.0 extra", "2.0.0"]}`), 0o644))
+	oldRegistry := registryFlag
+	registryFlag = root
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	completions, _ := addCmd.ValidArgsFunction(addCmd, []string{}, "rules_go@1")
+
+	assert.Equal(t, []string{"rules_go@1.0.0"}, completions)
+}

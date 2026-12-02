@@ -181,3 +181,21 @@ func TestSearchCmd_OfflineIsNotCalledUnlisted(t *testing.T) {
 	assert.NotContains(t, err.Error(), "cannot search", "the offline error is not the unlisted-registry diagnostic")
 	assert.Contains(t, netErr.Operation, "offline mode")
 }
+
+func TestSearchCmd_VerboseEscapesTheHomepage(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "modules", "rules_go")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
+		[]byte(`{"versions": ["1.0.0"], "homepage": "https://h.example/\u001b[2J\u202e"}`), 0o644))
+	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
+	registryFlag, searchLimit, searchVerbose = root, 20, true
+	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+
+	var out bytes.Buffer
+	searchCmd.SetOut(&out)
+	defer searchCmd.SetOut(os.Stdout)
+
+	require.NoError(t, runSearch(searchCmd, []string{"rules_go"}))
+	assert.Contains(t, out.String(), `1.0.0  https://h.example/\x1b[2J\u202e`+"\n")
+}
