@@ -51,7 +51,7 @@ func TestRun_ModListFollowsInclude(t *testing.T) {
 	}{
 		{"table", []string{"mod", "list"}, []string{"FILE", "rules_go  0.50.1", "gazelle   0.38.0", "deps/a.MODULE.bazel", "zlib      1.3.1    yes", "deps/nested/b.MODULE.bazel"}},
 		{"all", []string{"mod", "list", "--all"}, []string{"gazelle   0.38.0 [deps/a.MODULE.bazel]", "[local_path] → ../gz [deps/a.MODULE.bazel]", "zlib      1.3.1 (dev) [deps/nested/b.MODULE.bazel]"}},
-		{"json", []string{"mod", "list", "--json"}, []string{`"declared_in": "deps/a.MODULE.bazel"`, `"declared_in": "deps/nested/b.MODULE.bazel"`, `"name": "zlib"`}},
+		{"json", []string{"mod", "list", "--format=json"}, []string{`"declared_in": "deps/a.MODULE.bazel"`, `"declared_in": "deps/nested/b.MODULE.bazel"`, `"name": "zlib"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -82,7 +82,7 @@ func TestRun_ModListWithoutIncludeIsUnchanged(t *testing.T) {
 	if want := "app (1.0)\n\nNAME      VERSION  DEV\nrules_go  0.50.1   \n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
-	stdout, _, _ = runCLI(t, "mod", "list", "--json")
+	stdout, _, _ = runCLI(t, "mod", "list", "--format=json")
 	if strings.Contains(stdout, "declared_in") {
 		t.Errorf("json must not mention declared_in:\n%s", stdout)
 	}

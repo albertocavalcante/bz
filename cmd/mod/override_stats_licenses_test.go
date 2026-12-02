@@ -36,8 +36,8 @@ func setupStatsLicensesOverrides(t *testing.T) {
 		"leaf":   {Versions: []string{"1.0.0"}},
 	})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": statsOverrideRoot})
-	statsJSON = false
-	t.Cleanup(func() { statsJSON = false })
+	statsFormat = "text"
+	t.Cleanup(func() { statsFormat = "text" })
 }
 
 // Overridden modules count as resolution leaves them: a registry override is
@@ -62,7 +62,7 @@ func TestStats_CountsOverriddenModulesAsResolved(t *testing.T) {
 		"  Overridden, dependencies unknown:  forked (git)\n", buf.String())
 
 	buf.Reset()
-	statsJSON = true
+	statsFormat = "json"
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
 	assert.JSONEq(t, `{"direct_dependencies":5,"transitive_dependencies":1,"total_modules":6,"max_depth":2,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
 }
@@ -87,8 +87,8 @@ func TestLicenses_OverriddenRootDependenciesAreReportedApart(t *testing.T) {
 		"  viareg (single_version_registry)\n", buf.String())
 
 	buf.Reset()
-	licensesJSON = true
-	t.Cleanup(func() { licensesJSON = false })
+	licensesFormat = "json"
+	t.Cleanup(func() { licensesFormat = "text" })
 	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
 	assert.JSONEq(t, `{"modules":[
 		{"name":"forked","version":"","license":"","override":"git"},
@@ -122,14 +122,14 @@ func TestLicenses_AllowOverriddenAcceptsThemAndSaysHowMany(t *testing.T) {
 	licensesCheck, licensesAllow, licensesAllowOverridden = true, "MIT,Apache-2.0,BSD-3-Clause", true
 	t.Cleanup(func() {
 		licensesCmd.SetOut(os.Stdout)
-		licensesCheck, licensesAllow, licensesAllowOverridden, licensesJSON = false, "", false, false
+		licensesCheck, licensesAllow, licensesAllowOverridden, licensesFormat = false, "", false, "text"
 	})
 
 	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
 	assert.Equal(t, "\u2713 3 of 5 module licenses satisfy the policy; 2 overridden accepted by --allow-overridden\n", buf.String())
 
 	buf.Reset()
-	licensesJSON = true
+	licensesFormat = "json"
 	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
 	assert.Contains(t, buf.String(), `"check": {`)
 	assert.Contains(t, buf.String(), `"overridden_accepted": 2`)
@@ -151,11 +151,11 @@ single_version_override(module_name = "pinned", version = "2.0.0")
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
 	licensesCmd.SetOut(&buf)
-	statsJSON = true
+	statsFormat = "json"
 	t.Cleanup(func() {
 		statsCmd.SetOut(os.Stdout)
 		licensesCmd.SetOut(os.Stdout)
-		statsJSON, licensesJSON = false, false
+		statsFormat, licensesFormat = "text", "text"
 	})
 
 	// A multiple_version_override does not give a version, so Bazel rejects
@@ -163,7 +163,7 @@ single_version_override(module_name = "pinned", version = "2.0.0")
 	require.ErrorContains(t, statsCmd.RunE(statsCmd, nil), "bad bazel_dep on module 'multi' with no version")
 
 	buf.Reset()
-	licensesJSON = true
+	licensesFormat = "json"
 	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))
 	assert.JSONEq(t, `{"modules":[
 		{"name":"multi","version":"","license":"","override":"multiple_version"},
@@ -180,8 +180,8 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 `})
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
-	statsJSON = true
-	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsJSON = false })
+	statsFormat = "json"
+	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsFormat = "text" })
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
 	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())

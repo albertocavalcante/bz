@@ -50,7 +50,7 @@ func TestRun_ConfigFilesAreRead(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Equal(t, "Error: 'bz audit' requires network access to query OSV database and cannot run in offline mode\n"+
 			"note: offline mode is set by user config "+userFile+"\n"+
-			`help: set [network] mode = "online" in that file, or pass --prefer-offline to allow network access for this run`+"\n", stderr)
+			`help: set [network] mode = "online" in that file, or pass --offline=false for this run`+"\n", stderr)
 	})
 	t.Run("user file disables a command", func(t *testing.T) {
 		configWorkspace(t, "", "[commands]\ndisabled = [\"audit\"]\n")
@@ -111,19 +111,19 @@ func TestRun_InvalidConfigValueIsAnError(t *testing.T) {
 
 	_, stderr, code := runCLI(t, "mod", "list")
 	assert.Equal(t, 1, code)
-	assert.Equal(t, `Error: invalid network mode "ofline" in user config `+userFile+` (want "online", "prefer-offline" or "offline")`+"\n", stderr)
+	assert.Equal(t, `Error: invalid network mode "ofline" in user config `+userFile+` (want "online" or "offline")`+"\n", stderr)
 }
 
 // TestRun_ConfigLoadErrorFailsClosed: an invalid value must stop the
 // command instead of silently dropping the rest of the configuration
 // (here, the disabled list).
 func TestRun_ConfigLoadErrorFailsClosed(t *testing.T) {
-	configWorkspace(t, "[network]\ntimeout = \"30\"\n\n[commands]\ndisabled = [\"audit\"]\n", "")
+	configWorkspace(t, "[network]\nregistry = \"foo\"\n\n[commands]\ndisabled = [\"audit\"]\n", "")
 
 	stdout, stderr, code := runCLI(t, "audit")
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, `invalid network timeout "30"`)
+	assert.Contains(t, stderr, `invalid registry in project config`)
 	assert.Contains(t, stderr, ".bz.toml")
 	assert.Equal(t, 1, countErrorLines(stderr), "stderr: %s", stderr)
 
@@ -182,7 +182,7 @@ func TestRun_FailClosedClasses(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"ofline\"\n"), 0o600))
 			},
 			msg: func(ws string) string {
-				return `invalid network mode "ofline" in project config ` + filepath.Join(ws, ".bz.toml") + ` (want "online", "prefer-offline" or "offline")`
+				return `invalid network mode "ofline" in project config ` + filepath.Join(ws, ".bz.toml") + ` (want "online" or "offline")`
 			},
 		},
 	}
@@ -232,14 +232,14 @@ func TestRun_RegistryCredentialsAreRedacted(t *testing.T) {
 }
 
 // TestRun_DoctorReportsBrokenConfig: doctor runs with a broken config and
-// reports it as a failed "config" check, in text and in --json.
+// reports it as a failed "config" check, in text and in --format=json.
 func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\n", "")
 	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
 		ws = resolved
 	}
 	want := `configuration: invalid network mode "ofline" in project config ` + filepath.Join(ws, ".bz.toml") +
-		` (want "online", "prefer-offline" or "offline")`
+		` (want "online" or "offline")`
 
 	// The registry check must do no I/O when the configuration is invalid.
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +257,7 @@ func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 	assert.NotContains(t, stderr, "Warning:", "one problem, one message")
 	assert.Zero(t, countErrorLines(stderr))
 
-	stdout, _, code = runCLI(t, "doctor", "--json")
+	stdout, _, code = runCLI(t, "doctor", "--format=json")
 	assert.Equal(t, 1, code)
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -304,7 +304,7 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	assert.Contains(t, stdout, skippedSymbol()+" Registry connectivity (skipped: configuration is invalid)\n")
 	assert.NotContains(t, stderr, "Warning:")
 
-	stdout, _, code = runCLI(t, "doctor", "--json")
+	stdout, _, code = runCLI(t, "doctor", "--format=json")
 	assert.Equal(t, 1, code)
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -356,12 +356,12 @@ func TestRun_SymlinkedProjectConfigInWritableDirectory(t *testing.T) {
 	assert.Equal(t, 0, code, "the same link in a private directory applies: stderr %s", stderr)
 }
 
-// TestRun_ModeFlagBeatsEnvironmentAndFiles: --prefer-offline overrides
+// TestRun_ModeFlagBeatsEnvironmentAndFiles: --offline=false and BZ_OFFLINE=0 override
 // offline mode from BZ_OFFLINE or a config file, as flags beat every other
 // layer, both for the offline check (registry ping) and for the registry
 // factory (mod info); without the flag the offline error names the layer.
 func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
-	const prefer = "pass --prefer-offline to allow network access for this run"
+	const rerun = "pass --offline=false for this run"
 	dir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"fixture": {Versions: []string{"1.0.0"}}})
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "bazel_registry.json"), []byte("{}"), 0o644))
 	var requests atomic.Int32
@@ -382,19 +382,20 @@ func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
 			name: "BZ_OFFLINE=1", env: map[string]string{"BZ_OFFLINE": "1"},
 			wantErr: func(string) string {
 				return "Error: 'bz registry ping' requires network access and cannot run in offline mode\n" +
-					"note: offline mode is set by environment BZ_OFFLINE\nhelp: unset BZ_OFFLINE, or " + prefer + "\n"
+					"note: offline mode is set by environment BZ_OFFLINE\nhelp: set BZ_OFFLINE=0 or unset it, or " + rerun + "\n"
 			},
 		},
-		{name: "BZ_OFFLINE=1 with --prefer-offline", env: map[string]string{"BZ_OFFLINE": "1"}, flags: []string{"--prefer-offline"}},
+		{name: "BZ_OFFLINE=1 with --offline=false", env: map[string]string{"BZ_OFFLINE": "1"}, flags: []string{"--offline=false"}},
+		{name: "project mode offline with BZ_OFFLINE=0", project: "[network]\nmode = \"offline\"\n", env: map[string]string{"BZ_OFFLINE": "0"}},
 		{
 			name: "project mode offline", project: "[network]\nmode = \"offline\"\n",
 			wantErr: func(ws string) string {
 				return "Error: 'bz registry ping' requires network access and cannot run in offline mode\n" +
 					"note: offline mode is set by project config " + filepath.Join(ws, ".bz.toml") + "\n" +
-					`help: set [network] mode = "online" in that file, or ` + prefer + "\n"
+					`help: set [network] mode = "online" in that file, or ` + rerun + "\n"
 			},
 		},
-		{name: "project mode offline with --prefer-offline", project: "[network]\nmode = \"offline\"\n", flags: []string{"--prefer-offline"}},
+		{name: "project mode offline with --offline=false", project: "[network]\nmode = \"offline\"\n", flags: []string{"--offline=false"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -406,8 +407,8 @@ func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			requests.Store(0)
-			_, pingErr, pingCode := runCLI(t, append(tt.flags, "registry", "ping", server.URL, "--json")...)
-			stdout, infoErr, infoCode := runCLI(t, append(tt.flags, "mod", "info", "fixture", "--registry", server.URL, "--json")...)
+			_, pingErr, pingCode := runCLI(t, append(tt.flags, "registry", "ping", server.URL, "--format=json")...)
+			stdout, infoErr, infoCode := runCLI(t, append(tt.flags, "mod", "info", "fixture", "--registry", server.URL, "--format=json")...)
 			if tt.wantErr != nil {
 				assert.Equal(t, 1, pingCode)
 				assert.Equal(t, tt.wantErr(ws), pingErr)
@@ -418,7 +419,7 @@ func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
 			assert.Equal(t, 0, pingCode, "stderr: %s", pingErr)
 			assert.Equal(t, 0, infoCode, "stderr: %s", infoErr)
 			assert.Contains(t, stdout, `"1.0.0"`)
-			assert.Equal(t, int32(2), requests.Load(), "one request from each command")
+			assert.Equal(t, int32(2), requests.Load(), "one request from each command (info alone sends one)")
 		})
 	}
 }
@@ -439,7 +440,7 @@ func TestRun_OfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
 	assert.Equal(t, "Error: 'bz registry ping' requires network access and cannot run in offline mode\n"+
 		"note: offline mode is set by system config "+env.SystemConfigPath+"\n"+
 		`help: set [network] mode = "online" in your user config `+userFile+", which overrides the system file, "+
-		"or pass --prefer-offline to allow network access for this run\n", stderr)
+		"or pass --offline=false for this run\n", stderr)
 }
 
 // TestRun_UnsafeUserConfigIsRefused: a user file others can write is
@@ -491,14 +492,14 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "Warning: system config "+ignored+" is no longer read on Windows; move its settings to your user config "+userFile+"\n", stderr)
 
-	stdout, stderr, _ := runCLI(t, "doctor", "--json")
+	stdout, stderr, _ := runCLI(t, "doctor", "--format=json")
 	assert.NotContains(t, stderr, "Warning:", "doctor reports it in its check, once")
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
 	require.Len(t, result.Checks, 6)
 	assert.Equal(t, DoctorCheck{
 		Name: "config", Status: statusPass,
-		Message:    "Configuration loaded (" + ignored + " is not read: bz reads no system config on Windows)",
+		Message:    "Configuration loaded; network mode online (" + ignored + " is not read: bz reads no system config on Windows)",
 		Suggestion: "move its settings to your user config " + userFile,
 	}, result.Checks[1])
 	assert.Equal(t, statusPass, result.Checks[5].Status, result.Checks[5].Message)
@@ -507,7 +508,7 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one
 // indented item per problem.
 func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
-	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\ntimeout = \"30\"\n", "")
+	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\n[cache]\ndir = \"\"\n", "")
 	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
 		ws = resolved
 	}
@@ -516,9 +517,9 @@ func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: 3 problems:\n"+
-		`  - invalid network mode "ofline" in `+src+` (want "online", "prefer-offline" or "offline")`+"\n"+
+		`  - invalid network mode "ofline" in `+src+` (want "online" or "offline")`+"\n"+
 		`  - invalid registry in `+src+`: "foo": want an https://, http:// or file:// URL or an absolute path`+"\n"+
-		`  - invalid network timeout "30" in `+src+` (want a positive Go duration such as "30s")`+"\n", stderr)
+		`  - empty cache dir in `+src+"\n", stderr)
 }
 
 func TestRun_FlagLayerApplies(t *testing.T) {

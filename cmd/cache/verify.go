@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	verifyJSON     bool
+	verifyFormat   string
 	verifyCacheDir string
 )
 
@@ -33,7 +33,7 @@ Bazel resolution and source archive availability require separate checks.
 
 Examples:
   bz cache verify
-  bz cache verify --json
+  bz cache verify --format=json
   bz cache verify --cache-dir=/path/to/cache`,
 	RunE:          runVerify,
 	SilenceUsage:  true,
@@ -41,7 +41,7 @@ Examples:
 }
 
 func configureVerifyCmd() {
-	verifyCmd.Flags().BoolVar(&verifyJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(verifyCmd, &verifyFormat)
 	verifyCmd.Flags().StringVar(&verifyCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(verifyCmd)
 }
@@ -93,7 +93,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(f.Deps) == 0 {
-		if verifyJSON {
+		if verifyFormat == cmdutil.FormatJSON {
 			return printVerifyJSON(out, verifyResult{Complete: true})
 		}
 		fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
@@ -101,7 +101,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if !verifyJSON {
+	if verifyFormat != cmdutil.FormatJSON {
 		fmt.Fprintln(out, "Verifying cache for MODULE.bazel dependencies...")
 		fmt.Fprintln(out)
 	}
@@ -133,7 +133,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	}
 	result.Complete = result.Missing == 0
 
-	if verifyJSON {
+	if verifyFormat == cmdutil.FormatJSON {
 		if err := printVerifyJSON(out, result); err != nil {
 			return err
 		}

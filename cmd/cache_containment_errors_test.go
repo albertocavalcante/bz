@@ -42,9 +42,9 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 		},
 		{
 			name:         "clear json without force",
-			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "--json"},
+			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "--format=json"},
 			wantErrLines: 1,
-			wantStderr:   []string{"Error: refusing to clear 1 module(s) without confirmation: pass --force with --json"},
+			wantStderr:   []string{"Error: refusing to clear 1 module(s) without confirmation: pass --force with --format=json"},
 		},
 		{
 			name:         "download invalid argument",

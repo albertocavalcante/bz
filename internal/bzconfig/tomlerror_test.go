@@ -11,14 +11,14 @@ import (
 func TestParseFile_ErrorMessages(t *testing.T) {
 	const prefix = "parsing project config /p/.bz.toml: "
 	for _, tc := range []struct{ name, data, want string }{
-		{"timeout not a string", "[network]\ntimeout = 30\n", `line 2: network.timeout must be a string such as "30s"`},
+		{"registry not a string", "[network]\nregistry = 30\n", `line 2: network.registry must be a string such as "https://bcr.bazel.build"`},
 		{"mode not a string", "[network]\nmode = 1\n", `line 2: network.mode must be a string such as "online"`},
 		{"disabled not an array", "[commands]\ndisabled = \"audit\"\n", `line 2: commands.disabled must be an array of strings such as ["audit"]`},
 		{"array of tables", "[[network]]\n", "line 1: network must be a table such as [network]"},
 		{"network not a table", "network = 5\n", "line 1: network must be a table such as [network]"},
 		{"array element", "[commands]\n\ndisabled = [1]\n", `line 3: commands.disabled must be an array of strings such as ["audit"]`},
-		{"dotted key", "network.timeout = 30\n", `line 1: network.timeout must be a string such as "30s"`},
-		{"missing value", "[network]\ntimeout =\n", "invalid TOML at line 2, column 10: expected a value"},
+		{"dotted key", "network.registry = 30\n", `line 1: network.registry must be a string such as "https://bcr.bazel.build"`},
+		{"missing value", "[network]\nregistry =\n", "invalid TOML at line 2, column 11: expected a value"},
 		{"unterminated string", "[network]\nregistry = \"https://x\n", "invalid TOML at line 2, column 22: unterminated string"},
 		{"invalid UTF-8", "[network]\nmode = \"\xff\"\n", "invalid TOML at line 2, column 8: invalid UTF-8"},
 		{"trailing text", "[network]\nmode = \"online\" x\n", "invalid TOML at line 2, column 16: expected the end of the line after a value"},
@@ -48,9 +48,9 @@ func TestParseErrorsNeverEchoContent(t *testing.T) {
 		"hunter2_secret_key = \n",
 		"[hunter2_secret_table\n",
 		"hunter2_secret_key = 1\nhunter2_secret_key = 2\n",
-		"[network]\ntimeout = 1979-05-27Thunter2\n",
-		"[network]\ntimeout = \"hunter2-secret\"\ntimeout = 30\n",
-		"[network]\nhunter2_secret_key = 1\ntimeout = 30\n",
+		"[network]\nregistry = 1979-05-27Thunter2\n",
+		"[network]\nregistry = \"hunter2-secret\"\nregistry = 30\n",
+		"[network]\nhunter2_secret_key = 1\nregistry = 30\n",
 		"[network]\nmode = [\"hunter2-secret\"]\n",
 		"network = \"hunter2-secret\"\n",
 		"[commands]\ndisabled = [\"audit\", { hunter2_secret_key = 1 }]\n",
@@ -69,17 +69,17 @@ func TestParseErrorsNeverEchoContent(t *testing.T) {
 
 // TestSeveralErrorsAreProblems: the CLI lists Problems item by item.
 func TestSeveralErrorsAreProblems(t *testing.T) {
-	m, timeout := NetworkMode("bogus"), "30"
-	_, err := Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: "/p/.bz.toml", Settings: Settings{Mode: &m, Timeout: &timeout}})
+	m, reg := NetworkMode("bogus"), "foo"
+	_, err := Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: "/p/.bz.toml", Settings: Settings{Mode: &m, Registry: &reg}})
 	var p Problems
 	require.ErrorAs(t, err, &p)
 	assert.Len(t, p, 2)
 	assert.Equal(t, errors.Join(p...).Error(), err.Error())
 
-	vars := map[string]string{EnvOffline: "ture", EnvPreferOffline: "nah"}
+	vars := map[string]string{EnvOffline: "ture"}
 	_, err = EnvLayer(func(k string) (string, bool) { v, ok := vars[k]; return v, ok }, "/home/u")
 	require.ErrorAs(t, err, &p)
-	assert.Len(t, p, 2)
+	assert.Len(t, p, 1)
 }
 
 // TestSyntaxReason_OutOfRange: only a message that starts with a number

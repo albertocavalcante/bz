@@ -41,21 +41,17 @@ func modeEnv(v string) map[string]string {
 	switch NetworkMode(v) {
 	case NetworkModeOffline:
 		return map[string]string{EnvOffline: "1"}
-	case NetworkModePreferOffline:
-		return map[string]string{EnvPreferOffline: "true"}
 	default:
-		return nil // the environment cannot select "online"
+		return map[string]string{EnvOffline: "0"}
 	}
 }
 
 func modeFlag(v string) (Layer, bool) {
 	switch NetworkMode(v) {
 	case NetworkModeOffline:
-		return FlagLayer(true, false, ""), true
-	case NetworkModePreferOffline:
-		return FlagLayer(false, true, ""), true
+		return FlagLayer(ptr(true), ""), true
 	default:
-		return Layer{}, false
+		return FlagLayer(ptr(false), ""), true
 	}
 }
 
@@ -64,7 +60,7 @@ const defaultTestCacheDir = "/home/u/.cache/bz"
 func settings() []setting {
 	return []setting{
 		{
-			key: KeyMode, low: "offline", high: "prefer-offline", def: "online",
+			key: KeyMode, low: "offline", high: "online", def: "online",
 			toml: func(v string) string { return fmt.Sprintf("[network]\nmode = %q\n", v) },
 			env:  modeEnv,
 			flag: modeFlag,
@@ -74,29 +70,14 @@ func settings() []setting {
 			key: KeyRegistry, low: "https://low.example", high: "/srv/registry", def: DefaultRegistry,
 			toml: func(v string) string { return fmt.Sprintf("[network]\nregistry = %q\n", v) },
 			env:  func(v string) map[string]string { return map[string]string{EnvRegistry: v} },
-			flag: func(v string) (Layer, bool) { return FlagLayer(false, false, v), true },
+			flag: func(v string) (Layer, bool) { return FlagLayer(nil, v), true },
 			get:  func(e *Effective) string { return e.Network.Registry },
-		},
-		{
-			key: KeyFallbackRegistries, low: "https://a.example", high: "https://b.example,https://c.example", def: "",
-			toml: func(v string) string { return fmt.Sprintf("[network]\nfallback_registries = %s\n", quotedList(v)) },
-			get:  func(e *Effective) string { return strings.Join(e.Network.FallbackRegistries, ",") },
-		},
-		{
-			key: KeyTimeout, low: "5s", high: "2m", def: DefaultTimeout,
-			toml: func(v string) string { return fmt.Sprintf("[network]\ntimeout = %q\n", v) },
-			get:  func(e *Effective) string { return e.Network.Timeout },
 		},
 		{
 			key: KeyCacheDir, low: "/low/cache", high: "/high/cache", def: defaultTestCacheDir,
 			toml: func(v string) string { return fmt.Sprintf("[cache]\ndir = %q\n", v) },
 			env:  func(v string) map[string]string { return map[string]string{EnvCacheDir: v} },
 			get:  func(e *Effective) string { return e.Cache.Dir },
-		},
-		{
-			key: KeyCacheTTL, low: "1h", high: "24h", def: DefaultTTL,
-			toml: func(v string) string { return fmt.Sprintf("[cache]\nttl = %q\n", v) },
-			get:  func(e *Effective) string { return e.Cache.TTL },
 		},
 		{
 			key: KeyDisabled, low: "audit", high: "sbom,registry ping", def: "",
@@ -208,17 +189,16 @@ func TestLoad_LowerLayerSurvivesUnrelatedHigherFile(t *testing.T) {
 }
 
 // Regression: merge skipped values equal to the default, so a project file
-// could not set the registry or timeout back to the default.
+// could not set the registry back to the default.
 func TestLoad_HigherLayerSetsValueBackToDefault(t *testing.T) {
 	f := newFakeEnv()
-	f.files[userFile] = "[network]\nregistry = \"https://mirror.example\"\ntimeout = \"5s\"\nmode = \"offline\"\n"
-	f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\ntimeout = %q\nmode = \"online\"\n", DefaultRegistry, DefaultTimeout)
+	f.files[userFile] = "[network]\nregistry = \"https://mirror.example\"\nmode = \"offline\"\n"
+	f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\nmode = \"online\"\n", DefaultRegistry)
 
 	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 	assert.Equal(t, DefaultRegistry, eff.Network.Registry)
-	assert.Equal(t, DefaultTimeout, eff.Network.Timeout)
 	assert.Equal(t, NetworkModeOnline, eff.Network.Mode)
-	for _, k := range []Key{KeyRegistry, KeyTimeout, KeyMode} {
+	for _, k := range []Key{KeyRegistry, KeyMode} {
 		assert.Equal(t, LayerProject, eff.Source(k).Layer, "%s", k)
 	}
 }
@@ -233,30 +213,36 @@ func TestLoad_FlagModeBeatsConfigAndEnvMode(t *testing.T) {
 		wantOrigin string
 	}{
 		{
-			name:  "config offline, --prefer-offline",
+			name:  "config offline, --offline=false",
 			file:  "[network]\nmode = \"offline\"\n",
-			flags: FlagLayer(false, true, ""), want: NetworkModePreferOffline, wantOrigin: "--prefer-offline",
+			flags: FlagLayer(ptr(false), ""), want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
-			name:  "config prefer-offline, --offline",
-			file:  "[network]\nmode = \"prefer-offline\"\n",
-			flags: FlagLayer(true, false, ""), want: NetworkModeOffline, wantOrigin: "--offline",
+			name:  "config online, --offline",
+			file:  "[network]\nmode = \"online\"\n",
+			flags: FlagLayer(ptr(true), ""), want: NetworkModeOffline, wantOrigin: "--offline",
 		},
 		{
-			name: "BZ_OFFLINE, --prefer-offline",
-			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(false, true, ""),
-			want: NetworkModePreferOffline, wantOrigin: "--prefer-offline",
+			name: "BZ_OFFLINE=1, --offline=false",
+			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(ptr(false), ""),
+			want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
-			name: "BZ_OFFLINE wins over BZ_PREFER_OFFLINE",
-			vars: map[string]string{EnvOffline: "1", EnvPreferOffline: "1"}, flags: Layer{Kind: LayerFlag},
+			name: "BZ_OFFLINE=0 beats a project offline mode",
+			file: "[network]\nmode = \"offline\"\n",
+			vars: map[string]string{EnvOffline: "0"}, flags: Layer{Kind: LayerFlag},
+			want: NetworkModeOnline, wantOrigin: EnvOffline,
+		},
+		{
+			name: "BZ_OFFLINE empty or blank leaves the config in force",
+			file: "[network]\nmode = \"offline\"\n",
+			vars: map[string]string{EnvOffline: "  "}, flags: Layer{Kind: LayerFlag},
+			want: NetworkModeOffline, wantOrigin: projectFile,
+		},
+		{
+			name: "no flag leaves BZ_OFFLINE in force",
+			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(nil, ""),
 			want: NetworkModeOffline, wantOrigin: EnvOffline,
-		},
-		{
-			name:  "BZ_OFFLINE=0 leaves config offline in force",
-			file:  "[network]\nmode = \"offline\"\n",
-			vars:  map[string]string{EnvOffline: "0"},
-			flags: Layer{Kind: LayerFlag}, want: NetworkModeOffline, wantOrigin: projectFile,
 		},
 	}
 	for _, tt := range tests {
@@ -283,19 +269,13 @@ func TestLoad_InvalidValuesNameTheirSource(t *testing.T) {
 		wantSub []string
 	}{
 		{name: "mode", file: "[network]\nmode = \"ofline\"\n", wantSub: []string{"ofline", "user config " + userFile}},
-		{name: "timeout", file: "[network]\ntimeout = \"thirty\"\n", wantSub: []string{"thirty", userFile}},
-		{name: "negative timeout", file: "[network]\ntimeout = \"-1s\"\n", wantSub: []string{"-1s"}},
 		{name: "empty registry", file: "[network]\nregistry = \"\"\n", wantSub: []string{"empty registry", userFile}},
 		{name: "wrong type", file: "[network]\nmode = 1\n", wantSub: []string{userFile}},
 		{name: "malformed", file: "[network\n", wantSub: []string{userFile}},
 		{name: "bad bool env", vars: map[string]string{EnvOffline: "ture"}, wantSub: []string{EnvOffline, "ture"}},
-		{name: "timeout without unit", file: "[network]\ntimeout = \"30\"\n", wantSub: []string{`"30"`}},
 		{name: "relative registry", file: "[network]\nregistry = \"foo\"\n", wantSub: []string{`"foo"`, userFile}},
 		{name: "registry without host", file: "[network]\nregistry = \"https://\"\n", wantSub: []string{"missing host"}},
 		{name: "bad registry env", vars: map[string]string{EnvRegistry: "bcr.example"}, wantSub: []string{"environment BZ_REGISTRY"}},
-		{name: "bad fallback entry", file: "[network]\nfallback_registries = [\"https://ok.example\", \"mirror\"]\n", wantSub: []string{"fallback_registries", `"mirror"`}},
-		{name: "ttl", file: "[cache]\nttl = \"7d\"\n", wantSub: []string{`invalid cache ttl "7d"`, userFile}},
-		{name: "negative ttl", file: "[cache]\nttl = \"-1h\"\n", wantSub: []string{`"-1h"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,7 +298,7 @@ func TestLoad_InvalidValuesNameTheirSource(t *testing.T) {
 func TestLoad_AcceptedRegistryForms(t *testing.T) {
 	for _, reg := range []string{"https://bcr.bazel.build", "http://internal:8080/bcr", "file:///opt/registry", "/opt/registry", `C:\registry`, "D:/registry"} {
 		f := newFakeEnv()
-		f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\nfallback_registries = [%q]\n", reg, reg)
+		f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\n", reg)
 		eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 		assert.Equal(t, reg, eff.Network.Registry)
 	}
@@ -329,14 +309,6 @@ func TestLoad_DisabledEntriesFromFilesAreTrimmed(t *testing.T) {
 	f.files[projectFile] = "[commands]\ndisabled = [\" audit \", \"\", \"registry ping\"]\n"
 	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 	assert.Equal(t, []string{"audit", "registry ping"}, eff.Commands.Disabled)
-}
-
-func TestLoad_EmptyTTLIsAllowed(t *testing.T) {
-	f := newFakeEnv()
-	f.files[projectFile] = "[cache]\nttl = \"\"\n"
-	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
-	assert.Equal(t, "", eff.Cache.TTL)
-	assert.Equal(t, LayerProject, eff.Source(KeyCacheTTL).Layer)
 }
 
 func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
@@ -368,6 +340,14 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 			name: "repeated array of tables warns once", data: "[[comands]]\nx = 1\n[[comands]]\nx = 2\n",
 			want: []string{where + `unknown key "comands" ignored` + "\n" + `help: did you mean "commands"?`},
 		},
+		{
+			name: "removed keys", data: "[network]\ntimeout = \"30s\"\nfallback_registries = []\n[cache]\nttl = \"24h\"\n",
+			want: []string{
+				where + `unknown key "network.timeout" ignored` + "\nhelp: network.timeout was removed and never had an effect; delete it",
+				where + `unknown key "network.fallback_registries" ignored` + "\nhelp: network.fallback_registries was removed and never had an effect; delete it",
+				where + `unknown key "cache.ttl" ignored` + "\nhelp: cache.ttl was removed and never had an effect; delete it",
+			},
+		},
 		{name: "control characters are escaped", data: "\"a\\u001bb\" = 1\n", want: []string{where + `unknown key "a\x1bb" ignored`}},
 		{
 			name: "long keys are truncated", data: strings.Repeat("k", 100) + " = 1\n",
@@ -396,8 +376,7 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 }
 
 func TestParseFile_NoWarningsForKnownKeys(t *testing.T) {
-	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\nfallback_registries = []\ntimeout = \"30s\"\n" +
-		"[cache]\ndir = \"/c\"\nttl = \"\"\n[commands]\ndisabled = []\n"
+	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\n[cache]\ndir = \"/c\"\n[commands]\ndisabled = []\n"
 	_, warnings, err := ParseFile(LayerProject, projectFile, []byte(data), "/home/u")
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
@@ -449,4 +428,71 @@ func TestMerge_EnvAllowComesFromTheUserLayer(t *testing.T) {
 	eff, err = Merge(Defaults("/cache"))
 	require.NoError(t, err)
 	assert.Empty(t, eff.Starlark.EnvAllow)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestFlagLayer_OfflineIsTriState(t *testing.T) {
+	assert.Nil(t, FlagLayer(nil, "").Settings.Mode, "an absent flag sets nothing")
+
+	on := FlagLayer(ptr(true), "")
+	require.NotNil(t, on.Settings.Mode)
+	assert.Equal(t, NetworkModeOffline, *on.Settings.Mode)
+	assert.Equal(t, "flag --offline", on.source(KeyMode).String())
+
+	off := FlagLayer(ptr(false), "")
+	require.NotNil(t, off.Settings.Mode)
+	assert.Equal(t, NetworkModeOnline, *off.Settings.Mode)
+	assert.Equal(t, "flag --offline=false", off.source(KeyMode).String())
+}
+
+func TestConfigMode_InvalidValueMessages(t *testing.T) {
+	load := func(mode string) error {
+		f := newFakeEnv()
+		f.files[projectFile] = "[network]\nmode = \"" + mode + "\"\n"
+		f.files["/work/proj/MODULE.bazel"] = ""
+		f.wd = "/work/proj"
+		_, _, err := Load(f.env(), Layer{})
+		return err
+	}
+	const tail = ` in project config ` + projectFile + ` (want "online" or "offline")`
+
+	assert.EqualError(t, load("prefer-offline"),
+		`invalid network mode "prefer-offline"`+tail+"\n"+
+			`help: prefer-offline was removed because it used the network exactly like "online"; write mode = "online"`)
+	assert.EqualError(t, load("Offline"), `invalid network mode "Offline"`+tail+"\n"+`help: did you mean "offline"?`)
+	assert.EqualError(t, load("onlin"), `invalid network mode "onlin"`+tail+"\n"+`help: did you mean "online"?`)
+	assert.EqualError(t, load("wifi"), `invalid network mode "wifi"`+tail)
+}
+
+func TestLoadLayers_WarnsOnceAboutRemovedPreferOffline(t *testing.T) {
+	f := newFakeEnv()
+	f.vars[EnvPreferOffline] = "1"
+	loaded, err := LoadLayers(f.env())
+	require.NoError(t, err)
+	const want = "BZ_PREFER_OFFLINE is no longer read (it behaved like online mode); unset it, or set BZ_OFFLINE=0 to force online"
+	assert.Equal(t, 1, strings.Count(strings.Join(loaded.Warnings, "\n"), want), loaded.Warnings)
+	eff, err := loaded.Resolve(Layer{})
+	require.NoError(t, err)
+	assert.Equal(t, NetworkModeOnline, eff.Network.Mode, "the variable must not change the mode")
+
+	quiet, err := LoadLayers(newFakeEnv().env())
+	require.NoError(t, err)
+	assert.Empty(t, quiet.Warnings)
+}
+
+// BZ_OFFLINE=0 is a real vote for online: it beats an offline system file.
+func TestLoad_EnvOfflineFalseBeatsSystemOffline(t *testing.T) {
+	f := newFakeEnv()
+	f.files[systemFile] = "[network]\nmode = \"offline\"\n"
+	f.vars[EnvOffline] = "0"
+	eff := mustLoad(t, f, Layer{})
+	assert.Equal(t, NetworkModeOnline, eff.Network.Mode)
+	assert.Equal(t, "environment BZ_OFFLINE", eff.Source(KeyMode).String())
+
+	delete(f.vars, EnvOffline)
+	assert.Equal(t, NetworkModeOffline, mustLoad(t, f, Layer{}).Network.Mode)
+
+	f.vars[EnvOffline] = "1"
+	assert.Equal(t, NetworkModeOnline, mustLoad(t, f, FlagLayer(ptr(false), "")).Network.Mode, "the flag beats the environment")
 }

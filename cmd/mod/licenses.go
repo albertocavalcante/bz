@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	licensesJSON            bool
+	licensesFormat          string
 	licensesCheck           bool
 	licensesSummary         bool
 	licensesAllow           string
@@ -60,12 +60,12 @@ NOASSERTION and "unknown" count as Unknown. NONE means the module has no
 license: it is shown as NONE and always fails --check, even with
 --allow-unknown.
 
---json composes with --check and --summary: the same facts are emitted as one
-JSON document, and a failed check still exits non-zero.
+--format=json composes with --check and --summary: the same facts are emitted as
+one JSON document, and a failed check still exits non-zero.
 
 Examples:
   bz mod licenses                         # List all licenses
-  bz mod licenses --json                  # Output as JSON
+  bz mod licenses --format=json           # Output as JSON
   bz mod licenses --summary               # Show license summary only
   bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
   bz mod licenses --check --allow=MIT,Apache-2.0`,
@@ -73,7 +73,7 @@ Examples:
 }
 
 func configureLicensesCmd() {
-	licensesCmd.Flags().BoolVar(&licensesJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(licensesCmd, &licensesFormat)
 	licensesCmd.Flags().BoolVar(&licensesCheck, "check", false, "Check licenses against policy")
 	licensesCmd.Flags().BoolVar(&licensesSummary, "summary", false, "Show license summary only")
 	licensesCmd.Flags().StringVar(&licensesAllow, "allow", "", "Comma-separated list of allowed licenses")
@@ -151,7 +151,7 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if len(f.Deps) == 0 && !licensesJSON {
+	if len(f.Deps) == 0 && licensesFormat != cmdutil.FormatJSON {
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found.")
 		return err
 	}
@@ -172,9 +172,9 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 	}
 
 	switch {
-	case licensesJSON && licensesSummary:
+	case licensesFormat == cmdutil.FormatJSON && licensesSummary:
 		err = cmdutil.WriteJSON(out, summary)
-	case licensesJSON:
+	case licensesFormat == cmdutil.FormatJSON:
 		err = cmdutil.WriteJSON(out, LicensesOutput{Modules: licenses, LicensesSummary: summary})
 	default:
 		err = printLicensesText(out, licenses, summary)
@@ -188,7 +188,7 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		return errors.New(violationMessage(summary.Check))
 	case summary.Check == nil && summary.Unchecked > 0:
 		where := "see the unchecked list above"
-		if licensesJSON {
+		if licensesFormat == cmdutil.FormatJSON {
 			where = `each failed module has an "error" field`
 		}
 		return fmt.Errorf("could not check the license of %d of %d modules\nhelp: %s (%s)", summary.Unchecked, len(licenses), uncheckedHelp(licenses), where)

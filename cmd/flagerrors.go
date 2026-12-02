@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
@@ -32,6 +33,7 @@ type removedGlobalFlag struct {
 
 // removedGlobalFlags lists the removed root flags. Entries are deleted at the first release.
 var removedGlobalFlags = []removedGlobalFlag{
+	{name: "prefer-offline", hint: "--prefer-offline was removed; pass --offline=false to allow the network when offline mode is set elsewhere"},
 	{name: "quiet", shorthand: "q", hint: "--quiet was removed; the spinner shows only on a terminal, and TERM=dumb turns it off there"},
 }
 
@@ -108,7 +110,10 @@ func flagError(c *cobra.Command, err error) error {
 	case errors.As(err, &invalid):
 		f := invalid.GetFlag()
 		msg = fmt.Sprintf("invalid --%s %q: %v", f.Name, invalid.GetValue(), invalid.Unwrap())
-		help = didYouMean(f, invalid.GetValue())
+		help = valueHint(f, invalid.GetValue())
+		if help == "" {
+			help = didYouMean(f, invalid.GetValue())
+		}
 	case errors.As(err, &unknown):
 		help = removedFlagHint(c, unknown)
 	}
@@ -118,6 +123,15 @@ func flagError(c *cobra.Command, err error) error {
 		out += "\nhelp: " + help
 	}
 	return errors.New(out + "\n" + usageHint(c))
+}
+
+// valueHint returns an enum flag's own help for an invalid value, such as a
+// former name of one of its values.
+func valueHint(f *pflag.Flag, got string) string {
+	if h, ok := f.Value.(interface{ Hint(string) string }); ok {
+		return h.Hint(got)
+	}
+	return ""
 }
 
 // didYouMean suggests the nearest value of an enum flag: a case-insensitive
@@ -162,7 +176,7 @@ func removedFlagHint(c *cobra.Command, e *pflag.NotExistError) string {
 			if f := c.Flags().Lookup("format"); f != nil {
 				if enum, ok := f.Value.(interface{ Values() []string }); ok {
 					for _, v := range enum.Values() {
-						if v == "json" {
+						if v == cmdutil.FormatJSON {
 							return "use --format=json"
 						}
 					}

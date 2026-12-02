@@ -349,7 +349,7 @@ func TestMessagesRenderHostilePaths(t *testing.T) {
 
 	m := NetworkMode("bogus")
 	_, err = Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: bad, Settings: Settings{Mode: &m}})
-	require.EqualError(t, err, `invalid network mode "bogus" in project config `+shown+` (want "online", "prefer-offline" or "offline")`)
+	require.EqualError(t, err, `invalid network mode "bogus" in project config `+shown+` (want "online" or "offline")`)
 }
 
 // TestLoad_RealFilesPrecedence runs the loader on real temporary files
@@ -364,25 +364,23 @@ func TestLoad_RealFilesPrecedence(t *testing.T) {
 	ws := t.TempDir()
 	userPath := filepath.Join(configHome, "bz", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
-	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\ntimeout = \"5s\"\n[cache]\nttl = \"1h\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n[commands]\ndisabled = [\"audit\"]\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\ntimeout = \"30s\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
 	t.Chdir(ws)
 
 	env := OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
-		EnvCacheDir: "/from/env", EnvOffline: "", EnvPreferOffline: "", EnvRegistry: "", EnvDisableCommands: "", EnvTrustedConfigDirs: "",
+		EnvCacheDir: "/from/env", EnvOffline: "", EnvRegistry: "", EnvDisableCommands: "", EnvTrustedConfigDirs: "",
 	})
-	eff, warnings, err := Load(env, FlagLayer(false, true, ""))
+	eff, warnings, err := Load(env, FlagLayer(ptr(true), ""))
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
-	assert.Equal(t, NetworkModePreferOffline, eff.Network.Mode)
+	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
 	assert.Equal(t, LayerFlag, eff.Source(KeyMode).Layer)
 	assert.Equal(t, "https://project.example", eff.Network.Registry)
 	assert.Equal(t, LayerProject, eff.Source(KeyRegistry).Layer)
-	assert.Equal(t, DefaultTimeout, eff.Network.Timeout, "project sets the default back")
-	assert.Equal(t, LayerProject, eff.Source(KeyTimeout).Layer)
-	assert.Equal(t, "/from/env", eff.Cache.Dir)
+	assert.Equal(t, "/from/env", eff.Cache.Dir, "the environment beats the project file")
 	assert.Equal(t, LayerEnv, eff.Source(KeyCacheDir).Layer)
-	assert.Equal(t, "1h", eff.Cache.TTL)
-	assert.Equal(t, Source{Layer: LayerUser, Origin: userPath}, eff.Source(KeyCacheTTL))
+	assert.Equal(t, []string{"audit"}, eff.Commands.Disabled)
+	assert.Equal(t, Source{Layer: LayerUser, Origin: userPath}, eff.Source(KeyDisabled))
 }

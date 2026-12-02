@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -227,6 +228,77 @@ func TestOfflineModGraphReadsCache(t *testing.T) {
 	assert.Zero(t, transport.requests.Load(), "offline mod graph attempted HTTP")
 }
 
+// Offline, an override that names a remote registry is refused before any
+// request, naming the override and its registry, credentials hidden; one
+// that names a file registry is read as usual.
+func TestOfflineRefusesRemoteOverrideRegistry(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	project := "module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
+	_, stderr, code := runCLI(t, "cache", "download", "--registry", origin)
+	require.Equal(t, 0, code, stderr)
+	transport := &offlineTestTransport{}
+	original := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	override := func(url string) string {
+		return project + "single_version_override(module_name = \"parent\", registry = \"" + url + "\")\n"
+	}
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override("https://user:secret@registry.example/reg")), 0o644))
+	for _, tt := range []struct {
+		command string
+		args    []string
+	}{
+		{"mod graph", []string{"mod", "graph"}},
+		{"mod why", []string{"mod", "why", "parent"}},
+		{"sbom", []string{"sbom"}},
+	} {
+		stdout, stderr, code := runCLI(t, append([]string{"--offline"}, tt.args...)...)
+		assert.Equal(t, 1, code, tt.command)
+		assert.Empty(t, stdout, tt.command)
+		assert.Equal(t, "Error: 'bz "+tt.command+"' requires network access to read module \"parent\" from https://xxxxx@registry.example/reg, "+
+			"which the single_version_override at MODULE.bazel:3:1 names, and cannot run in offline mode\n"+
+			"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr, tt.command)
+	}
+	assert.Zero(t, transport.requests.Load(), "offline resolution reached the override's registry")
+
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override("https://bcr.bazel.build")), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "mod", "graph")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: 'bz mod graph' requires network access to read module \"parent\" from https://bcr.bazel.build, "+
+		"which the single_version_override at MODULE.bazel:3:1 names, since bz's cache serves the default registry only when no override names it, "+
+		"and cannot run in offline mode\nnote: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+	assert.Zero(t, transport.requests.Load())
+
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override((&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String())), 0o644))
+	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "app\n└── parent@1.0.0 [overridden (single_version_registry)]\n", stdout)
+	assert.Zero(t, transport.requests.Load())
+}
+
+// Online, an unreachable override registry is not blamed on the default
+// registry, and the help does not suggest offline mode, which refuses it.
+func TestUnreachableOverrideRegistryHelp(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte("module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"+
+		"single_version_override(module_name = \"parent\", registry = \"http://127.0.0.1:1/reg\")\n"), 0o644))
+
+	stdout, stderr, code := runCLI(t, "mod", "graph", "--registry", origin)
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "Error: cannot resolve the dependencies in ")
+	assert.True(t, strings.HasSuffix(stderr, "\nhelp: check that the registries are reachable, including http://127.0.0.1:1/reg, "+
+		"which the single_version_override at MODULE.bazel:3:1 names\n"), stderr)
+}
+
 func TestOfflineDefaultCacheReadback(t *testing.T) {
 	syncEnv(t)
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -245,7 +317,7 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = original })
 	for _, name := range []string{"parent", "child"} {
 		for _, coordinate := range []string{name, name + "@1.0.0"} {
-			stdout, stderr, code = runCLI(t, "--offline", "mod", "info", coordinate, "--json")
+			stdout, stderr, code = runCLI(t, "--offline", "mod", "info", coordinate, "--format=json")
 			require.Equalf(t, 0, code, "coordinate=%s stdout=%s stderr=%s", coordinate, stdout, stderr)
 			var result map[string]any
 			require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -285,18 +357,18 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	}
 	local := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"other": {Versions: []string{"3.0.0"}}})
 	require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = "+strconv.Quote(local)+"\n"), 0o644))
-	stdout, stderr, code = runCLI(t, "--offline", "mod", "info", "other@3.0.0", "--json")
+	stdout, stderr, code = runCLI(t, "--offline", "mod", "info", "other@3.0.0", "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	_, stderr, code = runCLI(t, "--offline", "mod", "info", "parent")
 	require.NotEqual(t, 0, code)
 	require.Contains(t, stderr, "not found")
 	// The global flag takes precedence over project configuration.
-	stdout, stderr, code = runCLI(t, "--offline", "--registry", origin, "mod", "info", "parent@1.0.0", "--json")
+	stdout, stderr, code = runCLI(t, "--offline", "--registry", origin, "mod", "info", "parent@1.0.0", "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	require.NoError(t, os.Remove(".bzconfig.toml"))
 	assert.Zero(t, transport.requests.Load())
-	// Prefer-offline must still contact the selected registry rather than mix origins.
-	_, _, code = runCLI(t, "--prefer-offline", "mod", "info", "parent")
+	// Forcing online must contact the selected registry rather than mix origins.
+	_, _, code = runCLI(t, "--offline=false", "mod", "info", "parent")
 	require.NotEqual(t, 0, code)
 	require.Positive(t, transport.requests.Load())
 	before := transport.requests.Load()
@@ -355,7 +427,7 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 				t.Cleanup(cli.SetEnvironment(env))
 			}
 			if tt.wantLocal {
-				stdout, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@2.0.0", "--json")
+				stdout, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@2.0.0", "--format=json")
 				require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 				assert.Contains(t, stdout, `"2.0.0"`)
 			}
@@ -369,4 +441,49 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 		})
 	}
 	assert.Zero(t, transport.requests.Load())
+}
+
+// The removed flag and its hint are the same wherever it is written.
+func TestRun_RemovedPreferOfflineFlagHasAHint(t *testing.T) {
+	const want = "Error: unknown flag: --prefer-offline\n" +
+		"help: --prefer-offline was removed; pass --offline=false to allow the network when offline mode is set elsewhere\n" +
+		"Run 'bz mod list --help' for usage.\n"
+	for _, args := range [][]string{{"--prefer-offline", "mod", "list"}, {"mod", "list", "--prefer-offline"}} {
+		stdout, stderr, code := runCLI(t, args...)
+		assert.Equal(t, 1, code, args)
+		assert.Empty(t, stdout)
+		assert.Equal(t, want, stderr, args)
+	}
+}
+
+// Completion honours offline mode: neither the flag nor the variable lets it
+// reach the registry.
+func TestComplete_RespectsOfflineMode(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, nil)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"m\")\n"), 0o644))
+	t.Chdir(dir)
+	t.Setenv("BZ_REGISTRY", server.URL)
+
+	t.Run("control: online completion does reach the registry", func(t *testing.T) {
+		requests.Store(0)
+		runCLI(t, "__complete", "mod", "add", "rul")
+		assert.Positive(t, requests.Load())
+	})
+	t.Run("flag", func(t *testing.T) {
+		requests.Store(0)
+		runCLI(t, "__complete", "--offline", "mod", "add", "rul")
+		assert.Zero(t, requests.Load())
+	})
+	t.Run("environment", func(t *testing.T) {
+		requests.Store(0)
+		t.Setenv("BZ_OFFLINE", "1")
+		runCLI(t, "__complete", "mod", "add", "rul")
+		assert.Zero(t, requests.Load())
+	})
 }

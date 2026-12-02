@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -37,11 +38,15 @@ func runLicensesCmd(t *testing.T, modules map[string]testutil.TestModule, mutate
 
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	licensesJSON, licensesCheck, licensesSummary, licensesAllowUnknown = o.json, o.check, o.summary, o.allowUnknown
+	licensesFormat = cmdutil.FormatText
+	if o.json {
+		licensesFormat = cmdutil.FormatJSON
+	}
+	licensesCheck, licensesSummary, licensesAllowUnknown = o.check, o.summary, o.allowUnknown
 	licensesAllow, licensesDeny = o.allow, o.deny
 	t.Cleanup(func() {
 		registryFlag = oldRegistry
-		licensesJSON, licensesCheck, licensesSummary, licensesAllowUnknown = false, false, false, false
+		licensesFormat, licensesCheck, licensesSummary, licensesAllowUnknown = "text", false, false, false
 		licensesAllow, licensesDeny = "", ""
 		licensesCmd.SetOut(os.Stdout)
 		licensesCmd.SetErr(os.Stderr)

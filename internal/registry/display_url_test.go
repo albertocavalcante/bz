@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/albertocavalcante/bz/internal/cli"
 )
 
 // Every registry message that names a URL shows it through DisplayURL: the
@@ -68,6 +66,6 @@ func TestRegistryMessages_ShowURLsThroughDisplayURL(t *testing.T) {
 		err := &NetworkError{Operation: "fetching", URL: "https://user:pw@example.com/rég?token=abc#frag", Err: assert.AnError}
 
 		assert.EqualError(t, err, "fetching: https://xxxxx@example.com/r%C3%A9g: "+assert.AnError.Error())
-		assert.Equal(t, cli.ErrorIcon()+" Cannot reach registry (https://xxxxx@example.com/r%C3%A9g)\n\n  fetching\n\n", err.UserFriendlyError())
+		assert.Equal(t, "  registry: https://xxxxx@example.com/r%C3%A9g\n", err.Help())
 	})
 }

@@ -94,8 +94,8 @@ func TestModInfo_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 			shown := out.String() + err.Error()
 			var netErr *registry.NetworkError
 			if errors.As(err, &netErr) {
-				shown += netErr.UserFriendlyError()
-				assert.Contains(t, shown, "Cannot reach registry (https://xxxxx@registry.invalid)")
+				shown += netErr.Help()
+				assert.Contains(t, shown, "registry: https://xxxxx@registry.invalid")
 			}
 			assert.NotContains(t, shown, flagSecret)
 		})
@@ -122,8 +122,8 @@ func TestModInfo_NormalizesRegistryFlagBeforeUse(t *testing.T) {
 			registryFlag = " \t" + registryURL + "\n"
 			t.Cleanup(func() { registryFlag = oldRegistry })
 
-			infoJSON = true
-			t.Cleanup(func() { infoJSON = false })
+			infoFormat = "json"
+			t.Cleanup(func() { infoFormat = "text" })
 			var out bytes.Buffer
 			infoCmd.SetOut(&out)
 

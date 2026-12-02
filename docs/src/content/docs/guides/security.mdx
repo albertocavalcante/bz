@@ -28,7 +28,7 @@ The `bz audit` command scans your dependencies for known security vulnerabilitie
 bz audit
 
 # Output as JSON (for CI/CD integration)
-bz audit --json
+bz audit --format=json
 
 # Filter by severity
 bz audit --severity=high       # Only high and critical
@@ -55,7 +55,7 @@ Error: 1 of 3 direct dependencies was unmatchable (use --allow-unchecked to acce
 
 A module is also unmatchable when the registry has no `source.json` for its version, when its `bazel_dep` has no version, or when it is overridden by `archive_override`, `git_override`, `local_path_override`, `multiple_version_override`, or any override that names a `registry`. Under `multiple_version_override`, Bazel gives each dependent the lowest allowed version at or above its own, and several versions can be built at once, so no single version describes the module. A module pinned by `single_version_override(version = ...)` is queried at the pinned version, the one Bazel uses. Each queried module is listed with the repository and tag sent to OSV: OSV matches the repository name case-sensitively and answers an unknown tag as if it were clean, so check them when a module you expect findings for comes back empty. A module whose `source.json` lookup or OSV query fails is listed under `Failed`. bz reads `source.json` from the registry set by `--registry` or `BZ_REGISTRY`, or the BCR.
 
-Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
+Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--format=json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 ### Severity
 
@@ -87,7 +87,7 @@ Suggested fixes:
 Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
 
-With `--json`, each finding has `fixed`, and `--fix` adds a `fixes` array with `module`, `version`, `target`, `command`, `note` and `problem`.
+With `--format=json`, each finding has `fixed`, and `--fix` adds a `fixes` array with `module`, `version`, `target`, `command`, `note` and `problem`.
 
 ### Ecosystem Mapping
 
@@ -120,7 +120,7 @@ This only finds records for modules whose name equals the upstream package name,
 
 ### CI/CD Integration
 
-The job fails whenever vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable. Use a published release candidate tag from [GitHub Releases](https://github.com/albertocavalcante/bz/releases).
+The job fails whenever vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable. Replace `<version>` with a release from [GitHub Releases](https://github.com/albertocavalcante/bz/releases) that has `--format`.
 
 ```yaml
 # GitHub Actions example
@@ -130,7 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install bz
-        run: go install github.com/albertocavalcante/bz@v0.1.0-rc.1
+        run: go install github.com/albertocavalcante/bz@<version>
       - name: Security audit
         run: bz audit --severity=high
 ```
@@ -141,7 +141,7 @@ Adding `--allow-unchecked` lets the job pass while some dependencies remain unma
 # GitLab CI example
 security_scan:
   script:
-    - bz audit --json > audit-report.json
+    - bz audit --format=json > audit-report.json
   artifacts:
     reports:
       security: audit-report.json
@@ -150,7 +150,7 @@ security_scan:
 
 ### JSON Output Schema
 
-From the same project (`bz audit --json --allow-unchecked`):
+From the same project (`bz audit --format=json --allow-unchecked`):
 
 ```json
 {
@@ -517,10 +517,10 @@ jobs:
           go-version: '1.26'
 
       - name: Install bz
-        run: go install github.com/albertocavalcante/bz@v0.1.0-rc.1
+        run: go install github.com/albertocavalcante/bz@<version>  # a release that has --format
 
       - name: Vulnerability scan
-        run: bz audit --json > audit-report.json
+        run: bz audit --format=json > audit-report.json
 
       - name: License compliance
         if: ${{ !cancelled() }}

@@ -29,7 +29,7 @@ bazel_dep(name = "gazelle", version = "0.38.0", dev_dependency = True)
 	t.Chdir(tmpDir)
 
 	// Reset flags for test isolation
-	listJSON = false
+	listFormat = "text"
 
 	// Execute command
 	var stdout bytes.Buffer
@@ -57,8 +57,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	t.Chdir(tmpDir)
 
 	// Set JSON flag
-	listJSON = true
-	defer func() { listJSON = false }()
+	listFormat = "json"
+	defer func() { listFormat = "text" }()
 
 	var stdout bytes.Buffer
 	listCmd.SetOut(&stdout)
@@ -77,7 +77,7 @@ func TestListCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	listJSON = false
+	listFormat = "text"
 
 	err := listCmd.RunE(listCmd, []string{})
 	require.Error(t, err)
@@ -93,7 +93,7 @@ func TestListCmd_EmptyDependencies(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	listJSON = false
+	listFormat = "text"
 
 	var stdout bytes.Buffer
 	listCmd.SetOut(&stdout)
@@ -122,10 +122,10 @@ local_path_override(module_name = "gazelle", path = "../gz")
 	t.Cleanup(func() {
 		lipgloss.SetColorProfile(profile)
 		listAll = false
-		listJSON = false
+		listFormat = "text"
 		listCmd.SetOut(os.Stdout)
 	})
-	listJSON = false
+	listFormat = "text"
 	const fullStart = "demo (1.0.0)\n\nDependencies:\n  rules_go  0.50.0\n"
 	const fullRest = " [deps/extra.MODULE.bazel]\n\n" +
 		"Extensions:\n  go  @rules_go//go:extensions.bzl (dev) [deps/extra.MODULE.bazel]\n\n" +
@@ -202,7 +202,7 @@ include("//deps:extra.MODULE.bazel")
 			})
 
 			listAll = false
-			listJSON = false
+			listFormat = "text"
 			var out bytes.Buffer
 			listCmd.SetOut(&out)
 			t.Cleanup(func() { listCmd.SetOut(os.Stdout) })
@@ -216,7 +216,7 @@ include("//deps:extra.MODULE.bazel")
 func TestListCmd_EmptyFullTable(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": ""})
 	listAll = true
-	listJSON = false
+	listFormat = "text"
 	var out bytes.Buffer
 	listCmd.SetOut(&out)
 	t.Cleanup(func() {
@@ -240,7 +240,7 @@ func TestListCmd_ShowsTextFirstVersionsAsWritten(t *testing.T) {
 			includeWorkspace(t, files)
 			var out bytes.Buffer
 			listCmd.SetOut(&out)
-			listJSON, listAll = false, false
+			listFormat, listAll = "text", false
 			t.Cleanup(func() { listCmd.SetOut(os.Stdout) })
 
 			require.NoError(t, listCmd.RunE(listCmd, nil))

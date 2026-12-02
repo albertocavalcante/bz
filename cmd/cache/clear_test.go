@@ -11,6 +11,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 )
 
 // resetClearCmd resets the clear command state for testing.
@@ -23,14 +25,14 @@ func resetClearCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.Flags().BoolVar(&clearJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(cmd, &clearFormat)
 	cmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
 	cmd.Flags().StringVar(&clearCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
 func TestClearCmd_Help(t *testing.T) {
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -51,7 +53,7 @@ func TestClearCmd_EmptyCache(t *testing.T) {
 	modulesDir := filepath.Join(cacheDir, "modules")
 	require.NoError(t, os.MkdirAll(modulesDir, 0o755))
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -77,7 +79,7 @@ func TestClearCmd_WithModules(t *testing.T) {
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "gazelle"))
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -103,13 +105,13 @@ func TestClearCmd_JSONOutput(t *testing.T) {
 	// Create some mock cache entries
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -126,7 +128,7 @@ func TestClearCmd_JSONOutput(t *testing.T) {
 func TestClearCmd_NonExistentCache(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "nonexistent")
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -145,7 +147,7 @@ func TestClearCmd_NoForce(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -172,7 +174,7 @@ func TestClearCmd_SpecificModule(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	cmd := resetClearCmd()
 
@@ -204,7 +206,7 @@ func TestClearCmd_ModuleNotInTheCacheIsAnErrorAndClearsNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			clearJSON, clearForce = false, false
+			clearFormat, clearForce = "text", false
 			cmd := resetClearCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
@@ -221,7 +223,7 @@ func TestClearCmd_ModuleNotInTheCacheIsAnErrorAndClearsNothing(t *testing.T) {
 
 func TestClearCmd_NamedModuleWithNoCacheAtAll(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "nonexistent")
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -238,7 +240,7 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -254,7 +256,7 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 func TestClearCmd_ANameGivenTwiceIsClearedAndCountedOnce(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -286,7 +288,7 @@ func TestClearCmd_AFailedRemovalIsAnErrorAndIsNotCounted(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "gazelle")
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -304,7 +306,7 @@ func TestClearCmd_EveryRemovalFailing(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "rules_go")
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
@@ -317,11 +319,11 @@ func TestClearCmd_AFailedRemovalInJSONModeIsReportedAndFails(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "gazelle")
-	clearJSON, clearForce = false, false
+	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--format=json"})
 
 	err := cmd.Execute()
 

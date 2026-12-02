@@ -109,22 +109,12 @@ func (r *Result) RegistryModules() []graph.ModuleKey {
 
 // Run resolves the MODULE.bazel at f.Path.
 func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
-	reg, err := registry.New(opts.RegistryURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid registry: %w", err)
-	}
-	resolverURL, cacheDir, err := resolverRegistry(opts.Command, opts.ExplicitRegistry, reg, opts.RegistryURL)
+	resolverURL, cacheDir, resolveOpts, err := baseOptions(opts)
 	if err != nil {
 		return nil, err
 	}
-
-	client := registry.NewHTTPClient(opts.RedirectHelp)
-	resolveOpts := []gobzlmod.Option{
-		gobzlmod.WithHTTPClient(client),
-		gobzlmod.WithTimeout(client.Timeout),
-		gobzlmod.WithRegistries(resolverURL),
-		gobzlmod.WithRegistryTrace(),
-		gobzlmod.WithUnfetchedSourceOverrides(),
+	if err := offlineOverrideRegistry(opts.Command, f); err != nil {
+		return nil, err
 	}
 	if opts.IncludeDev {
 		resolveOpts = append(resolveOpts, gobzlmod.WithDevDeps())
@@ -160,13 +150,52 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 		if yanked := (*gobzlmod.YankedVersionsError)(nil); errors.As(err, &yanked) {
 			return nil, yankedError(yanked, opts.AllowYankedFlag)
 		}
-		return nil, resolveError(err, f, opts.RegistryURL, resolverURL, cacheDir)
+		return nil, resolveError(err, f, f.Path, opts.RegistryURL, resolverURL, cacheDir)
 	}
 	return &Result{
 		ResolutionList: list,
 		FromCache:      cacheDir != "",
 		BazelNote:      bazelNote,
 		resolverURL:    resolverURL,
+	}, nil
+}
+
+// RunModule resolves a module, given as name and version, as the only
+// dependency of a module that declares nothing else: the way a project that
+// depends on it resolves, so its own overrides and dev dependencies do not
+// apply, as Bazel ignores them in non-root modules. No Bazel release takes
+// part. Of opts, only the registry fields are used.
+func RunModule(ctx context.Context, m graph.ModuleKey, opts Options) (*Result, error) {
+	resolverURL, cacheDir, resolveOpts, err := baseOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	root := fmt.Sprintf("module(name = \"bz_requested_module\")\nbazel_dep(name = %q, version = %q)\n", m.Name, m.Version)
+	list, err := gobzlmod.Resolve(ctx, gobzlmod.ContentSource(root), resolveOpts...)
+	if err != nil {
+		return nil, resolveError(err, nil, "the requested module "+m.Name+"@"+m.Version, opts.RegistryURL, resolverURL, cacheDir)
+	}
+	return &Result{ResolutionList: list, FromCache: cacheDir != "", resolverURL: resolverURL}, nil
+}
+
+// baseOptions picks the registry the resolver reads, which in offline mode
+// can be bz's cache, and the go-bzlmod options every resolution shares.
+func baseOptions(opts Options) (resolverURL, cacheDir string, resolveOpts []gobzlmod.Option, err error) {
+	reg, err := registry.New(opts.RegistryURL)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("invalid registry: %w", err)
+	}
+	resolverURL, cacheDir, err = resolverRegistry(opts.Command, opts.ExplicitRegistry, reg, opts.RegistryURL)
+	if err != nil {
+		return "", "", nil, err
+	}
+	client := registry.NewHTTPClient(opts.RedirectHelp)
+	return resolverURL, cacheDir, []gobzlmod.Option{
+		gobzlmod.WithHTTPClient(client),
+		gobzlmod.WithTimeout(client.Timeout),
+		gobzlmod.WithRegistries(resolverURL),
+		gobzlmod.WithRegistryTrace(),
+		gobzlmod.WithUnfetchedSourceOverrides(),
 	}, nil
 }
 
@@ -310,6 +339,46 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 	return fileURL(dir), dir, nil
 }
 
+// offlineOverrideRegistry refuses, in offline mode, an override that names a
+// remote registry: bz's cache stands in only for the default registry, so
+// resolving would read the override's registry over the network. A file
+// registry is read as usual.
+func offlineOverrideRegistry(command string, f *module.File) error {
+	if offline, err := cli.EffectivelyOffline(); err != nil || !offline {
+		return err
+	}
+	ov, ok := remoteOverrideRegistry(f)
+	if !ok {
+		return nil
+	}
+	err := cli.CheckOfflineAllowed(command)
+	if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
+		offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
+			ov.Module, httpclient.DisplayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+		if strings.TrimSuffix(ov.Registry, "/") == registry.DefaultBCR {
+			offline.Description += " since bz's cache serves the default registry only when no override names it,"
+		}
+	}
+	return err
+}
+
+// remoteOverrideRegistry returns the first override in f that names a remote
+// registry; requested modules (f nil) have none.
+func remoteOverrideRegistry(f *module.File) (module.Override, bool) {
+	if f == nil {
+		return module.Override{}, false
+	}
+	for _, ov := range f.ToSummary().Overrides {
+		if ov.Registry == "" {
+			continue
+		}
+		if reg, err := registry.New(ov.Registry); err == nil && reg.Type() != registry.TypeFile {
+			return ov, true
+		}
+	}
+	return module.Override{}, false
+}
+
 // fileURL is the file:// URL the resolver reads path from. A UNC path
 // \\server\share\dir, which registry.New makes only on Windows, becomes
 // file://server/share/dir, the form go-bzlmod and Bazel read as a share.
@@ -325,9 +394,9 @@ func fileURL(path string) string {
 // lacks a file names the module and the file; a module file the resolver
 // cannot read statically says so; a registry URL it refuses is located;
 // anything else is the resolver's error, which shows registry URLs without
-// credentials, query or fragment.
-func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir string) error {
-	modulePath := f.Path
+// credentials, query or fragment. modulePath names what was resolved: the
+// MODULE.bazel at f.Path, or requested modules when f is nil.
+func resolveError(err error, f *module.File, modulePath, registryURL, resolverURL, cacheDir string) error {
 	shown := httpclient.DisplayURL(registryURL)
 	var regErr *gobzlmod.RegistryError
 	if errors.As(err, &regErr) && regErr.ModuleName != "" {
@@ -373,18 +442,24 @@ func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir 
 			"help: bz reads module files without evaluating Starlark; write the arguments of module(), bazel_dep() "+
 			"and override calls as literals, in calls at the top level of the file", modulePath, cause)
 	}
-	return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
-		"help: check that the registry is reachable; offline, bz reads its cache instead (--offline)",
-		modulePath, cause)
+	help := "check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+	if ov, ok := remoteOverrideRegistry(f); ok {
+		// Offline mode refuses an override's registry, so it is no way out.
+		help = fmt.Sprintf("check that the registries are reachable, including %s, which the %s_override at %s names",
+			httpclient.DisplayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+	}
+	return fmt.Errorf("cannot resolve the dependencies in %s: %s\nhelp: %s", modulePath, cause, help)
 }
 
 // registryURLHelp says where to fix a registry URL the resolver refuses:
 // the override in MODULE.bazel that names it, or else bz's own registry
 // setting, which bz checks less strictly.
 func registryURLHelp(f *module.File, url string) string {
-	for _, ov := range f.ToSummary().Overrides {
-		if ov.Registry == url {
-			return fmt.Sprintf("fix the registry attribute of the %s_override at %s", ov.Type, ov.Location(filepath.Base(f.Path)))
+	if f != nil {
+		for _, ov := range f.ToSummary().Overrides {
+			if ov.Registry == url {
+				return fmt.Sprintf("fix the registry attribute of the %s_override at %s", ov.Type, ov.Location(filepath.Base(f.Path)))
+			}
 		}
 	}
 	return "fix the registry URL in --registry, BZ_REGISTRY or your bz configuration"

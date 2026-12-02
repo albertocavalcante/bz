@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,15 +9,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/albertocavalcante/go-bzlmod/graph"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/coord"
-	"github.com/albertocavalcante/bz/internal/depgraph"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -26,7 +29,7 @@ import (
 
 var (
 	downloadAll      bool
-	downloadJSON     bool
+	downloadFormat   string
 	downloadRegistry string
 	downloadCacheDir string
 )
@@ -45,6 +48,12 @@ Bazel's built-in bazel_tools requires when bz knows the Bazel release
 (USE_BAZEL_VERSION or .bazelversion). A module an override takes from
 elsewhere is skipped.
 
+Each named module is resolved as a project that depends on it alone would
+resolve it, and every module file that reads from the registry is
+downloaded; its own overrides and dev dependencies do not apply, as in Bazel.
+A module named without a version is taken at its newest version that is not
+yanked.
+
 Use --all to download ALL modules from the registry (warning: this can be very large).
 
 Examples:
@@ -59,7 +68,7 @@ Examples:
 
 func configureDownloadCmd() {
 	downloadCmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
-	downloadCmd.Flags().BoolVar(&downloadJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(downloadCmd, &downloadFormat)
 	downloadCmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
 	downloadCmd.Flags().StringVar(&downloadCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(downloadCmd)
@@ -136,7 +145,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to list modules from registry: %w", err)
 		}
 
-		if !downloadJSON {
+		if downloadFormat != cmdutil.FormatJSON {
 			fmt.Fprintf(out, "Downloading ALL %d modules from registry (this may take a while)...\n\n", len(modules))
 		}
 
@@ -158,7 +167,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			}
 		}
 	} else if len(args) > 0 {
-		// Download specified modules
+		// What a project that depends on these modules reads from the
+		// registry.
+		var requested []graph.ModuleKey
 		for _, arg := range args {
 			name, version, err := modulearg.ParseStrict(arg, false)
 			if err != nil {
@@ -178,12 +189,29 @@ func runDownload(cmd *cobra.Command, args []string) error {
 					return fmt.Errorf("no available versions for %s", name)
 				}
 			}
-			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: version})
+			// Bazel reads a version from the registry by its normalized form.
+			requested = append(requested, graph.ModuleKey{Name: name, Version: registry.NormalizeVersion(version)})
 		}
 		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
 			return err
 		}
-		modulesToDownload = resolveTransitiveDeps(ctx, reg, modulesToDownload)
+		// Each module resolves on its own, as in a project that depends on
+		// it alone, so two that need different compatibility levels of a
+		// module are both cached; every resolution runs before any download.
+		var keys []graph.ModuleKey
+		for _, m := range requested {
+			resolved, err := resolve.RunModule(ctx, m, downloadResolveOptions(cmd, registryURL))
+			if err != nil {
+				return err
+			}
+			keys = append(keys, resolved.RegistryModules()...)
+		}
+		slices.SortFunc(keys, func(a, b graph.ModuleKey) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version))
+		})
+		for _, key := range slices.Compact(keys) {
+			modulesToDownload = append(modulesToDownload, moduleVersion{name: key.Name, version: key.Version})
+		}
 	} else {
 		// No args: every module file an offline resolution of MODULE.bazel
 		// reads from this registry.
@@ -194,14 +222,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
 			return err
 		}
-		resolved, err := resolve.Run(ctx, f, resolve.Options{
-			Command:          "cache download",
-			RegistryURL:      registryURL,
-			ExplicitRegistry: cmd.Flags().Changed("registry") || cli.GetRegistry() != "",
-			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
-				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-			IncludeDev: true,
-		})
+		opts := downloadResolveOptions(cmd, registryURL)
+		opts.IncludeDev = true
+		resolved, err := resolve.Run(ctx, f, opts)
 		if err != nil {
 			return err
 		}
@@ -218,13 +241,13 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			}
 			seen[name] = true
 			overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(ov))
 			}
 		}
 
 		if len(modulesToDownload) == 0 {
-			if downloadJSON {
+			if downloadFormat == cmdutil.FormatJSON {
 				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir, Overridden: overridden})
 			}
 			if len(overridden) > 0 {
@@ -256,19 +279,19 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			result.Failed++
 			label := mv.label()
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", label, err))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "  %s %s: %v\n", errorIcon(), label, err)
 			}
 		} else {
 			result.Downloaded++
 			result.Modules = append(result.Modules, fmt.Sprintf("%s@%s", mv.name, mv.version))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "  %s Downloaded %s@%s\n", successIcon(), mv.name, mv.version)
 			}
 		}
 	}
 
-	if downloadJSON {
+	if downloadFormat == cmdutil.FormatJSON {
 		if err := printDownloadJSON(out, result); err != nil {
 			return err
 		}
@@ -312,20 +335,15 @@ func (mv moduleVersion) label() string {
 	return fmt.Sprintf("%q@%q", mv.name, mv.version)
 }
 
-// resolveTransitiveDeps resolves all transitive dependencies for the given modules.
-func resolveTransitiveDeps(ctx context.Context, reg registry.Registry, initial []moduleVersion) []moduleVersion {
-	refs := make([]depgraph.ModuleRef, 0, len(initial))
-	for _, mv := range initial {
-		refs = append(refs, depgraph.ModuleRef{Name: mv.name, Version: mv.version})
+// downloadResolveOptions says where download resolves from.
+func downloadResolveOptions(cmd *cobra.Command, registryURL string) resolve.Options {
+	return resolve.Options{
+		Command:          "cache download",
+		RegistryURL:      registryURL,
+		ExplicitRegistry: cmd.Flags().Changed("registry") || cli.GetRegistry() != "",
+		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
+			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
 	}
-
-	resolved := depgraph.ResolveTransitive(ctx, reg, refs)
-	result := make([]moduleVersion, 0, len(resolved))
-	for _, ref := range resolved {
-		result = append(result, moduleVersion{name: ref.Name, version: ref.Version})
-	}
-
-	return result
 }
 
 // downloadModule downloads a single module version to the cache. Name and

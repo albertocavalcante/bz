@@ -14,8 +14,7 @@ These flags are available for all commands:
 | Flag | Description |
 |------|-------------|
 | `--no-color` | Disable colored output (auto-detected when not a TTY) |
-| `--offline` | Disable all network access, use cache only |
-| `--prefer-offline` | Prefer cached data, fallback to network if needed |
+| `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
 | `--registry <url>` | Override the default registry URL |
 | `-h`, `--help` | Show help for any command |
 | `--version` | Show version information (on the root command; `bz version` also works) |
@@ -23,7 +22,7 @@ These flags are available for all commands:
 ```bash
 bz mod info rules_go --no-color  # no ANSI colors
 bz mod list --offline            # cache only
-bz mod outdated --prefer-offline # cache first
+bz mod outdated --offline=false  # online even if BZ_OFFLINE=1
 bz mod search --registry=https://my.registry rules_go
 ```
 
@@ -138,13 +137,15 @@ List dependencies in MODULE.bazel.
 ```bash
 bz mod list
 bz mod list --all     # include extensions, overrides, toolchains
-bz mod list --json
+bz mod list --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
 | `-a`, `--all` | Show all contents (extensions, overrides, etc.) |
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
+
+`--format=json` always lists every section, so it does not take `--all`.
 
 **JSON output format:**
 ```json
@@ -167,21 +168,21 @@ bz mod list --json
 
 `dev_dependency` appears only on development dependencies.
 
-**`include()` support:** commands that read MODULE.bazel follow `include("//pkg:name.MODULE.bazel")` calls of the root module, so dependencies and overrides declared in included files are listed in evaluation order. Included files are resolved inside the workspace (symlinks cannot leave it) and must end in `.MODULE.bazel`; `module()` cannot appear in them, include cycles are errors, and depth, file count and size are bounded. Any include failure stops the command with one error naming the `include()` call and the file. When a dependency comes from an included file, `bz mod list` adds a `FILE` column and `--json` adds `"declared_in"` (omitted for the root file). `bz mod rm` and `bz mod update` edit the file that declares the dependency (root or included), touching only that statement or version literal, and name the file for edits outside the root; `update` computes every file's new content first and writes them together. `bz mod add` always appends to the root MODULE.bazel and refuses a module that is already declared in any included file. Two `bazel_dep` calls that use the same repo name (the `repo_name`, or the module name when it is not set) are an error wherever they are declared, as in Bazel; including a file twice triggers it too, and the error names both locations. A module declared in more than one file under different repo names is refused by `rm` and `update` until the duplicate is removed by hand.
+**`include()` support:** commands that read MODULE.bazel follow `include("//pkg:name.MODULE.bazel")` calls of the root module, so dependencies and overrides declared in included files are listed in evaluation order. Included files are resolved inside the workspace (symlinks cannot leave it) and must end in `.MODULE.bazel`; `module()` cannot appear in them, include cycles are errors, and depth, file count and size are bounded. Any include failure stops the command with one error naming the `include()` call and the file. When a dependency comes from an included file, `bz mod list` adds a `FILE` column and `--format=json` adds `"declared_in"` (omitted for the root file). `bz mod rm` and `bz mod update` edit the file that declares the dependency (root or included), touching only that statement or version literal, and name the file for edits outside the root; `update` computes every file's new content first and writes them together. `bz mod add` always appends to the root MODULE.bazel and refuses a module that is already declared in any included file. Two `bazel_dep` calls that use the same repo name (the `repo_name`, or the module name when it is not set) are an error wherever they are declared, as in Bazel; including a file twice triggers it too, and the error names both locations. A module declared in more than one file under different repo names is refused by `rm` and `update` until the duplicate is removed by hand.
 
 ### `bz mod info`
 
-Show information about a module from the registry. Without a version it shows the module's metadata, how many versions the registry lists and the five newest, with yank reasons; `--json` includes every version. Text from the registry is printed with control and invisible formatting characters escaped.
+Show information about a module from the registry. Without a version it shows the module's metadata, how many versions the registry lists and the five newest, with yank reasons; `--format=json` includes every version. Text from the registry is printed with control and invisible formatting characters escaped.
 
 ```bash
 bz mod info rules_go            # show metadata and the five newest versions
 bz mod info rules_go@0.50.1     # show specific version details
-bz mod info rules_go --json     # include every version
+bz mod info rules_go --format=json  # include every version
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 ### `bz mod update`
 
@@ -265,12 +266,12 @@ top-level `failed` field, and each failed entry has an `error` field.
 
 ```bash
 bz mod outdated
-bz mod outdated --json
+bz mod outdated --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **Example output:**
 ```
@@ -291,12 +292,14 @@ bz mod search rules_go --registry=https://mirror.example.com
 bz mod search python --registry=/path/to/registry
 bz mod search protobuf -v --registry=/path   # show version info
 bz mod search grpc -n 5 --registry=/path     # limit to 5 results
+bz mod search grpc --format=json --registry=/path
 ```
 
 | Flag | Description |
 |------|-------------|
 | `-v`, `--verbose` | Show the latest version (and homepage, when the registry has one) of each result |
 | `-n`, `--limit` | Maximum number of results (default: 20) |
+| `--format` | Output format: `text` (default) or `json` |
 
 Matching is fuzzy on module names. Results are sorted exact match first, then prefix matches, then alphabetically. See [`bz mod search`](/bz/cli/mod-search/).
 
@@ -332,11 +335,10 @@ resolves it: minimal version selection with your overrides, the same
 resolution `bz sbom` uses.
 
 ```bash
-bz mod graph                       # ASCII tree output
+bz mod graph                       # text tree, as bazel mod graph prints it
 bz mod graph --format=dot          # Graphviz DOT format
 bz mod graph --format=mermaid      # Mermaid diagram
 bz mod graph --format=json         # JSON structure
-bz mod graph --json                # shortcut for --format=json
 bz mod graph --depth=2             # limit depth
 bz mod graph --ignore-dev-dependency  # without your dev_dependency modules
 bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencies
@@ -344,8 +346,7 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 
 | Flag | Description |
 |------|-------------|
-| `--format` | Output format: `ascii` (default), `dot`, `json`, `mermaid` |
-| `--json` | Shortcut for `--format=json` |
+| `--format` | Output format: `text` (default, the tree `bazel mod graph` prints), `json`, `dot` (Graphviz) or `mermaid` |
 | `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
 | `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
@@ -384,7 +385,7 @@ children, a note names it, and other modules may be shown at lower versions
 than Bazel selects. Which `bazel_tools` dependencies take part, the offline
 cache and registry errors work as for [`bz sbom`](/bz/guides/security/#which-modules-are-listed).
 
-**Example ASCII output:**
+**Example text output:**
 ```
 my_project
 ├── rules_go@0.50.1
@@ -405,12 +406,12 @@ Display statistics about module dependencies.
 
 ```bash
 bz mod stats
-bz mod stats --json
+bz mod stats --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **Example output:**
 ```
@@ -452,14 +453,14 @@ graph [`bz mod graph`](#bz-mod-graph) shows: selected versions, overrides and
 ```bash
 bz mod why protobuf                # why is protobuf included?
 bz mod why protobuf --all          # also longer paths, up to 100
-bz mod why protobuf --json
+bz mod why protobuf --format=json
 bz mod why protobuf --ignore-dev-dependency  # not through your dev_dependency modules
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--all` | Show all paths, up to 100 (default: shortest paths only) |
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
@@ -487,7 +488,7 @@ not found the command cannot rule it out and exits 1 saying so.
 
 A module that is not a dependency is an error: the command prints a message
 with a "did you mean" suggestion from the resolved modules and exits 1. With
-`--json` it still prints the document (`"found": false`) first. A module that
+`--format=json` it still prints the document (`"found": false`) first. A module that
 the registry cannot serve fails the resolution, as in Bazel, so no answer is
 given from a partial graph.
 
@@ -501,7 +502,7 @@ Scan dependencies for security vulnerabilities using the [OSV](https://osv.dev/)
 
 ```bash
 bz audit                         # query each module's upstream GitHub repository at its tag
-bz audit --json                  # output as JSON
+bz audit --format=json           # output as JSON
 bz audit --severity=high         # only high/critical vulnerabilities
 bz audit --fix                   # suggest registry versions that fix the findings
 bz audit --ecosystem=Go          # query every module as a Go package named after the module
@@ -510,7 +511,7 @@ bz audit --allow-unchecked       # do not fail on unmatchable modules
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--severity` | Minimum severity to report: `critical`, `high`, `medium`, `low` |
 | `--fix` | Add a `Fixed In` column and suggest, per module, the lowest registry version none of the findings affect (reads the registry) |
 | `--ecosystem` | OSV ecosystem to query for every module, using the module name as the package name; validated against OSV's list as of 2026-11-24 (e.g., `Go`, `PyPI`, `crates.io`, `npm`, `Maven`) |
@@ -536,7 +537,7 @@ Suggested fixes:
 Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
 
-Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
+Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--format=json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 The command returns a non-zero exit code if vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable (see above).
 
@@ -546,7 +547,7 @@ Display license information for all dependencies.
 
 ```bash
 bz mod licenses                          # list all licenses
-bz mod licenses --json                   # output as JSON
+bz mod licenses --format=json            # output as JSON
 bz mod licenses --summary                # show license counts only
 bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
 bz mod licenses --check --allow=MIT,Apache-2.0
@@ -554,7 +555,7 @@ bz mod licenses --check --allow=MIT,Apache-2.0
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--summary` | Show license summary only |
 | `--check` | Check licenses against policy (requires `--allow` or `--deny`) |
 | `--allow` | Comma-separated list of allowed licenses |
@@ -597,10 +598,10 @@ on it with `overridden: source not from the registry`, even with
 `overridden_accepted` say how many were let through.
 A `single_version_override` that sets `version` is looked up at that version.
 
-In `--json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
+With `--format=json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
 
-`--json` combines with `--summary` and `--check`. Every document has
-`summary`, `unchecked` and `overridden`. `--summary --json` omits `modules`. `--check --json`
+`--format=json` combines with `--summary` and `--check`. Every document has
+`summary`, `unchecked` and `overridden`. `--summary --format=json` omits `modules`. `--check --format=json`
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
 through by `--allow-unknown`), `overridden_accepted` (overridden modules let
 through by `--allow-overridden`) and `violations`. A failed check still prints the
@@ -645,7 +646,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 
 | Flag | Description |
 |------|-------------|
-| `--format` | Output format: `spdx` (default), `cyclonedx` |
+| `--format` | SBOM format: `spdx` (SPDX 2.3 JSON, the default) or `cyclonedx` (CycloneDX 1.4 JSON) |
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
 | `--include-dev` | Include the root module's `dev_dependency` modules (default: false: an SBOM describes what ships, so unlike `bz mod graph` it leaves them out) |
@@ -678,7 +679,7 @@ release (`USE_BAZEL_VERSION` or `.bazelversion`). That is what offline
 `bz mod graph`, `bz mod why` and `bz sbom` read from the cache. A module that an
 override takes from elsewhere (`git_override`, `archive_override`,
 `local_path_override`, or an override that names its own `registry`) is not
-cached; it is listed as skipped, in `overridden` (`"name (kind)"`) in `--json`,
+cached; it is listed as skipped, in `overridden` (`"name (kind)"`) with `--format=json`,
 and counted neither as a download nor as a failure. If nothing is left to
 download the command prints `Nothing to download: ...` instead of "No
 dependencies found". A module the registry cannot serve, or a `bazel_dep`
@@ -686,12 +687,19 @@ without a version that no override supplies, fails the command before anything
 is written, as it fails Bazel's resolution. Resolving needs the registry, so
 this mode does not run offline.
 
-With module arguments, each module and the versions its dependencies declare
-are downloaded through the registry.
+With module arguments, the command resolves each named module as a project
+that depends on it alone would, and caches every module file those
+resolutions read from the registry, so modules that need different
+compatibility levels of a dependency are all cached. Their own overrides and
+`dev_dependency` modules do not apply, as Bazel ignores them in modules other
+than the root, and
+`bazel_tools`' modules are not included. A module named without a version is
+taken at its newest version that is not yanked. A module the registry cannot
+serve fails the command before anything is written.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
-`--json` modes. A `source.json` that is missing is skipped; any other
-`source.json` error fails the module. In `--json` output `modules` is `[]`,
+JSON output. A `source.json` that is missing is skipped; any other
+`source.json` error fails the module. In JSON output `modules` is `[]`,
 never `null`, when nothing was downloaded.
 
 ```bash
@@ -704,7 +712,7 @@ bz cache download --all              # cache ALL modules (large!)
 | Flag | Description |
 |------|-------------|
 | `--all` | Download ALL modules from registry (warning: very large) |
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--registry` | Registry URL to download from |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
@@ -714,13 +722,13 @@ Show statistics about the local module cache.
 
 ```bash
 bz cache stats
-bz cache stats --json
+bz cache stats --format=json
 bz cache stats --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
@@ -738,13 +746,13 @@ Check that cached `MODULE.bazel` files are readable and parseable across exact d
 
 ```bash
 bz cache verify
-bz cache verify --json
+bz cache verify --format=json
 bz cache verify --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
@@ -758,7 +766,7 @@ Verifying cache for MODULE.bazel dependencies...
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
-A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--json` reports skipped modules in `skipped` and `skipped_modules`.
+A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`.
 
 Returns non-zero exit code if cache is incomplete.
 
@@ -770,7 +778,7 @@ Clear the local module cache.
 bz cache clear                   # clear all (with confirmation)
 bz cache clear --force           # skip confirmation
 bz cache clear rules_go          # clear specific module
-bz cache clear --json
+bz cache clear --force --format=json
 ```
 
 A module you name that is not in the cache is an error and nothing is cleared (`cannot clear "nosuch": not in the cache at ...`), so a success message always means something was removed.
@@ -778,7 +786,7 @@ A module you name that is not in the cache is an error and nothing is cleared (`
 | Flag | Description |
 |------|-------------|
 | `-f`, `--force` | Skip confirmation prompt |
-| `--json` | Output as JSON. Modules that could not be removed are listed under `failed`, and the exit status is 1 |
+| `--format` | Output format: `text` (default) or `json`; `json` cannot prompt, so clearing needs `--force`. With `json`, modules that could not be removed are listed under `failed`, and the exit status is 1 |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 ---
@@ -791,12 +799,12 @@ Check Bazel/bzlmod setup and diagnose common issues.
 
 ```bash
 bz doctor
-bz doctor --json
+bz doctor --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **Checks performed:**
 - Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the last line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazelisk still downloads and runs the release that `.bazelversion` and `.bazeliskrc` select, and Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless.
@@ -806,7 +814,7 @@ bz doctor --json
 - Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Each `--config` is expanded in place, and so is the host's config when `--enable_platform_specific_config` is set; other config-scoped lines and other commands' lines do not count. The message names the deciding file and line, and the `--config` that pulled it in. Reading stops after 100,000 options or 10,000 imports, and expansion after 100,000 options. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a config the workspace files do not define (by `--config` or for the host platform) after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
 - Registry connectivity (skipped in offline mode or when the configuration is invalid)
 
-Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
+Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--format=json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
 
 **Example output:**
 ```
@@ -829,12 +837,14 @@ Test registry connectivity.
 ```bash
 bz registry ping                       # check default BCR
 bz registry ping https://my.registry   # check specific registry
-bz registry ping --json
+bz registry ping --format=json
 ```
+
+The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check appends `/bazel_registry.json` to it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 ### `bz tui`
 
@@ -894,12 +904,12 @@ Print version information.
 
 ```bash
 bz version
-bz version --json
+bz version --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **JSON output:**
 ```json
@@ -927,8 +937,7 @@ Commands that perform checks (`audit`, `cache verify`, `mod licenses --check`) r
 
 | Variable | Description |
 |----------|-------------|
-| `BZ_OFFLINE` | Enable offline mode (`1`, `true`, `yes` or `on`; `0`, `false`, `no`, `off` or empty turn it off; any other value is an error) |
-| `BZ_PREFER_OFFLINE` | Enable prefer-offline mode |
+| `BZ_OFFLINE` | `1`, `true`, `yes` or `on` selects offline mode; `0`, `false`, `no` or `off` forces online mode, overriding config files; empty is unset; any other value is an error |
 | `BZ_REGISTRY` | Default registry URL |
 | `BZ_CACHE_DIR` | Cache directory path |
 | `BZ_DISABLE_COMMANDS` | Disable specific commands (comma-separated) |

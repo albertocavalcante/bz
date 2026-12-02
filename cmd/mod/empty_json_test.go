@@ -45,9 +45,9 @@ func TestEmptyWorkspace_JSONAndText(t *testing.T) {
 
 				args := append([]string{}, tt.args...)
 				if asJSON {
-					args = append(args, "--json")
+					args = append(args, "--format=json")
 				}
-				t.Cleanup(func() { outdatedJSON, licensesJSON = false, false })
+				t.Cleanup(func() { outdatedFormat, licensesFormat = "text", "text" })
 
 				var stdout bytes.Buffer
 				Cmd.SetOut(&stdout)

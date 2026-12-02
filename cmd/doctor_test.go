@@ -54,7 +54,7 @@ func setupDoctorTest(t *testing.T) string {
 }
 
 func resetDoctorFlags() {
-	doctorJSON = false
+	doctorFormat = "text"
 }
 
 func TestDoctorCmd_BazelInstallationCheck_Success(t *testing.T) {
@@ -560,7 +560,7 @@ func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
 func TestDoctorCmd_JSONOutput(t *testing.T) {
 	tmpDir := setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Create MODULE.bazel
 	require.NoError(t, os.WriteFile(
@@ -613,7 +613,7 @@ func TestDoctorCmd_JSONOutput(t *testing.T) {
 func TestDoctorCmd_JSONOutput_WithIssues(t *testing.T) {
 	_ = setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Don't create MODULE.bazel - this will cause an issue
 
@@ -890,7 +890,7 @@ func TestDoctorCmd_OfflineMode_JSON_SkipsRegistryCheck(t *testing.T) {
 
 	tmpDir := setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Create required files
 	require.NoError(t, os.WriteFile(
@@ -946,7 +946,7 @@ func quietDoctor(t *testing.T) {
 	t.Helper()
 	cli.ResetCachedConfig()
 	t.Cleanup(cli.ResetCachedConfig)
-	doctorJSON = true
+	doctorFormat = "json"
 	t.Cleanup(resetDoctorFlags)
 }
 
@@ -1167,7 +1167,7 @@ func TestDoctorCmd_OfflineJSON_UsesPinnedVersion(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
 	assert.Equal(t, DoctorResult{Checks: []DoctorCheck{
 		{Name: "bazel_installed", Status: statusSkipped, Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
-		{Name: "config", Status: statusPass, Message: "Configuration loaded"},
+		{Name: "config", Status: statusPass, Message: "Configuration loaded; network mode offline (set by environment BZ_OFFLINE)"},
 		{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"},
 		{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"},
 		{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"},

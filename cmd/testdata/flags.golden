@@ -2,21 +2,21 @@ bz audit | --allow-unchecked | bool | false | Do not fail on unmatchable modules
 bz audit | --ecosystem | string |  | OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven) | 
 bz audit | --ecosystem-unverified | bool | false | Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing) | 
 bz audit | --fix | bool | false | Suggest registry versions that fix the vulnerabilities (reads the registry) | 
-bz audit | --json | bool | false | Output as JSON | 
+bz audit | --format | text|json | text | Output format | 
 bz audit | --severity | string |  | Minimum severity to report (critical, high, medium, low) | 
 bz cache clear | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
 bz cache clear | --force -f | bool | false | Skip confirmation prompt | 
-bz cache clear | --json | bool | false | Output as JSON | 
+bz cache clear | --format | text|json | text | Output format | 
 bz cache download | --all | bool | false | Download ALL modules from registry (warning: large) | 
 bz cache download | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache download | --json | bool | false | Output as JSON | 
+bz cache download | --format | text|json | text | Output format | 
 bz cache download | --registry | string |  | Registry URL to download from | 
 bz cache stats | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache stats | --json | bool | false | Output as JSON | 
+bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache verify | --json | bool | false | Output as JSON | 
+bz cache verify | --format | text|json | text | Output format | 
 bz cache | --short-version-removed -v | bool | false | removed | hidden
-bz doctor | --json | bool | false | Output as JSON | 
+bz doctor | --format | text|json | text | Output format | 
 bz init | --force | bool | false | Overwrite existing MODULE.bazel | 
 bz init | --name | string |  | Module name (defaults to directory name) | 
 bz init | --version | string | 0.0.0 | Initial module version | 
@@ -25,24 +25,24 @@ bz mod add | --dry-run -n | bool | false | Show what would be added without modi
 bz mod add | --no-verify | bool | false | Skip registry validation (for offline use) | 
 bz mod graph | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod graph | --depth | int | 0 | Maximum depth to traverse (0 = unlimited) | 
-bz mod graph | --format | string | ascii | Output format (ascii, dot, json, mermaid) | 
+bz mod graph | --format | text|json|dot|mermaid | text | Output format: text tree (as bazel mod graph prints), JSON, Graphviz DOT or Mermaid | 
 bz mod graph | --ignore-dev-dependency | bool | false | Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency | 
-bz mod graph | --json | bool | false | Output as JSON (shortcut for --format=json) | 
-bz mod info | --json | bool | false | Output as JSON | 
+bz mod info | --format | text|json | text | Output format | 
 bz mod licenses | --allow | string |  | Comma-separated list of allowed licenses | 
 bz mod licenses | --allow-overridden | bool | false | With --check, accept modules whose override takes them from outside the registry | 
 bz mod licenses | --allow-unknown | bool | false | With --check, accept modules whose license is Unknown | 
 bz mod licenses | --check | bool | false | Check licenses against policy | 
 bz mod licenses | --deny | string |  | Comma-separated list of denied licenses | 
-bz mod licenses | --json | bool | false | Output as JSON | 
+bz mod licenses | --format | text|json | text | Output format | 
 bz mod licenses | --summary | bool | false | Show license summary only | 
 bz mod list | --all -a | bool | false | Show all contents (extensions, overrides, etc.) | 
-bz mod list | --json | bool | false | Output as JSON | 
-bz mod outdated | --json | bool | false | Output as JSON | 
+bz mod list | --format | text|json | text | Output format | 
+bz mod outdated | --format | text|json | text | Output format | 
 bz mod rm | --dry-run -n | bool | false | Show what would be removed without making changes | 
+bz mod search | --format | text|json | text | Output format | 
 bz mod search | --limit -n | int | 20 | Maximum number of results | 
 bz mod search | --verbose -v | bool | false | Show version info for each result | 
-bz mod stats | --json | bool | false | Output as JSON | 
+bz mod stats | --format | text|json | text | Output format | 
 bz mod sync | --config -c | string |  | Path to config file (default: bz.star) | 
 bz mod sync | --dry-run -n | bool | false | Show what would be synced without making changes | 
 bz mod sync | --list -l | bool | false | List available workflows | 
@@ -52,23 +52,23 @@ bz mod sync | --workflow -w | string |  | Workflow name to run (alternative to t
 bz mod update | --dry-run -n | bool | false | Show what would be updated without making changes | 
 bz mod why | --all | bool | false | Show all paths, up to 100 (default: shortest paths only) | 
 bz mod why | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
+bz mod why | --format | text|json | text | Output format | 
 bz mod why | --ignore-dev-dependency | bool | false | Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency | 
-bz mod why | --json | bool | false | Output as JSON | 
 bz mod | --registry | string |  | Registry URL (https://, http://, file://, or /path) | 
 bz mod | --short-version-removed -v | bool | false | removed | hidden
-bz registry ping | --json | bool | false | Output as JSON | 
+bz registry ping | --format | text|json | text | Output format | 
 bz registry | --short-version-removed -v | bool | false | removed | hidden
 bz sbom | --allow-yanked-versions | stringArray | [] | Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none) | 
 bz sbom | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
-bz sbom | --format | string | spdx | Output format (spdx, cyclonedx) | 
+bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON) | 
 bz sbom | --include-dev | bool | false | Include the root module's dev_dependency modules | 
 bz sbom | --include-transitive | bool | true | Include transitive dependencies | 
 bz sbom | --output | string |  | Output file path (default: stdout) | 
 bz tui | --headless | bool | false | Run in headless (non-interactive) mode | 
-bz version | --json | bool | false | Output as JSON | 
+bz version | --format | text|json | text | Output format | 
 bz | --no-color | bool | false | Disable colored output | 
-bz | --offline | bool | false | Disable all network access, use cache only (for air-gapped environments) | 
-bz | --prefer-offline | bool | false | Prefer cached data, fallback to network if needed | 
+bz | --offline | bool |  | Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files | 
+bz | --prefer-offline | bool | false | removed | hidden
 bz | --quiet -q | bool | false | removed | hidden
 bz | --registry | string |  | Override registry URL | 
 bz | --short-version-removed -v | bool | false | removed | hidden

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -127,7 +128,8 @@ func TestCheckOfflineAllowed_OfflineMode(t *testing.T) {
 	t.Cleanup(ResetCachedConfig)
 
 	// Set offline mode via global options
-	Global = Options{Offline: true}
+	yes := true
+	Global = Options{Offline: &yes}
 	t.Cleanup(func() { Global = Options{} })
 
 	err := CheckOfflineAllowed("audit")
@@ -160,7 +162,7 @@ func TestCheckOfflineAllowed_OfflineViaEnv(t *testing.T) {
 
 func TestOfflineModeError_Error(t *testing.T) {
 	const head = "'bz audit' requires network access and cannot run in offline mode\n"
-	const prefer = "pass --prefer-offline to allow network access for this run"
+	const rerun = "pass --offline=false for this run"
 	tests := []struct {
 		name       string
 		source     bzconfig.Source
@@ -175,24 +177,24 @@ func TestOfflineModeError_Error(t *testing.T) {
 		{
 			name:   "environment",
 			source: bzconfig.Source{Layer: bzconfig.LayerEnv, Origin: "BZ_OFFLINE"},
-			want:   head + "note: offline mode is set by environment BZ_OFFLINE\nhelp: unset BZ_OFFLINE, or " + prefer,
+			want:   head + "note: offline mode is set by environment BZ_OFFLINE\nhelp: set BZ_OFFLINE=0 or unset it, or " + rerun,
 		},
 		{
 			name:   "user file",
 			source: bzconfig.Source{Layer: bzconfig.LayerUser, Origin: "/home/u/.config/bz/config.toml"},
 			want: head + "note: offline mode is set by user config /home/u/.config/bz/config.toml\n" +
-				`help: set [network] mode = "online" in that file, or ` + prefer,
+				`help: set [network] mode = "online" in that file, or ` + rerun,
 		},
 		{
 			name:       "system file",
 			source:     bzconfig.Source{Layer: bzconfig.LayerSystem, Origin: "/etc/bz/config.toml"},
 			userConfig: "/home/u/.config/bz/config.toml",
 			want: head + "note: offline mode is set by system config /etc/bz/config.toml\n" +
-				`help: set [network] mode = "online" in your user config /home/u/.config/bz/config.toml, which overrides the system file, or ` + prefer,
+				`help: set [network] mode = "online" in your user config /home/u/.config/bz/config.toml, which overrides the system file, or ` + rerun,
 		},
 		{
 			name: "unknown source",
-			want: head + "help: remove --offline, unset BZ_OFFLINE, or " + prefer,
+			want: head + "help: remove --offline, unset BZ_OFFLINE, or " + rerun,
 		},
 	}
 	for _, tt := range tests {
@@ -246,7 +248,7 @@ func TestCheckCommandAllowed_InvalidConfigFailsClosed(t *testing.T) {
 
 	configContent := `
 [network]
-timeout = "30"
+mode = "ofline"
 
 [commands]
 disabled = ["audit"]
@@ -255,7 +257,7 @@ disabled = ["audit"]
 
 	err := CheckCommandAllowed("audit")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `invalid network timeout "30"`)
+	assert.Contains(t, err.Error(), `invalid network mode "ofline"`)
 
 	t.Setenv("BZ_OFFLINE", "ture")
 	ResetCachedConfig()
@@ -270,13 +272,14 @@ func TestEffective_FlagBeatsConfigMode(t *testing.T) {
 	ResetCachedConfig()
 	t.Cleanup(ResetCachedConfig)
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bz.toml"), []byte("[network]\nmode = \"offline\"\n"), 0o600))
-	Global = Options{PreferOffline: true}
+	online := false
+	Global = Options{Offline: &online}
 	t.Cleanup(func() { Global = Options{} })
 
 	eff, err := Effective()
 	require.NoError(t, err)
-	assert.Equal(t, bzconfig.NetworkModePreferOffline, eff.Network.Mode)
-	assert.Equal(t, "flag --prefer-offline", eff.Source(bzconfig.KeyMode).String())
+	assert.Equal(t, bzconfig.NetworkModeOnline, eff.Network.Mode)
+	assert.Equal(t, "flag --offline=false", eff.Source(bzconfig.KeyMode).String())
 }
 
 func TestCheckOfflineAllowed_InvalidConfigFailsClosed(t *testing.T) {
@@ -290,7 +293,7 @@ func TestCheckOfflineAllowed_InvalidConfigFailsClosed(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bz.toml"), []byte("[network]\nmode = \"ofline\"\n"), 0o600))
 
 	err = CheckOfflineAllowed("audit")
-	require.EqualError(t, err, `invalid network mode "ofline" in project config `+filepath.Join(tmpDir, ".bz.toml")+` (want "online", "prefer-offline" or "offline")`)
+	require.EqualError(t, err, `invalid network mode "ofline" in project config `+filepath.Join(tmpDir, ".bz.toml")+` (want "online" or "offline")`)
 }
 
 // TestLoadEffective_Precedence runs the system, user, project, environment
@@ -303,41 +306,66 @@ func TestLoadEffective_Precedence(t *testing.T) {
 	}
 	configHome, ws, systemDir := t.TempDir(), t.TempDir(), t.TempDir()
 	systemPath := filepath.Join(systemDir, "config.toml")
-	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nfallback_registries = [\"https://system.example\"]\ntimeout = \"10s\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nregistry = \"https://system.example\"\n[commands]\ndisabled = [\"sbom\"]\n"), 0o600))
 	userPath := filepath.Join(configHome, "bz", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
-	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\ntimeout = \"20s\"\n[cache]\nttl = \"1h\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"online\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
 	t.Chdir(ws)
-	env := bzconfig.OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
-		bzconfig.EnvCacheDir: "/from/env", bzconfig.EnvOffline: "", bzconfig.EnvPreferOffline: "", bzconfig.EnvRegistry: "",
-		bzconfig.EnvDisableCommands: "",
-		// The test's system file is not root's, so its directory is trusted explicitly.
-		bzconfig.EnvTrustedConfigDirs: systemDir,
-	})
-	env.SystemConfigPath = systemPath
-	t.Cleanup(SetEnvironment(env))
-	Global = Options{PreferOffline: true}
-	t.Cleanup(func() { Global = Options{} })
 
-	eff, warnings, err := LoadEffective()
-	require.NoError(t, err)
-	assert.Empty(t, warnings)
-	for key, want := range map[bzconfig.Key]bzconfig.LayerKind{
-		bzconfig.KeyFallbackRegistries: bzconfig.LayerSystem,
-		bzconfig.KeyTimeout:            bzconfig.LayerUser, // beats system
-		bzconfig.KeyCacheTTL:           bzconfig.LayerUser,
-		bzconfig.KeyRegistry:           bzconfig.LayerProject, // beats user
-		bzconfig.KeyCacheDir:           bzconfig.LayerEnv,     // beats project
-		bzconfig.KeyMode:               bzconfig.LayerFlag,    // beats user
-	} {
-		assert.Equal(t, want, eff.Source(key).Layer, key)
+	type want struct {
+		layer bzconfig.LayerKind
+		value string
 	}
-	assert.Equal(t, []string{"https://system.example"}, eff.Network.FallbackRegistries)
-	assert.Equal(t, "20s", eff.Network.Timeout)
-	assert.Equal(t, "1h", eff.Cache.TTL)
-	assert.Equal(t, "https://project.example", eff.Network.Registry)
-	assert.Equal(t, "/from/env", eff.Cache.Dir)
-	assert.Equal(t, bzconfig.NetworkModePreferOffline, eff.Network.Mode)
+	tests := []struct {
+		name     string
+		cacheDir string // BZ_CACHE_DIR
+		flags    Options
+		want     map[bzconfig.Key]want
+	}{
+		{
+			name: "files only",
+			want: map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
+				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"}, // beats system
+				bzconfig.KeyMode:     {bzconfig.LayerProject, "online"},            // beats user, back to the default
+				bzconfig.KeyCacheDir: {bzconfig.LayerProject, "/from/project"},
+			},
+		},
+		{
+			name: "environment and flag", cacheDir: "/from/env", flags: Options{Offline: new(false)},
+			want: map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
+				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"},
+				bzconfig.KeyMode:     {bzconfig.LayerFlag, "online"},   // beats the user file
+				bzconfig.KeyCacheDir: {bzconfig.LayerEnv, "/from/env"}, // beats project
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := bzconfig.OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
+				bzconfig.EnvCacheDir: tt.cacheDir, bzconfig.EnvOffline: "", bzconfig.EnvRegistry: "",
+				bzconfig.EnvDisableCommands: "",
+				// The test's system file is not root's, so its directory is trusted explicitly.
+				bzconfig.EnvTrustedConfigDirs: systemDir,
+			})
+			env.SystemConfigPath = systemPath
+			t.Cleanup(SetEnvironment(env))
+			Global = tt.flags
+			t.Cleanup(func() { Global = Options{} })
+
+			eff, warnings, err := LoadEffective()
+			require.NoError(t, err)
+			assert.Empty(t, warnings)
+			got := map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {eff.Source(bzconfig.KeyDisabled).Layer, strings.Join(eff.Commands.Disabled, ",")},
+				bzconfig.KeyRegistry: {eff.Source(bzconfig.KeyRegistry).Layer, eff.Network.Registry},
+				bzconfig.KeyMode:     {eff.Source(bzconfig.KeyMode).Layer, string(eff.Network.Mode)},
+				bzconfig.KeyCacheDir: {eff.Source(bzconfig.KeyCacheDir).Layer, eff.Cache.Dir},
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

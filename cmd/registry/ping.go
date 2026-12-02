@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,13 +11,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 var (
-	pingJSON bool
+	pingFormat string
 )
 
 // HTTP client configuration for ping
@@ -39,11 +41,14 @@ Performs a health check by making an HTTP request to the registry
 and measuring the response time.
 
 If no registry URL is provided, checks the default Bazel Central Registry (BCR).
+The registry is an http:// or https:// URL, or a bare host name, which gets
+https://. A URL with a query or fragment, a file:// URL and a local path are
+refused.
 
 Examples:
   bz registry ping                          # Check default BCR
   bz registry ping https://my.registry      # Check specific registry
-  bz registry ping --json                   # Output as JSON`,
+  bz registry ping --format=json            # Output as JSON`,
 	Args:          cobra.MaximumNArgs(1),
 	RunE:          runPing,
 	SilenceUsage:  true,
@@ -51,7 +56,7 @@ Examples:
 }
 
 func configurePingCmd() {
-	pingCmd.Flags().BoolVar(&pingJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(pingCmd, &pingFormat)
 	Cmd.AddCommand(pingCmd)
 }
 
@@ -74,37 +79,59 @@ func runPing(cmd *cobra.Command, args []string) error {
 	ctx := cmdutil.CommandContext(cmd)
 
 	// Determine registry URL
-	registryURL := defaultRegistryURL
+	registryURL, source := defaultRegistryURL, "the default registry"
 	if globalRegistry := cli.GetRegistry(); globalRegistry != "" {
-		registryURL = globalRegistry
+		registryURL, source = globalRegistry, "flag --registry or BZ_REGISTRY"
 	}
 	if len(args) > 0 {
-		registryURL = args[0]
+		registryURL, source = args[0], "the registry argument"
 	}
 
-	// Normalize URL - ensure it has a scheme
-	registryURL = normalizeURL(registryURL)
+	registryURL, err := normalizeURL(source, registryURL)
+	if err != nil {
+		return err
+	}
 
 	out := cmd.OutOrStdout()
 
 	// Perform the ping
 	result := ping(ctx, registryURL)
 
-	if pingJSON {
+	if pingFormat == cmdutil.FormatJSON {
 		return printPingJSON(out, result)
 	}
 	return printPingText(out, result)
 }
 
-// normalizeURL ensures the URL has a proper scheme
-func normalizeURL(url string) string {
-	// If already has a scheme, return as-is
-	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		return strings.TrimSuffix(url, "/")
-	}
+// pingHelp is the help line for a registry ping cannot check.
+const pingHelp = "help: give https://host[:port]/path, or a bare host name"
 
-	// Add https:// by default
-	return "https://" + strings.TrimSuffix(url, "/")
+// normalizeURL checks the registry to ping with the rules for every
+// registry value (bzconfig.NormalizeRegistry), after giving a bare host name
+// the https:// scheme, and returns it without a trailing slash. Ping makes
+// HTTP requests, so a file registry or local path is refused. Every error ends
+// with ping's own help line, not the shared one that offers file forms.
+func normalizeURL(source, raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if !strings.Contains(v, "://") && !strings.HasPrefix(v, "/") && !isWindowsDrivePath(v) {
+		v = "https://" + v
+	}
+	v, err := bzconfig.NormalizeRegistry(source, v)
+	if err != nil {
+		msg, _, _ := strings.Cut(err.Error(), "\nhelp: ")
+		return "", errors.New(msg + "\n" + pingHelp)
+	}
+	if !strings.HasPrefix(v, "https://") && !strings.HasPrefix(v, "http://") {
+		return "", fmt.Errorf("invalid registry in %s: %q is not an http:// or https:// registry, and ping checks one over HTTP\n%s",
+			source, bzconfig.DisplayPath(v), pingHelp)
+	}
+	return strings.TrimSuffix(v, "/"), nil
+}
+
+// isWindowsDrivePath reports whether p starts with a drive letter and a path
+// separator (C:\reg, C:/reg).
+func isWindowsDrivePath(p string) bool {
+	return len(p) >= 3 && (p[1] == ':') && (p[2] == '\\' || p[2] == '/') && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }
 
 // bazelRegistryJSON is the standard marker file for BCR-compatible registries

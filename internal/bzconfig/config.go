@@ -10,9 +10,9 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
 // NetworkMode defines how bz handles network access.
@@ -21,8 +21,6 @@ type NetworkMode string
 const (
 	// NetworkModeOnline is the default mode: network-first.
 	NetworkModeOnline NetworkMode = "online"
-	// NetworkModePreferOffline is cache-first, fallback to network.
-	NetworkModePreferOffline NetworkMode = "prefer-offline"
 	// NetworkModeOffline is cache-only, fail if not cached.
 	NetworkModeOffline NetworkMode = "offline"
 )
@@ -30,7 +28,7 @@ const (
 // Valid reports whether m is one of the known network modes.
 func (m NetworkMode) Valid() bool {
 	switch m {
-	case NetworkModeOnline, NetworkModePreferOffline, NetworkModeOffline:
+	case NetworkModeOnline, NetworkModeOffline:
 		return true
 	default:
 		return false
@@ -40,8 +38,6 @@ func (m NetworkMode) Valid() bool {
 // Default values for configuration.
 const (
 	DefaultRegistry = "https://bcr.bazel.build"
-	DefaultTimeout  = "30s"
-	DefaultTTL      = ""
 )
 
 // Config is a fully resolved configuration: every field holds its effective
@@ -61,19 +57,13 @@ type StarlarkConfig struct {
 
 // NetworkConfig contains network-related settings.
 type NetworkConfig struct {
-	Mode               NetworkMode
-	Registry           string
-	FallbackRegistries []string
-	// Timeout is the request timeout as written in configuration
-	// (Go duration syntax); TimeoutDuration is its parsed value.
-	Timeout         string
-	TimeoutDuration time.Duration
+	Mode     NetworkMode
+	Registry string
 }
 
 // CacheConfig contains cache-related settings.
 type CacheConfig struct {
 	Dir string
-	TTL string
 }
 
 // CommandsConfig contains command-related settings.
@@ -86,14 +76,11 @@ type Key string
 
 // Setting keys.
 const (
-	KeyMode               Key = "network.mode"
-	KeyRegistry           Key = "network.registry"
-	KeyFallbackRegistries Key = "network.fallback_registries"
-	KeyTimeout            Key = "network.timeout"
-	KeyCacheDir           Key = "cache.dir"
-	KeyCacheTTL           Key = "cache.ttl"
-	KeyDisabled           Key = "commands.disabled"
-	KeyEnvAllow           Key = "starlark.env_allow"
+	KeyMode     Key = "network.mode"
+	KeyRegistry Key = "network.registry"
+	KeyCacheDir Key = "cache.dir"
+	KeyDisabled Key = "commands.disabled"
+	KeyEnvAllow Key = "starlark.env_allow"
 )
 
 // LayerKind identifies a configuration layer. Higher values take precedence.
@@ -148,14 +135,11 @@ func (s Source) String() string {
 // Settings holds the values one layer sets explicitly. A nil field means the
 // layer does not mention that setting.
 type Settings struct {
-	Mode               *NetworkMode
-	Registry           *string
-	FallbackRegistries *[]string
-	Timeout            *string
-	CacheDir           *string
-	CacheTTL           *string
-	Disabled           *[]string
-	EnvAllow           *[]string
+	Mode     *NetworkMode
+	Registry *string
+	CacheDir *string
+	Disabled *[]string
+	EnvAllow *[]string
 }
 
 // Layer is one configuration source.
@@ -193,15 +177,9 @@ func (e *Effective) Source(key Key) Source {
 // Defaults returns the built-in defaults. cacheDir is the platform default
 // cache directory (see [DefaultCacheDir]).
 func Defaults(cacheDir string) Config {
-	timeout, _ := time.ParseDuration(DefaultTimeout)
 	return Config{
-		Network: NetworkConfig{
-			Mode:            NetworkModeOnline,
-			Registry:        DefaultRegistry,
-			Timeout:         DefaultTimeout,
-			TimeoutDuration: timeout,
-		},
-		Cache: CacheConfig{Dir: cacheDir, TTL: DefaultTTL},
+		Network: NetworkConfig{Mode: NetworkModeOnline, Registry: DefaultRegistry},
+		Cache:   CacheConfig{Dir: cacheDir},
 	}
 }
 
@@ -213,7 +191,6 @@ func Defaults(cacheDir string) Config {
 // error as fatal, tolerant callers may ignore it.
 func Merge(defaults Config, layers ...Layer) (*Effective, error) {
 	eff := &Effective{Config: defaults, sources: map[Key]Source{}}
-	eff.Network.FallbackRegistries = slices.Clone(defaults.Network.FallbackRegistries)
 	eff.Commands.Disabled = slices.Clone(defaults.Commands.Disabled)
 
 	errs := make([]error, 0, len(layers))
@@ -245,12 +222,37 @@ func joinProblems(errs []error) error {
 	return p
 }
 
+// modeHelp is the help line for an invalid network mode: the removed
+// prefer-offline value, or a near miss.
+func modeHelp(got NetworkMode) string {
+	const removed = "prefer-offline"
+	if string(got) == removed {
+		return "\nhelp: prefer-offline was removed because it used the network exactly like \"online\"; write mode = \"online\""
+	}
+	best, bestDist := "", 3
+	for _, m := range []NetworkMode{NetworkModeOnline, NetworkModeOffline} {
+		if strings.EqualFold(string(got), string(m)) {
+			return fmt.Sprintf("\nhelp: did you mean %q?", m)
+		}
+		switch d := editdist.Distance(strings.ToLower(string(got)), string(m)); {
+		case d < bestDist:
+			best, bestDist = string(m), d
+		case d == bestDist:
+			best = "" // equally close to both: no honest suggestion
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return fmt.Sprintf("\nhelp: did you mean %q?", best)
+}
+
 func (e *Effective) apply(l Layer) []error {
 	var errs []error
 	s := l.Settings
 	if s.Mode != nil && !s.Mode.Valid() {
-		errs = append(errs, fmt.Errorf("invalid network mode %q in %s (want %q, %q or %q)",
-			*s.Mode, l.source(KeyMode), NetworkModeOnline, NetworkModePreferOffline, NetworkModeOffline))
+		errs = append(errs, fmt.Errorf("invalid network mode %q in %s (want %q or %q)%s",
+			*s.Mode, l.source(KeyMode), NetworkModeOnline, NetworkModeOffline, modeHelp(*s.Mode)))
 	} else if s.Mode != nil {
 		e.Network.Mode = *s.Mode
 		e.sources[KeyMode] = l.source(KeyMode)
@@ -263,48 +265,11 @@ func (e *Effective) apply(l Layer) []error {
 			e.sources[KeyRegistry] = l.source(KeyRegistry)
 		}
 	}
-	if s.FallbackRegistries != nil {
-		var bad []error
-		regs := make([]string, 0, len(*s.FallbackRegistries))
-		for _, r := range *s.FallbackRegistries {
-			reg, err := checkRegistryURL(r)
-			if err != nil {
-				bad = append(bad, fmt.Errorf("invalid fallback_registries entry in %s: %w", l.source(KeyFallbackRegistries), err))
-			}
-			regs = append(regs, reg)
-		}
-		if len(bad) > 0 {
-			errs = append(errs, bad...)
-		} else {
-			e.Network.FallbackRegistries = regs
-			e.sources[KeyFallbackRegistries] = l.source(KeyFallbackRegistries)
-		}
-	}
-	if s.Timeout != nil {
-		d, err := time.ParseDuration(*s.Timeout)
-		if err != nil || d <= 0 {
-			errs = append(errs, fmt.Errorf("invalid network timeout %q in %s (want a positive Go duration such as \"30s\")",
-				*s.Timeout, l.source(KeyTimeout)))
-		} else {
-			e.Network.Timeout = *s.Timeout
-			e.Network.TimeoutDuration = d
-			e.sources[KeyTimeout] = l.source(KeyTimeout)
-		}
-	}
 	if s.CacheDir != nil && strings.TrimSpace(*s.CacheDir) == "" {
 		errs = append(errs, fmt.Errorf("empty cache dir in %s", l.source(KeyCacheDir)))
 	} else if s.CacheDir != nil {
 		e.Cache.Dir = *s.CacheDir
 		e.sources[KeyCacheDir] = l.source(KeyCacheDir)
-	}
-	if s.CacheTTL != nil {
-		if d, err := time.ParseDuration(*s.CacheTTL); *s.CacheTTL != "" && (err != nil || d < 0) {
-			errs = append(errs, fmt.Errorf("invalid cache ttl %q in %s (want a Go duration such as \"24h\", or \"\" for no expiry)",
-				*s.CacheTTL, l.source(KeyCacheTTL)))
-		} else {
-			e.Cache.TTL = *s.CacheTTL
-			e.sources[KeyCacheTTL] = l.source(KeyCacheTTL)
-		}
 	}
 	if s.Disabled != nil {
 		e.Commands.Disabled = slices.Clone(*s.Disabled)
@@ -446,19 +411,17 @@ func isWindowsDrivePath(p string) bool {
 }
 
 // FlagLayer builds the command-line flag layer from the global flags.
-// Only flags that are set contribute; --offline and --prefer-offline are
-// mutually exclusive and validated by the caller.
-func FlagLayer(offline, preferOffline bool, registry string) Layer {
+// offline is nil when --offline was not given; --offline=false forces online.
+func FlagLayer(offline *bool, registry string) Layer {
 	l := Layer{Kind: LayerFlag, KeyOrigins: map[Key]string{}}
-	switch {
-	case offline:
-		m := NetworkModeOffline
+	if offline != nil {
+		m := NetworkModeOnline
+		l.KeyOrigins[KeyMode] = "--offline=false"
+		if *offline {
+			m = NetworkModeOffline
+			l.KeyOrigins[KeyMode] = "--offline"
+		}
 		l.Settings.Mode = &m
-		l.KeyOrigins[KeyMode] = "--offline"
-	case preferOffline:
-		m := NetworkModePreferOffline
-		l.Settings.Mode = &m
-		l.KeyOrigins[KeyMode] = "--prefer-offline"
 	}
 	if registry != "" {
 		l.Settings.Registry = &registry
