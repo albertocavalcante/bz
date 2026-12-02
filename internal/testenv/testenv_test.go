@@ -1,8 +1,11 @@
 package testenv
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -121,3 +124,28 @@ func TestRun_PanickingSetupUndoesEarlierSetups(t *testing.T) {
 type fakeM struct{ code int }
 
 func (m fakeM) Run() int { return m.code }
+
+func TestBlockExternalNetwork(t *testing.T) {
+	loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer loopback.Close()
+	prev := http.DefaultTransport
+	restore := BlockExternalNetwork()
+
+	resp, err := http.Get(loopback.URL)
+	if err != nil {
+		t.Fatalf("loopback request: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	for _, target := range []string{"https://bcr.bazel.build/", "http://93.184.216.34/", "http://[2606:2800:220:1::1]/"} {
+		_, err = http.Get(target) //nolint:noctx,bodyclose // the request never leaves
+		if err == nil || !strings.Contains(err.Error(), "test network guard: connection to ") || !strings.Contains(err.Error(), "refused; tests may only reach loopback") {
+			t.Errorf("Get(%q) error = %v, want a test network guard refusal", target, err)
+		}
+	}
+
+	restore()
+	if http.DefaultTransport != prev {
+		t.Error("restore did not put the original transport back")
+	}
+}
