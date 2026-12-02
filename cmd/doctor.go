@@ -35,7 +35,7 @@ const (
 )
 
 var (
-	doctorJSON bool
+	doctorFormat string
 )
 
 // defaultDoctorRegistryURL is the default registry to check, can be overridden for testing.
@@ -106,14 +106,14 @@ Checks performed:
 
 Examples:
   bz doctor
-  bz doctor --json`,
+  bz doctor --format=json`,
 	RunE:          runDoctor,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
 
 func configureDoctorCmd() {
-	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(doctorCmd, &doctorFormat)
 	rootCmd.AddCommand(doctorCmd)
 }
 
@@ -123,7 +123,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
 	// Print header (non-JSON only)
-	if !doctorJSON {
+	if doctorFormat != cmdutil.FormatJSON {
 		fmt.Fprintln(out, "Checking Bazel setup...")
 		fmt.Fprintln(out)
 	}
@@ -155,7 +155,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	}
 
 	// Output results
-	if doctorJSON {
+	if doctorFormat == cmdutil.FormatJSON {
 		return printDoctorJSON(out, result)
 	}
 	return printDoctorText(out, result)
@@ -170,7 +170,7 @@ func checkConfig(out io.Writer) DoctorCheck {
 		msg, help, _ := strings.Cut(formatError(err), "\nhelp: ")
 		check.Message = "configuration: " + msg
 		check.Suggestion = help
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckFail(out, check.Message, check.Suggestion)
 		}
 		return check
@@ -181,7 +181,7 @@ func checkConfig(out io.Writer) DoctorCheck {
 		check.Message += fmt.Sprintf(" (%s is not read: bz reads no system config on Windows)", bzconfig.DisplayPath(ignored))
 		check.Suggestion = "move its settings to your user config " + bzconfig.DisplayPath(cli.UserConfigPath())
 	}
-	if !doctorJSON {
+	if doctorFormat != cmdutil.FormatJSON {
 		printCheckPass(out, check.Message)
 		if check.Suggestion != "" {
 			fmt.Fprintf(out, "  %s %s\n", suggestionArrow(), check.Suggestion)
@@ -361,7 +361,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 	if err != nil {
 		check.Status = statusSkipped
 		check.Message = "Registry connectivity (skipped: configuration is invalid)"
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckSkipped(out, check.Message)
 		}
 		return check
@@ -370,7 +370,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 	if offline {
 		check.Status = statusSkipped
 		check.Message = "Registry connectivity (skipped - offline mode)"
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckSkipped(out, check.Message)
 		}
 		return check
@@ -388,7 +388,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 		check.Status = statusFail
 		check.Message = "Registry unreachable"
 		check.Suggestion = "Check your internet connection"
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckFail(out, check.Message, check.Suggestion)
 		}
 		return check
@@ -399,7 +399,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 		check.Status = statusFail
 		check.Message = "Registry unreachable"
 		check.Suggestion = "Check your internet connection"
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckFail(out, check.Message, check.Suggestion)
 		}
 		return check
@@ -415,7 +415,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 
 		check.Status = statusPass
 		check.Message = fmt.Sprintf("Registry reachable (%s)", registryHost)
-		if !doctorJSON {
+		if doctorFormat != cmdutil.FormatJSON {
 			printCheckPass(out, check.Message)
 		}
 		return check
@@ -424,7 +424,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 	check.Status = statusFail
 	check.Message = fmt.Sprintf("Registry returned HTTP %d", resp.StatusCode)
 	check.Suggestion = "The registry may be temporarily unavailable"
-	if !doctorJSON {
+	if doctorFormat != cmdutil.FormatJSON {
 		printCheckFail(out, check.Message, check.Suggestion)
 	}
 	return check
@@ -432,7 +432,7 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 
 // printCheck prints a check in text mode.
 func printCheck(out io.Writer, check DoctorCheck) {
-	if doctorJSON {
+	if doctorFormat == cmdutil.FormatJSON {
 		return
 	}
 	switch check.Status {

@@ -15,7 +15,7 @@ bz cache stats | --cache-dir | string |  | Cache directory (default: ~/.cache/bz
 bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
 bz cache verify | --format | text|json | text | Output format | 
-bz doctor | --json | bool | false | Output as JSON | 
+bz doctor | --format | text|json | text | Output format | 
 bz init | --force | bool | false | Overwrite existing MODULE.bazel | 
 bz init | --name | string |  | Module name (defaults to directory name) | 
 bz init | --version | string | 0.0.0 | Initial module version | 

@@ -24,6 +24,7 @@ func TestFormat_JSONFlagGivesHint(t *testing.T) {
 		"cache download",
 		"cache stats",
 		"cache verify",
+		"doctor",
 		"mod graph",
 		"mod info",
 		"mod licenses",

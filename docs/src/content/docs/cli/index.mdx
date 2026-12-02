@@ -793,12 +793,12 @@ Check Bazel/bzlmod setup and diagnose common issues.
 
 ```bash
 bz doctor
-bz doctor --json
+bz doctor --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **Checks performed:**
 - Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the last line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazelisk still downloads and runs the release that `.bazelversion` and `.bazeliskrc` select, and Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless.
@@ -808,7 +808,7 @@ bz doctor --json
 - Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Each `--config` is expanded in place, and so is the host's config when `--enable_platform_specific_config` is set; other config-scoped lines and other commands' lines do not count. The message names the deciding file and line, and the `--config` that pulled it in. Reading stops after 100,000 options or 10,000 imports, and expansion after 100,000 options. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a config the workspace files do not define (by `--config` or for the host platform) after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
 - Registry connectivity (skipped in offline mode or when the configuration is invalid)
 
-Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
+Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--format=json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
 
 **Example output:**
 ```
