@@ -2,9 +2,12 @@ package publisher
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +51,9 @@ func TestNewHTTPPublisher_EscapesOpaqueBase(t *testing.T) {
 }
 
 // Errors from HEAD, PUT and MKCOL never contain the base URL's userinfo,
-// whether a password or a username-only token, and name the URL once.
+// whether a password or a username-only token, and name the URL once. The
+// connection failure comes from a dialer that always fails: dialing the port
+// of a closed test server could reach another server that reused it.
 func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -59,9 +64,7 @@ func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer failing.Close()
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closedURL := closed.URL
-	closed.Close()
+	const unreachable = "http://127.0.0.1:9"
 
 	for _, userinfo := range []string{"user:" + secret, secret} {
 		withUserinfo := func(raw string) *HTTPPublisher {
@@ -71,25 +74,26 @@ func TestHTTPPublisher_RedactsUserinfo(t *testing.T) {
 			}
 			return pub
 		}
-		status, conn := withUserinfo(failing.URL), withUserinfo(closedURL)
+		status, conn := withUserinfo(failing.URL), withUserinfo(unreachable)
+		refusing := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("connection refused by the test dialer")
+		}}
+		conn.transport = refusing
 		_, headStatus := status.Exists(ctx, "rules_go/1.0/MODULE.bazel")
 		_, headConn := conn.Exists(ctx, "rules_go/1.0/MODULE.bazel")
 
-		// Connection errors end with OS text, so those cases check a prefix.
 		for _, c := range []struct {
-			err   error
-			want  string
-			exact bool
+			err  error
+			want string
 		}{
-			{headStatus, "HEAD " + failing.URL + file + ": HTTP 500", true},
-			{status.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + failing.URL + file + ": HTTP 500", true},
-			{headConn, "HEAD " + closedURL + file + ": dial tcp ", false},
-			{conn.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + closedURL + file + ": dial tcp ", false},
-			{conn.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"), "MKCOL " + closedURL + "/registry/rules_go: dial tcp ", false},
+			{headStatus, "HEAD " + failing.URL + file + ": HTTP 500"},
+			{status.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + failing.URL + file + ": HTTP 500"},
+			{headConn, "HEAD " + unreachable + file + ": connection refused by the test dialer"},
+			{conn.Put(ctx, "rules_go/1.0/MODULE.bazel", []byte("x")), "PUT " + unreachable + file + ": connection refused by the test dialer"},
+			{conn.ensureDirectories(ctx, "rules_go/1.0/MODULE.bazel"), "MKCOL " + unreachable + "/registry/rules_go: connection refused by the test dialer"},
 		} {
-			got := fmt.Sprint(c.err)
-			if c.err == nil || !strings.HasPrefix(got, c.want) || (c.exact && got != c.want) || strings.Contains(got, secret) {
-				t.Errorf("userinfo %q:\n got: %v\nwant: %s (exact: %v)", userinfo, c.err, c.want, c.exact)
+			if got := fmt.Sprint(c.err); got != c.want {
+				t.Errorf("userinfo %q:\n got: %v\nwant: %s", userinfo, c.err, c.want)
 			}
 		}
 	}
@@ -138,5 +142,29 @@ func TestHTTPPublisher_BasePathNormalization(t *testing.T) {
 		if last != "PUT "+tc.want {
 			t.Errorf("base %q: last request = %q, want PUT %s", tc.base, last, tc.want)
 		}
+	}
+}
+
+// displayURL drops userinfo entirely before httpclient.DisplayURL redacts
+// and trims the rest, so a base URL's credentials never appear, not even as
+// a redaction marker.
+func TestDisplayURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		url  *neturl.URL
+		want string
+	}{
+		{"password", &neturl.URL{Scheme: "https", User: neturl.UserPassword("user", "pw"), Host: "reg.example", Path: "/a/b"}, "https://reg.example/a/b"},
+		{"username-only token", &neturl.URL{Scheme: "https", User: neturl.User("TOKEN"), Host: "reg.example", Path: "/a"}, "https://reg.example/a"},
+		{"query and fragment", &neturl.URL{Scheme: "https", Host: "reg.example", Path: "/a", RawQuery: "sig=x", Fragment: "f"}, "https://reg.example/a"},
+		{"unprintable path", &neturl.URL{Scheme: "https", Host: "reg.example", Path: "/a b/\u202e"}, "https://reg.example/a%20b/%E2%80%AE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := displayURL(tc.url); got != tc.want {
+				t.Errorf("displayURL() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
