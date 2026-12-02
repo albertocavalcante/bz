@@ -90,7 +90,7 @@ const allowYankedFlag = "allow-yanked-versions"
 
 func configureSBOMCmd() {
 	format := cmdutil.NewEnum(&sbomFormat, sbomFormatSPDX, sbomFormatSPDX, sbomFormatCycloneDX).
-		WithHints(map[string]string{"json": "both formats are JSON documents"})
+		WithHints(map[string]string{cmdutil.FormatJSON: "both formats are JSON documents"})
 	cobra.CheckErr(cmdutil.AddEnum(sbomCmd, sbomCmd.Flags(), format, "format", "",
 		"SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON)"))
 	sbomCmd.Flags().StringVar(&sbomOutput, "output", "", "Output file path (default: stdout)")
