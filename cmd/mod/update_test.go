@@ -1028,7 +1028,7 @@ func TestUpdateCmd_ChosenVersionForVersionlessDep(t *testing.T) {
 // hold tokens.
 func TestChosenUpgrade_RegistryIsShownWithoutSecrets(t *testing.T) {
 	oldRegistry := registryFlag
-	registryFlag = "https://user:s3cret@registry.example/bcr?token=s3cret#frag"
+	registryFlag = "https://user:s3cret@registry.example/bcr"
 	t.Cleanup(func() { registryFlag = oldRegistry })
 
 	_, _, err := chosenUpgrade("rules_go", "0.46.0", "0.48.0", "MODULE.bazel:3:1", &registry.Metadata{Versions: []string{"0.46.0", "0.50.1"}})

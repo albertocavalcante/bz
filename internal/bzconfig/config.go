@@ -392,8 +392,13 @@ func checkRegistryURL(raw string) (string, error) {
 		if u.Hostname() == "" {
 			return "", fmt.Errorf("%q: missing host\n%s", RedactURL(raw), registryHelp)
 		}
+		if u.RawQuery != "" || u.ForceQuery || strings.Contains(v, "#") {
+			return "", queryError(v)
+		}
 		return v, nil
 	case strings.HasPrefix(v, "file://"):
+		// registry.New parses file URLs, refusing a query, fragment or
+		// relative path and taking a host as a UNC share on Windows.
 		if strings.TrimPrefix(v, "file://") == "" {
 			return "", fmt.Errorf("%q: missing path", RedactURL(raw))
 		}
@@ -403,6 +408,20 @@ func checkRegistryURL(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("%q: want an https://, http:// or file:// URL or an absolute path", RedactURL(raw))
 	}
+}
+
+// queryError refuses an HTTP registry URL with a query or fragment. Requests
+// append their paths to the registry URL as text, in bz and in Bazel
+// (IndexRegistry.constructUrl, Bazel 9.3.3), so the path would end up in the
+// query or fragment. The value is shown without them, since a query can hold
+// a token.
+func queryError(v string) error {
+	shown := v
+	if i := strings.IndexAny(shown, "?#"); i >= 0 {
+		shown = shown[:i]
+	}
+	return fmt.Errorf("%q: a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\n%s",
+		RedactURL(shown), registryHelp)
 }
 
 func isWindowsDrivePath(p string) bool {

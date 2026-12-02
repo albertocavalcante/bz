@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
@@ -101,7 +100,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	// overrides, which callers report from UnfetchedOverrides.
 	list, err := gobzlmod.Resolve(ctx, gobzlmod.FileSource(f.Path), resolveOpts...)
 	if err != nil {
-		return nil, resolveError(err, f.Path, opts.RegistryURL, resolverURL, cacheDir)
+		return nil, resolveError(err, f, opts.RegistryURL, resolverURL, cacheDir)
 	}
 	return &Result{
 		ResolutionList: list,
@@ -254,9 +253,11 @@ func fileURL(path string) string {
 
 // resolveError explains a resolution failure. A registry or cache that
 // lacks a file names the module and the file; a module file the resolver
-// cannot read statically says so; anything else is the resolver's error with
-// the registry's credentials and query removed.
-func resolveError(err error, modulePath, registryURL, resolverURL, cacheDir string) error {
+// cannot read statically says so; a registry URL it refuses is located;
+// anything else is the resolver's error, which shows registry URLs without
+// credentials, query or fragment.
+func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir string) error {
+	modulePath := f.Path
 	shown := displayURL(registryURL)
 	var regErr *gobzlmod.RegistryError
 	if errors.As(err, &regErr) && regErr.ModuleName != "" {
@@ -282,7 +283,10 @@ func resolveError(err error, modulePath, registryURL, resolverURL, cacheDir stri
 				"help: check the registry URL and your access to it", shown, regErr.StatusCode, file, coordinate)
 		}
 	}
-	cause := resolverCause(err, registryURL)
+	cause := err.Error()
+	if urlErr := (*gobzlmod.RegistryURLError)(nil); errors.As(err, &urlErr) {
+		return fmt.Errorf("cannot resolve the dependencies in %s: %s\nhelp: %s", modulePath, cause, registryURLHelp(f, urlErr.URL))
+	}
 	if refused := (*httpclient.RefusedRedirect)(nil); errors.As(err, &refused) {
 		// A refused redirect explains itself.
 		return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
@@ -304,27 +308,17 @@ func resolveError(err error, modulePath, registryURL, resolverURL, cacheDir stri
 		modulePath, cause)
 }
 
-// resolverCause is the resolver's error text with every URL in display
-// form, without credentials, query or fragment, which can carry tokens, and
-// without the resolver's repeated "fetch m@v: fetch m@v from <url>" wording.
-// httpclient.RedactError would clean only the *url.Error, but the resolver
-// also writes request URLs into its own messages. The registry URL is
-// replaced exactly first, so its request paths stay readable.
-func resolverCause(err error, registryURL string) string {
-	cause := strings.ReplaceAll(err.Error(), registryURL, displayURL(registryURL))
-	cause = urlInText.ReplaceAllStringFunc(cause, func(match string) string {
-		u := strings.TrimRight(match, ":,.;)")
-		return displayURL(u) + match[len(u):]
-	})
-	return repeatedFetch.ReplaceAllString(cause, "fetch $1 from ")
+// registryURLHelp says where to fix a registry URL the resolver refuses:
+// the override in MODULE.bazel that names it, or else bz's own registry
+// setting, which bz checks less strictly.
+func registryURLHelp(f *module.File, url string) string {
+	for _, ov := range f.ToSummary().Overrides {
+		if ov.Registry == url {
+			return fmt.Sprintf("fix the registry attribute of the %s_override at %s", ov.Type, ov.Location(filepath.Base(f.Path)))
+		}
+	}
+	return "fix the registry URL in --registry, BZ_REGISTRY or your bz configuration"
 }
-
-var (
-	// urlInText runs to whitespace or a quote, '@' included, so url.Parse
-	// splits userinfo at the last '@' as it does for requests.
-	urlInText     = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"]+`)
-	repeatedFetch = regexp.MustCompile(`fetch (?:source for )?(\S+): fetch \S+ from `)
-)
 
 // displayURL returns a URL without credentials, query or fragment. A local
 // path or a string that does not parse loses everything from the first '?'
