@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	infoJSON bool
+	infoFormat string
 )
 
 var infoCmd = &cobra.Command{
@@ -28,13 +28,13 @@ var infoCmd = &cobra.Command{
 	Long: `Display detailed information about a Bazel module from the registry.
 
 If no version is specified, shows the module's metadata, how many versions the
-registry lists and the five newest; --json includes every version. If a version
-is specified, shows the MODULE.bazel content for that version.
+registry lists and the five newest; --format=json includes every version. If a
+version is specified, shows the MODULE.bazel content for that version.
 
 Examples:
   bz mod info rules_go                   # Show metadata and versions
   bz mod info rules_go@0.50.1            # Show specific version details
-  bz mod info rules_go --json            # Output as JSON
+  bz mod info rules_go --format=json     # Output as JSON
   bz mod info rules_go --registry=/path  # Use local registry`,
 	Args:              cobra.ExactArgs(1),
 	RunE:              runInfo,
@@ -42,7 +42,7 @@ Examples:
 }
 
 func configureInfoCmd() {
-	infoCmd.Flags().BoolVar(&infoJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(infoCmd, &infoFormat)
 	Cmd.AddCommand(infoCmd)
 }
 
@@ -79,7 +79,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to fetch module metadata: %w", err)
 		}
 
-		if infoJSON {
+		if infoFormat == cmdutil.FormatJSON {
 			return printMetadataJSON(out, name, meta)
 		}
 		return printMetadataTable(out, name, meta)
@@ -100,7 +100,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to parse MODULE.bazel: %w", err)
 	}
 
-	if infoJSON {
+	if infoFormat == cmdutil.FormatJSON {
 		return printModuleJSON(out, name, version, modFile)
 	}
 	return printModuleTable(out, name, version, modFile)

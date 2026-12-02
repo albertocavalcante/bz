@@ -17,16 +17,13 @@ import (
 
 var (
 	graphFormat       string
-	graphJSON         bool
 	graphDepth        int
 	graphIgnoreDev    bool
 	graphBazelVersion string
 )
 
 const (
-	graphFormatASCII   = "ascii"
 	graphFormatDOT     = "dot"
-	graphFormatJSON    = "json"
 	graphFormatMermaid = "mermaid"
 )
 
@@ -50,16 +47,15 @@ named in a note on stderr unless BZLMOD_ALLOW_YANKED_VERSIONS allows it, as
 in Bazel.
 
 Output formats:
-  - ascii (default): ASCII art tree
-  - dot: Graphviz DOT format
+  - text (default): the tree, as bazel mod graph prints it
   - json: JSON structure
+  - dot: Graphviz DOT format
   - mermaid: Mermaid diagram format
 
 Examples:
   bz mod graph
   bz mod graph --format=dot | dot -Tpng -o deps.png
   bz mod graph --format=json
-  bz mod graph --json
   bz mod graph --depth=2
   bz mod graph --format=mermaid
   bz mod graph --ignore-dev-dependency
@@ -68,8 +64,10 @@ Examples:
 }
 
 func configureGraphCmd() {
-	graphCmd.Flags().StringVar(&graphFormat, "format", graphFormatASCII, "Output format (ascii, dot, json, mermaid)")
-	graphCmd.Flags().BoolVar(&graphJSON, "json", false, "Output as JSON (shortcut for --format=json)")
+	format := cmdutil.NewEnum(&graphFormat, cmdutil.FormatText, cmdutil.FormatText, cmdutil.FormatJSON, graphFormatDOT, graphFormatMermaid).
+		WithHints(map[string]string{"ascii": "the ASCII tree is --format=text"})
+	cobra.CheckErr(cmdutil.AddEnum(graphCmd, graphCmd.Flags(), format, "format", "",
+		"Output format: text tree (as bazel mod graph prints), JSON, Graphviz DOT or Mermaid"))
 	graphCmd.Flags().IntVar(&graphDepth, "depth", 0, "Maximum depth to traverse (0 = unlimited)")
 	// Bazel's --ignore_dev_dependency (RepositoryOptions, Bazel 9.3.3): dev
 	// dependencies take part unless it is set.
@@ -112,16 +110,6 @@ func runGraph(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	format := graphFormat
-	if graphJSON {
-		format = graphFormatJSON
-	}
-	switch format {
-	case graphFormatASCII, graphFormatDOT, graphFormatJSON, graphFormatMermaid:
-	default:
-		return fmt.Errorf("unknown format: %s (valid formats: ascii, dot, json, mermaid)", format)
-	}
-
 	f, err := module.FindAndLoad()
 	if err != nil {
 		return err
@@ -158,10 +146,10 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	root := graphTree(f, result.Graph)
 
 	out := cmd.OutOrStdout()
-	switch format {
+	switch graphFormat {
 	case graphFormatDOT:
 		return printDOTGraph(out, root)
-	case graphFormatJSON:
+	case cmdutil.FormatJSON:
 		return printJSONGraph(out, root)
 	case graphFormatMermaid:
 		return printMermaidGraph(out, root)

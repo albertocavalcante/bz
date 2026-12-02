@@ -44,7 +44,7 @@ func TestOutdated_OverriddenModulesAreNotComparedWithRegistry(t *testing.T) {
 	setupOverrideWorkspace(t)
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
-	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedJSON = false })
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedFormat = "text" })
 
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.Equal(t, "Module    Current  Latest  Update\n"+
@@ -57,7 +57,7 @@ func TestOutdated_OverriddenModulesAreNotComparedWithRegistry(t *testing.T) {
 		"plain     1.0.0    2.0.0   major\n", buf.String())
 
 	buf.Reset()
-	outdatedJSON = true
+	outdatedFormat = "json"
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.JSONEq(t, `{"total":6,"outdated":2,"failed":0,"dependencies":[
 		{"name":"pinned","current":"1.0.0","latest":"","update_type":4,"override":"single_version"},
@@ -185,13 +185,13 @@ func TestOutdated_RegistryOnlySingleVersionOverrideHasItsOwnKind(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0.0\")\nsingle_version_override(module_name = \"b\", registry = \"https://example.com/reg\")\n"})
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
-	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedJSON = false })
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedFormat = "text" })
 
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.Equal(t, "Module  Current  Latest  Update\n------  -------  ------  ------\nb       1.0.0    -       overridden (single_version_registry)\n\nNo verified dependency updates found.\n", buf.String())
 
 	buf.Reset()
-	outdatedJSON = true
+	outdatedFormat = "json"
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"b","current":"1.0.0","latest":"","update_type":4,"override":"single_version_registry"}]}`, buf.String())
 }

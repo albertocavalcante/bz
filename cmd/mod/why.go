@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	whyJSON         bool
+	whyFormat       string
 	whyAll          bool
 	whyIgnoreDev    bool
 	whyBazelVersion string
@@ -48,13 +48,13 @@ in Bazel.
 Examples:
   bz mod why protobuf
   bz mod why protobuf --all
-  bz mod why protobuf --json
+  bz mod why protobuf --format=json
   bz mod why protobuf --ignore-dev-dependency`,
 	RunE: runWhy,
 }
 
 func configureWhyCmd() {
-	whyCmd.Flags().BoolVar(&whyJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(whyCmd, &whyFormat)
 	whyCmd.Flags().BoolVar(&whyAll, "all", false, "Show all paths, up to 100 (default: shortest paths only)")
 	whyCmd.Flags().BoolVar(&whyIgnoreDev, "ignore-dev-dependency", false,
 		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
@@ -132,7 +132,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	result := WhyResult{Module: target, Found: len(paths) > 0, Paths: paths, Truncated: truncated, Overridden: overridden}
 
 	out := cmd.OutOrStdout()
-	if whyJSON {
+	if whyFormat == cmdutil.FormatJSON {
 		if err := printWhyJSON(out, result); err != nil {
 			return err
 		}

@@ -35,9 +35,8 @@ The Bazel Central Registry serves neither an index nor a directory listing, so `
 |------|-------|-------------|
 | `--limit` | `-n` | Maximum number of results (default: 20) |
 | `--verbose` | `-v` | Show the latest version (and homepage, when present) of each result |
+| `--format` | | Output format: `text` (default) or `json` |
 | `--registry` | | Registry URL or local path to search (global flag) |
-
-There is no `--json` output.
 
 ## Examples
 
@@ -89,6 +88,28 @@ Showing 1 of 2 results. Use -n to see more.
 ```
 
 When nothing matches, the command prints `No modules found matching "<query>"` and exits 0.
+
+### JSON Output
+
+```bash
+bz mod search rules --limit 1 --format=json --registry /path/to/registry
+```
+
+Output:
+```json
+{
+  "query": "rules",
+  "total": 2,
+  "truncated": true,
+  "results": [
+    {
+      "name": "rules_go"
+    }
+  ]
+}
+```
+
+`total` counts every match and `truncated` says whether `--limit` left some out. With `-v`, each result adds `latest_version` and `homepage` (when the registry has one), or an `error` when its metadata could not be read. When nothing matches, `results` is `[]` and the command exits 0. Characters that could change a terminal, such as `\u202e`, are written as JSON escapes.
 
 ## See Also
 

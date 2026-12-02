@@ -30,9 +30,9 @@ func setupGraphOverrides(t *testing.T) {
 		"leaf":  {Versions: []string{"1.0.0"}},
 	})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": graphOverrideRoot})
-	graphFormat, graphJSON, graphDepth = graphFormatASCII, false, 0
-	whyJSON, whyAll = false, false
-	t.Cleanup(func() { graphFormat, graphJSON, whyJSON = graphFormatASCII, false, false })
+	graphFormat, graphDepth = "text", 0
+	whyFormat, whyAll = "text", false
+	t.Cleanup(func() { graphFormat, whyFormat = "text", "text" })
 }
 
 func TestGraph_OverriddenDependencyHasNoInventedEdges(t *testing.T) {
@@ -45,7 +45,7 @@ func TestGraph_OverriddenDependencyHasNoInventedEdges(t *testing.T) {
 	assert.Equal(t, "m\n├── forked [overridden (git)]\n└── plain@1.0.0\n    └── leaf@1.0.0\n", buf.String())
 
 	buf.Reset()
-	graphJSON = true
+	graphFormat = "json"
 	require.NoError(t, graphCmd.RunE(graphCmd, nil))
 	var got GraphOutput
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
@@ -75,7 +75,7 @@ func TestWhy_OverriddenModuleIsNotExpandedAndAbsenceIsNotClaimed(t *testing.T) {
 		`help: run 'bazel mod explain abseil' for the resolved graph`
 	require.EqualError(t, whyCmd.RunE(whyCmd, []string{"abseil"}), want)
 
-	whyJSON = true
+	whyFormat = "json"
 	var stderr bytes.Buffer
 	whyCmd.SetErr(&stderr)
 	t.Cleanup(func() { whyCmd.SetErr(os.Stderr) })
@@ -109,7 +109,7 @@ bazel_dep(name = "multi", version = "1.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
 multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 `})
-	graphFormat, graphJSON, graphDepth, whyJSON, whyAll = graphFormatASCII, false, 0, false, false
+	graphFormat, graphDepth, whyFormat, whyAll = "text", 0, "text", false
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
 	whyCmd.SetOut(&buf)
@@ -138,7 +138,7 @@ func TestGraph_DOTLabelsOverriddenNodes(t *testing.T) {
 func TestWhy_PinnedDirectDependencyShowsThePinnedVersion(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"pinned": {Versions: []string{"1.0.0", "2.0.0"}}})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"pinned\", version = \"1.0.0\")\nsingle_version_override(module_name = \"pinned\", version = \"2.0.0\")\n"})
-	whyJSON, whyAll = false, false
+	whyFormat, whyAll = "text", false
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
 	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
@@ -158,7 +158,7 @@ const versionlessMultiError = "MODULE.bazel:2:1: bad bazel_dep on module 'multi'
 func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"multi": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}}, "leaf": {Versions: []string{"1.0.0"}}})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
-	graphFormat, graphJSON, graphDepth, whyJSON, whyAll = graphFormatASCII, false, 0, false, false
+	graphFormat, graphDepth, whyFormat, whyAll = "text", 0, "text", false
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
@@ -182,7 +182,7 @@ func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {
 	registryFlag = srv.URL
 	t.Cleanup(func() { registryFlag = old })
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
-	graphFormat, graphJSON, graphDepth = graphFormatASCII, false, 0
+	graphFormat, graphDepth = "text", 0
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })

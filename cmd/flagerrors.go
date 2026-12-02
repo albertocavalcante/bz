@@ -72,7 +72,10 @@ func flagError(c *cobra.Command, err error) error {
 	case errors.As(err, &invalid):
 		f := invalid.GetFlag()
 		msg = fmt.Sprintf("invalid --%s %q: %v", f.Name, invalid.GetValue(), invalid.Unwrap())
-		help = didYouMean(f, invalid.GetValue())
+		help = valueHint(f, invalid.GetValue())
+		if help == "" {
+			help = didYouMean(f, invalid.GetValue())
+		}
 	case errors.As(err, &unknown):
 		help = removedFlagHint(c, unknown)
 	}
@@ -82,6 +85,15 @@ func flagError(c *cobra.Command, err error) error {
 		out += "\nhelp: " + help
 	}
 	return errors.New(out + "\n" + usageHint(c))
+}
+
+// valueHint returns an enum flag's own help for an invalid value, such as a
+// former name of one of its values.
+func valueHint(f *pflag.Flag, got string) string {
+	if h, ok := f.Value.(interface{ Hint(string) string }); ok {
+		return h.Hint(got)
+	}
+	return ""
 }
 
 // didYouMean suggests the nearest value of an enum flag: a case-insensitive

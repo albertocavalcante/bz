@@ -33,7 +33,7 @@ func useRulesGoRegistry(t *testing.T) {
 
 func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
 	useRulesGoRegistry(t)
-	infoJSON = false
+	infoFormat = "text"
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
@@ -44,7 +44,7 @@ func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
 
 func TestInfoCmd_FetchesFromRegistry(t *testing.T) {
 	useRulesGoRegistry(t)
-	infoJSON = false
+	infoFormat = "text"
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
@@ -55,8 +55,8 @@ func TestInfoCmd_FetchesFromRegistry(t *testing.T) {
 
 func TestInfoCmd_JSONOutput(t *testing.T) {
 	useRulesGoRegistry(t)
-	infoJSON = true
-	defer func() { infoJSON = false }()
+	infoFormat = "json"
+	defer func() { infoFormat = "text" }()
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
@@ -84,7 +84,7 @@ func TestInfoCmd_SuggestsModuleOnTypo(t *testing.T) {
 	registryFlag = root
 	defer func() { registryFlag = oldRegistry }()
 
-	infoJSON = false
+	infoFormat = "text"
 
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
@@ -120,7 +120,7 @@ func TestInfoCmd_ModuleNotFoundWithoutSuggestions(t *testing.T) {
 	registryFlag = root
 	defer func() { registryFlag = oldRegistry }()
 
-	infoJSON = false
+	infoFormat = "text"
 
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
@@ -153,7 +153,7 @@ disabled = ["info"]
 `
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bzconfig.toml"), []byte(configContent), 0o644))
 
-	infoJSON = false
+	infoFormat = "text"
 
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
@@ -177,7 +177,7 @@ func TestInfoCmd_OfflineMode(t *testing.T) {
 	// Set offline mode via environment variable
 	t.Setenv("BZ_OFFLINE", "1")
 
-	infoJSON = false
+	infoFormat = "text"
 
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
@@ -209,9 +209,9 @@ func TestInfoCmd_LatestIsStableAndNotYanked(t *testing.T) {
 			YankedVersions: map[string]string{"1.11.0": "bad"},
 		},
 	})
-	oldRegistry, oldJSON := registryFlag, infoJSON
-	registryFlag, infoJSON = root, false
-	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+	oldRegistry, oldFormat := registryFlag, infoFormat
+	registryFlag, infoFormat = root, "text"
+	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
@@ -228,9 +228,9 @@ func TestInfoCmd_RecentVersionsFollowBazelOrder(t *testing.T) {
 			YankedVersions: map[string]string{"1.11.0+b": "bad"},
 		},
 	})
-	oldRegistry, oldJSON := registryFlag, infoJSON
-	registryFlag, infoJSON = root, false
-	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+	oldRegistry, oldFormat := registryFlag, infoFormat
+	registryFlag, infoFormat = root, "text"
+	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
@@ -253,9 +253,9 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
   "yanked_versions": {"1.1.0": "bad \u001b]8;;https://evil.example\u0007link"},
   "maintainers": [{"name": "Eve\u202e", "email": "e@example.com\u001b[0m"}, {"github": "mal\u001b[2Jory"}]
 }`), 0o644))
-	oldRegistry, oldJSON := registryFlag, infoJSON
-	registryFlag, infoJSON = root, false
-	t.Cleanup(func() { registryFlag, infoJSON = oldRegistry, oldJSON })
+	oldRegistry, oldFormat := registryFlag, infoFormat
+	registryFlag, infoFormat = root, "text"
+	t.Cleanup(func() { registryFlag, infoFormat = oldRegistry, oldFormat })
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
 	t.Cleanup(func() { infoCmd.SetOut(nil) })
@@ -277,7 +277,7 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
 		`  @mal\x1b[2Jory`+"\n", out.String())
 
 	out.Reset()
-	infoJSON = true
+	infoFormat = "json"
 	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
 	assert.Contains(t, out.String(), `"name": "Eve\u202e"`)
 	assert.NotContains(t, out.String(), "\u202e")
@@ -290,9 +290,9 @@ func TestInfoCmd_SuggestsOnlyValidModuleNames(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"versions": ["1.0.0"]}`), 0o644))
 	}
-	oldRegistry, oldJSON := registryFlag, infoJSON
-	registryFlag, infoJSON = root, false
-	t.Cleanup(func() { registryFlag, infoJSON = oldRegistry, oldJSON })
+	oldRegistry, oldFormat := registryFlag, infoFormat
+	registryFlag, infoFormat = root, "text"
+	t.Cleanup(func() { registryFlag, infoFormat = oldRegistry, oldFormat })
 
 	err := runInfo(infoCmd, []string{"rule_go"})
 
@@ -305,9 +305,9 @@ func TestInfoCmd_ShowsATextFirstDependencyVersion(t *testing.T) {
 		"foo":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"snap@snapshot"}}},
 		"snap": {Versions: []string{"snapshot"}},
 	})
-	oldRegistry, oldJSON := registryFlag, infoJSON
-	registryFlag, infoJSON = root, false
-	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+	oldRegistry, oldFormat := registryFlag, infoFormat
+	registryFlag, infoFormat = root, "text"
+	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)

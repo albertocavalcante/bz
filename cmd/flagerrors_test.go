@@ -63,6 +63,32 @@ func TestFlagError_InvalidValues(t *testing.T) {
 	}
 }
 
+// An enum's own hint for a value, such as a former name, replaces the
+// did-you-mean suggestion.
+func TestFlagError_ValueHint(t *testing.T) {
+	var format string
+	root := &cobra.Command{Use: "bz", SilenceErrors: true, SilenceUsage: true}
+	root.SetFlagErrorFunc(flagError)
+	graph := &cobra.Command{Use: "graph", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return nil }}
+	enum := cmdutil.NewEnum(&format, "text", "text", "json", "dot").WithHints(map[string]string{
+		"ascii": "the ASCII tree is --format=text",
+		"jsno":  "a hint wins over did-you-mean",
+	})
+	require.NoError(t, cmdutil.AddEnum(graph, graph.Flags(), enum, "format", "", "Output format"))
+	root.AddCommand(graph)
+	const usage = "\nRun 'bz graph --help' for usage."
+	for value, want := range map[string]string{
+		"ascii": `invalid --format "ascii": want text, json or dot` + "\nhelp: the ASCII tree is --format=text" + usage,
+		"jsno":  `invalid --format "jsno": want text, json or dot` + "\nhelp: a hint wins over did-you-mean" + usage,
+		"JSON":  `invalid --format "JSON": want text, json or dot` + "\nhelp: did you mean json?" + usage,
+	} {
+		root.SetArgs([]string{"graph", "--format=" + value})
+		root.SetOut(&bytes.Buffer{})
+		root.SetErr(&bytes.Buffer{})
+		assert.EqualError(t, root.Execute(), want, value)
+	}
+}
+
 func TestFlagError_RemovedFlagHints(t *testing.T) {
 	old := removedFlags
 	t.Cleanup(func() { removedFlags = old })

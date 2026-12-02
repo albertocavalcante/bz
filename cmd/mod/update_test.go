@@ -289,11 +289,11 @@ bazel_dep(name = "d", version = "1.2.0")
 	var out bytes.Buffer
 	outdatedCmd.SetOut(&out)
 	updateCmd.SetOut(&out)
-	outdatedJSON = true
+	outdatedFormat = "json"
 	t.Cleanup(func() {
 		outdatedCmd.SetOut(os.Stdout)
 		updateCmd.SetOut(os.Stdout)
-		outdatedJSON = false
+		outdatedFormat = "text"
 		updateDryRun = false
 	})
 

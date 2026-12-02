@@ -407,7 +407,7 @@ func TestRun_ModeFlagBeatsEnvironmentAndFiles(t *testing.T) {
 			}
 			requests.Store(0)
 			_, pingErr, pingCode := runCLI(t, append(tt.flags, "registry", "ping", server.URL, "--json")...)
-			stdout, infoErr, infoCode := runCLI(t, append(tt.flags, "mod", "info", "fixture", "--registry", server.URL, "--json")...)
+			stdout, infoErr, infoCode := runCLI(t, append(tt.flags, "mod", "info", "fixture", "--registry", server.URL, "--format=json")...)
 			if tt.wantErr != nil {
 				assert.Equal(t, 1, pingCode)
 				assert.Equal(t, tt.wantErr(ws), pingErr)
