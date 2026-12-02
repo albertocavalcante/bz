@@ -15,7 +15,7 @@ bz mod search <query> [flags]
 
 ## Description
 
-The `search` command lists the modules of a registry whose names match the query. Matching is fuzzy on module names; results are sorted exact match first, then prefix matches, then alphabetically. It prints names only (add `-v` for the latest version and homepage, with control and invisible formatting characters in the homepage escaped); it does not print descriptions.
+The `search` command lists the modules of a registry whose names match the query. Matching is fuzzy on module names; results are sorted exact match first, then prefix matches, then alphabetically. It prints names only (add `--details` for the latest version and homepage, with control and invisible formatting characters in the homepage escaped); it does not print descriptions.
 
 The registry must be able to list its modules: a `modules/index.json` file, a web server directory listing (Apache or nginx autoindex), or a local registry directory. Listing entries that are not valid module names, such as a stray directory, are skipped, here and in shell completion, which likewise offers only versions bz can use.
 
@@ -109,7 +109,7 @@ Output:
 }
 ```
 
-`total` counts every match and `truncated` says whether `--limit` left some out. With `-v`, each result adds `latest_version` and `homepage` (when the registry has one), or an `error` when its metadata could not be read. When nothing matches, `results` is `[]` and the command exits 0. Characters that could change a terminal, such as `\u202e`, are written as JSON escapes.
+`total` counts every match and `truncated` says whether `--limit` left some out. With `--details`, each result adds `latest_version` and `homepage` (when the registry has one), or an `error` when its metadata could not be read. When nothing matches, `results` is `[]` and the command exits 0. Characters that could change a terminal, such as `\u202e`, are written as JSON escapes.
 
 ## See Also
 
