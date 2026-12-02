@@ -373,7 +373,9 @@ func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
 	assert.Equal(t, 1, result.Failed)
 	require.Len(t, result.Errors, 1)
-	assert.Contains(t, result.Errors[0], registryURL.Scheme+"://xxxxx@")
+	// A connection failure, not an HTTP status; the cause after the URL is OS text.
+	metadata := "http://xxxxx@" + registryURL.Host + "/modules/rules_go/metadata.json"
+	assert.True(t, strings.HasPrefix(result.Errors[0], "rules_go@0.50.1: get metadata: fetch "+metadata+`: Get "`+metadata+`": `), result.Errors[0])
 	assert.NotContains(t, result.Errors[0], secret)
 }
 
