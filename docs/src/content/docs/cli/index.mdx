@@ -688,8 +688,15 @@ without a version that no override supplies, fails the command before anything
 is written, as it fails Bazel's resolution. Resolving needs the registry, so
 this mode does not run offline.
 
-With module arguments, each module and the versions its dependencies declare
-are downloaded through the registry.
+With module arguments, the command resolves each named module as a project
+that depends on it alone would, and caches every module file those
+resolutions read from the registry, so modules that need different
+compatibility levels of a dependency are all cached. Their own overrides and
+`dev_dependency` modules do not apply, as Bazel ignores them in modules other
+than the root, and
+`bazel_tools`' modules are not included. A module named without a version is
+taken at its newest version that is not yanked. A module the registry cannot
+serve fails the command before anything is written.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
 JSON output. A `source.json` that is missing is skipped; any other
