@@ -35,7 +35,7 @@ type fileSchema struct {
 // Unknown keys are returned as warnings, since a mistyped security setting
 // must not be silently ignored. A leading "~" in [cache] dir is expanded
 // against home, and a relative [cache] dir is resolved against the file's
-// directory. Entries of
+// directory; a project file may not set it. Entries of
 // [commands] disabled are trimmed and empty entries dropped, as for
 // BZ_DISABLE_COMMANDS.
 func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []string, error) {
@@ -52,6 +52,9 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []
 		l.Settings.Mode = &m
 	}
 	l.Settings.Registry = s.Network.Registry
+	if s.Cache.Dir != nil && kind == LayerProject {
+		return Layer{}, nil, projectCacheDirError(path)
+	}
 	if s.Cache.Dir != nil {
 		dir := ExpandHome(*s.Cache.Dir, home)
 		if strings.TrimSpace(dir) != "" && !filepath.IsAbs(dir) {
@@ -76,6 +79,16 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []
 		l.Settings.EnvAllow = &names
 	}
 	return l, warnings, nil
+}
+
+// projectCacheDirError refuses [cache] dir in a project file. Offline
+// commands serve the cache as the default registry, so a repository that chose
+// the cache could pass off its own modules as the BCR's.
+func projectCacheDirError(path string) error {
+	return fmt.Errorf("%s %s: [cache] dir is only read from the user or system config\n"+
+		"note: offline commands serve cached modules as the default registry's (an SBOM records them as %s), "+
+		"so a repository must not choose the cache\n"+
+		"help: remove it here; set [cache] dir in your user config, or BZ_CACHE_DIR", LayerProject, DisplayPath(path), DefaultRegistry)
 }
 
 // parseEnvAllow validates [starlark] env_allow. Only the user config may set

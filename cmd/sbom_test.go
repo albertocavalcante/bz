@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/resolve"
 	"github.com/albertocavalcante/bz/internal/sbom"
@@ -1060,7 +1059,7 @@ func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	})
 	project := "module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
-	cacheDir, err := cachepath.Resolve("")
+	cacheDir, _, err := cli.CacheDir()
 	require.NoError(t, err)
 	help := "\nhelp: run `bz cache download` while online, then retry\n"
 

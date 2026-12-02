@@ -25,10 +25,11 @@ func TestRun_CacheVerifyReportsMissingTransitiveModule(t *testing.T) {
 bazel_dep(name = "parent", version = "1.0.0")
 `), 0o644))
 
-	stdout, stderr, code := runCLI(t, "cache", "download", "--registry="+registryDir, "--cache-dir="+cacheDir)
+	t.Setenv("BZ_CACHE_DIR", cacheDir)
+	stdout, stderr, code := runCLI(t, "cache", "download", "--registry="+registryDir)
 	require.Equalf(t, 0, code, "stdout=%s\nstderr=%s", stdout, stderr)
 
-	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--format=json")
+	stdout, stderr, code = runCLI(t, "cache", "verify", "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s\nstderr=%s", stdout, stderr)
 	var complete struct {
 		Complete      bool     `json:"complete"`
@@ -40,7 +41,7 @@ bazel_dep(name = "parent", version = "1.0.0")
 
 	require.NoError(t, os.Remove(filepath.Join(cacheDir, "modules", "child", "2.0.0", "MODULE.bazel")))
 
-	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--format=json")
+	stdout, stderr, code = runCLI(t, "cache", "verify", "--format=json")
 	require.Equalf(t, 1, code, "stdout=%s\nstderr=%s", stdout, stderr)
 	var incomplete struct {
 		Complete       bool     `json:"complete"`

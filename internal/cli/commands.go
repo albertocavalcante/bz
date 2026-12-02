@@ -242,6 +242,17 @@ func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
 	return cfg.Network.Mode, nil
 }
 
+// CacheDir returns the cache directory every command reads and writes, and
+// the layer that chose it: BZ_CACHE_DIR, then the user config, then the
+// system config, then the platform default (see [bzconfig.DefaultCacheDir]).
+func CacheDir() (string, bzconfig.Source, error) {
+	cfg, err := Effective()
+	if err != nil {
+		return "", bzconfig.Source{}, err
+	}
+	return cfg.Cache.Dir, cfg.Source(bzconfig.KeyCacheDir), nil
+}
+
 // EffectiveRegistry returns the registry URL and whether it was explicitly configured.
 func EffectiveRegistry() (url string, explicit bool, err error) {
 	cfg, err := Effective()

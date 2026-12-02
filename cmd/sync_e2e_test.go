@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -50,9 +51,12 @@ func syncEnv(t *testing.T) {
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
-	for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, ".cache"))
+	for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS", "BZ_CACHE_DIR"} {
 		t.Setenv(k, "")
 	}
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
 }
 
 func fixtureOrigin(t *testing.T) string {

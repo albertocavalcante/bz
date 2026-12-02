@@ -306,12 +306,12 @@ func TestLoadEffective_Precedence(t *testing.T) {
 	}
 	configHome, ws, systemDir := t.TempDir(), t.TempDir(), t.TempDir()
 	systemPath := filepath.Join(systemDir, "config.toml")
-	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nregistry = \"https://system.example\"\n[commands]\ndisabled = [\"sbom\"]\n"), 0o600))
+	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nregistry = \"https://system.example\"\n[cache]\ndir = \"/from/system\"\n[commands]\ndisabled = [\"sbom\"]\n"), 0o600))
 	userPath := filepath.Join(configHome, "bz", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
-	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n[cache]\ndir = \"/from/user\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"online\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"online\"\n"), 0o600))
 	t.Chdir(ws)
 
 	type want struct {
@@ -330,7 +330,7 @@ func TestLoadEffective_Precedence(t *testing.T) {
 				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
 				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"}, // beats system
 				bzconfig.KeyMode:     {bzconfig.LayerProject, "online"},            // beats user, back to the default
-				bzconfig.KeyCacheDir: {bzconfig.LayerProject, "/from/project"},
+				bzconfig.KeyCacheDir: {bzconfig.LayerUser, "/from/user"},           // beats system
 			},
 		},
 		{
@@ -339,7 +339,7 @@ func TestLoadEffective_Precedence(t *testing.T) {
 				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
 				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"},
 				bzconfig.KeyMode:     {bzconfig.LayerFlag, "online"},   // beats the user file
-				bzconfig.KeyCacheDir: {bzconfig.LayerEnv, "/from/env"}, // beats project
+				bzconfig.KeyCacheDir: {bzconfig.LayerEnv, "/from/env"}, // beats the user file
 			},
 		},
 	}

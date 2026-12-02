@@ -73,8 +73,6 @@ Every key is read and validated, but in this release commands do not use all of
 them:
 - `registry`: only strict-offline `bz mod info` uses a registry set in a file.
   Other commands take the registry from `--registry` or `BZ_REGISTRY`.
-- `[cache] dir` and `BZ_CACHE_DIR` are not used yet. Cache commands take
-  `--cache-dir`.
 - `[commands] disabled` entries match the name each command checks, such as
   `ping` for `bz registry ping`, and some commands do not check the list yet.
 </Aside>
@@ -136,7 +134,14 @@ Controls the local module cache.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `dir` | string | `~/.cache/bz` | Cache directory path |
+| `dir` | string | `~/.cache/bz` | Cache directory path. A relative path is resolved against the config file's directory |
+
+Only the user and system config files may set `dir`. A project `.bz.toml` that
+sets it is refused with an error naming the file, because offline commands serve
+cached modules as the default registry's and a repository must not choose them.
+`BZ_CACHE_DIR` takes precedence and must be an absolute path (or start with
+`~/`). `bz cache stats` shows the directory in use and which setting chose it.
+There is no `--cache-dir` flag.
 
 ```toml
 [cache]
@@ -185,7 +190,7 @@ Environment variables provide another way to configure bz, especially useful in 
 |----------|-------------------|-------------|
 | `BZ_OFFLINE` | `network.mode` | `1` sets `"offline"`, `0` sets `"online"` |
 | `BZ_REGISTRY` | `network.registry` | Override registry URL |
-| `BZ_CACHE_DIR` | `cache.dir` | Override cache directory |
+| `BZ_CACHE_DIR` | `cache.dir` | Override cache directory; must be absolute or start with `~/` |
 | `BZ_DISABLE_COMMANDS` | `commands.disabled` | Disable commands (comma-separated) |
 | `BZ_TRUSTED_CONFIG_DIRS` | | Directories whose config files skip the ownership and permission checks, separated like `PATH`. See [Project Config and Trust](/bz/configuration/project-config/#trusting-a-directory) |
 | `XDG_CONFIG_HOME` | | Where to look for the user config file (absolute paths only) |
@@ -225,7 +230,7 @@ Configuration is merged in this order (later overrides earlier):
 | 6 | Command-line flags | `--offline`, `--offline=false`, `--registry` |
 
 Each layer overrides only the keys it sets. A project file that sets only
-`[cache] dir` keeps the user file's `mode`. A higher layer can also set a key back
+`[network] registry` keeps the user file's `mode`. A higher layer can also set a key back
 to its default. A `disabled` list set by a higher layer replaces the lower
 layer's list; lists are not merged. The system file provides
 defaults that higher layers can override; it is not a lock.
@@ -265,14 +270,11 @@ disabled = ["registry ping"]  # Not applied yet: entries match command names suc
 For build servers:
 
 ```toml
-# .bz.toml (project config)
+# .bz.toml (project config; [cache] dir is not allowed here)
 
 [network]
 mode = "online"
 registry = "https://internal-mirror.company.com/bcr"
-
-[cache]
-dir = "/tmp/bz-cache"
 ```
 
 Or via environment variables in your CI config:

@@ -82,7 +82,7 @@ func TestRun_ErrorsArePrintedOnce(t *testing.T) {
 		{name: "sbom invalid format", args: []string{"sbom", "--format=xml"}, module: true, wantSub: `invalid --format "xml": want spdx or cyclonedx`, wantErrLines: 1},
 		{name: "unknown flag gets a usage hint", args: []string{"mod", "sync", "--bogus", "x"}, wantSub: "Run 'bz mod sync --help' for usage.", wantErrLines: 1},
 		{name: "doctor reports issues once without Error line", args: []string{"--offline", "doctor"}, env: map[string]string{"PATH": ""}, wantSub: "issue", wantErrLines: 0, onceSub: "2 issues found"},
-		{name: "cache download unreachable registry once", args: []string{"cache", "download", "--registry", "http://127.0.0.1:1", "--cache-dir", "CACHEDIR", "rules_go@0.50.1"}, wantSub: "cannot resolve the dependencies in the requested module rules_go@0.50.1", wantErrLines: 1, onceSub: "cannot resolve"},
+		{name: "cache download unreachable registry once", args: []string{"cache", "download", "--registry", "http://127.0.0.1:1", "rules_go@0.50.1"}, wantSub: "cannot resolve the dependencies in the requested module rules_go@0.50.1", wantErrLines: 1, onceSub: "cannot resolve"},
 		{name: "offline cache miss", args: []string{"--offline", "mod", "info", "rules_go"}, wantSub: "offline", wantErrLines: 1},
 		{name: "explicitly empty module registry flag", args: []string{"--offline", "mod", "info", "rules_go", "--registry="}, wantSub: "empty registry URL", wantErrLines: 1},
 	}
@@ -101,17 +101,12 @@ func TestRun_ErrorsArePrintedOnce(t *testing.T) {
 			for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
 				t.Setenv(k, "")
 			}
+			t.Setenv("BZ_CACHE_DIR", filepath.Join(dir, "cache"))
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
 
-			args := append([]string(nil), tt.args...)
-			for i, a := range args {
-				if a == "CACHEDIR" {
-					args[i] = filepath.Join(dir, "cache")
-				}
-			}
-			stdout, stderr, code := runCLI(t, args...)
+			stdout, stderr, code := runCLI(t, tt.args...)
 
 			if code == 0 {
 				t.Errorf("exit code = 0, want non-zero (stderr=%q)", stderr)

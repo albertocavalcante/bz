@@ -2,6 +2,7 @@ package bzconfig
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/envutil"
@@ -24,7 +25,8 @@ const (
 // unrecognized value is reported in the returned error and treated as unset; the
 // layer is usable either way. Empty (or all-space) BZ_REGISTRY and BZ_CACHE_DIR
 // are unset. Any non-empty BZ_DISABLE_COMMANDS replaces the list, so "," clears
-// it. BZ_CACHE_DIR gets "~" expansion against home.
+// it. BZ_CACHE_DIR gets "~" expansion against home and must then be absolute,
+// so every command, whatever its working directory, finds the same cache.
 func EnvLayer(lookup func(string) (string, bool), home string) (Layer, error) {
 	l := Layer{Kind: LayerEnv, KeyOrigins: map[Key]string{}}
 	get := func(name string) string {
@@ -50,10 +52,14 @@ func EnvLayer(lookup func(string) (string, bool), home string) (Layer, error) {
 		l.Settings.Registry = &v
 		l.KeyOrigins[KeyRegistry] = EnvRegistry
 	}
-	if v := strings.TrimSpace(get(EnvCacheDir)); v != "" {
-		v = ExpandHome(v, home)
-		l.Settings.CacheDir = &v
-		l.KeyOrigins[KeyCacheDir] = EnvCacheDir
+	if raw := strings.TrimSpace(get(EnvCacheDir)); raw != "" {
+		if v := ExpandHome(raw, home); filepath.IsAbs(v) {
+			l.Settings.CacheDir = &v
+			l.KeyOrigins[KeyCacheDir] = EnvCacheDir
+		} else {
+			errs = append(errs, fmt.Errorf("%s: %q is not an absolute path\n"+
+				"help: use an absolute path or one starting with ~/, so every command finds the same cache", EnvCacheDir, raw))
+		}
 	}
 	if v := get(EnvDisableCommands); v != "" {
 		list := parseCommaSeparated(v)

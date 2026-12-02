@@ -17,8 +17,7 @@ import (
 )
 
 var (
-	verifyFormat   string
-	verifyCacheDir string
+	verifyFormat string
 )
 
 var verifyCmd = &cobra.Command{
@@ -33,8 +32,7 @@ Bazel resolution and source archive availability require separate checks.
 
 Examples:
   bz cache verify
-  bz cache verify --format=json
-  bz cache verify --cache-dir=/path/to/cache`,
+  bz cache verify --format=json`,
 	RunE:          runVerify,
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -42,7 +40,6 @@ Examples:
 
 func configureVerifyCmd() {
 	cmdutil.AddFormatFlag(verifyCmd, &verifyFormat)
-	verifyCmd.Flags().StringVar(&verifyCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(verifyCmd)
 }
 
@@ -81,7 +78,7 @@ type moduleStatus struct {
 func runVerify(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
-	cacheDir, err := resolveCacheDir(verifyCacheDir)
+	cacheDir, _, err := cli.CacheDir()
 	if err != nil {
 		return err
 	}

@@ -89,7 +89,7 @@ bz cache download rules_go@0.50.1 gazelle
 bz cache download --all
 
 # Use custom cache directory
-bz cache download --cache-dir=/opt/bz-cache
+BZ_CACHE_DIR=/opt/bz-cache bz cache download
 ```
 
 ### Verify Cached Module Closure
@@ -402,9 +402,10 @@ bz mod info rules_go --offline
 ### Cache Location
 
 The default cache directory is `.cache/bz` under the user's home directory on
-all platforms. `cache download`, `cache verify`, and `cache clear` accept their
-own `--cache-dir` option. To read a custom cache location, pass it as a local
-registry, for example `bz --offline --registry /path/to/cache mod info rules_go`.
+all platforms. Every command reads one location: `BZ_CACHE_DIR`, then `[cache] dir`
+in the user config, then in the system config, then the default. A project
+`.bz.toml` cannot set it. `bz cache stats` shows the directory and which
+setting chose it.
 
 Strict offline `mod info` reads use the default cache only when no registry
 is configured or specified. Cache entries do not record their origin, so an
@@ -436,7 +437,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify cache
-        run: bz cache verify --cache-dir /opt/shared-cache/bz
+        run: bz cache verify
+        env:
+          BZ_CACHE_DIR: /opt/shared-cache/bz
       - name: Build
         run: bazel build //...
 ```

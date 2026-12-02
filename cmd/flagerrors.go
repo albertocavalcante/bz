@@ -28,7 +28,13 @@ var removedFlags = map[removedFlag]string{
 	{"mod search", "--verbose"}:              "use --details",
 	{"mod search", "-v"}:                     "use --details",
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
+	{"cache clear", "--cache-dir"}:           cacheDirRemoved,
+	{"cache download", "--cache-dir"}:        cacheDirRemoved,
+	{"cache stats", "--cache-dir"}:           cacheDirRemoved,
+	{"cache verify", "--cache-dir"}:          cacheDirRemoved,
 }
+
+const cacheDirRemoved = "--cache-dir was removed; set BZ_CACHE_DIR or [cache] dir in your user config (bz cache stats shows the directory in use)"
 
 // removedGlobalFlag is a removed root persistent flag. It stays registered, hidden
 // and never read, so cobra's parser does not take the word after it for a

@@ -10,12 +10,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 )
 
 var (
-	statsFormat   string
-	statsCacheDir string
+	statsFormat string
 )
 
 var statsCmd = &cobra.Command{
@@ -32,7 +33,9 @@ Displays information including:
 Examples:
   bz cache stats
   bz cache stats --format=json
-  bz cache stats --cache-dir=/path/to/cache`,
+
+The cache directory comes from BZ_CACHE_DIR, then [cache] dir in the user or
+system config, then the platform default; the first line names which.`,
 	Args:          cmdutil.NoArgs,
 	RunE:          runStats,
 	SilenceUsage:  true,
@@ -41,13 +44,13 @@ Examples:
 
 func configureStatsCmd() {
 	cmdutil.AddFormatFlag(statsCmd, &statsFormat)
-	statsCmd.Flags().StringVar(&statsCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(statsCmd)
 }
 
 // statsResult holds the result of a stats operation for JSON output.
 type statsResult struct {
 	CacheDir       string    `json:"cache_dir"`
+	CacheDirSource string    `json:"cache_dir_source"`
 	TotalModules   int       `json:"total_modules"`
 	TotalVersions  int       `json:"total_versions"`
 	TotalSizeBytes int64     `json:"total_size_bytes"`
@@ -58,7 +61,7 @@ type statsResult struct {
 func runStats(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
-	cacheDir, err := resolveCacheDir(statsCacheDir)
+	cacheDir, source, err := cli.CacheDir()
 	if err != nil {
 		return err
 	}
@@ -66,6 +69,7 @@ func runStats(cmd *cobra.Command, args []string) error {
 	// Calculate statistics
 	stats := calculateCacheStats(cacheDir)
 	stats.CacheDir = cacheDir
+	stats.CacheDirSource = source.String()
 
 	if statsFormat == cmdutil.FormatJSON {
 		return printStatsJSON(out, stats)
@@ -160,7 +164,7 @@ func formatSize(bytes int64) string {
 }
 
 func printStatsText(w io.Writer, stats statsResult) error {
-	fmt.Fprintf(w, "Cache directory: %s\n", stats.CacheDir)
+	fmt.Fprintf(w, "Cache: %s (%s)\n", bzconfig.DisplayPath(stats.CacheDir), stats.CacheDirSource)
 	fmt.Fprintf(w, "Total modules:   %d\n", stats.TotalModules)
 	fmt.Fprintf(w, "Total versions:  %d\n", stats.TotalVersions)
 	fmt.Fprintf(w, "Total size:      %s\n", stats.TotalSize)

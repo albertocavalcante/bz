@@ -20,9 +20,8 @@ import (
 )
 
 var (
-	clearFormat   string
-	clearForce    bool
-	clearCacheDir string
+	clearFormat string
+	clearForce  bool
 )
 
 var clearCmd = &cobra.Command{
@@ -49,7 +48,6 @@ Examples:
 func configureClearCmd() {
 	cmdutil.AddFormatFlag(clearCmd, &clearFormat)
 	clearCmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
-	clearCmd.Flags().StringVar(&clearCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(clearCmd)
 }
 
@@ -88,7 +86,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	cacheDir, err := resolveCacheDir(clearCacheDir)
+	cacheDir, _, err := cli.CacheDir()
 	if err != nil {
 		return err
 	}

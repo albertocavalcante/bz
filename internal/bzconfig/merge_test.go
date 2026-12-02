@@ -47,10 +47,10 @@ func TestMerge_LowerLayerSurvivesUnrelatedHigherLayer(t *testing.T) {
 // could not set a value back to the default.
 func TestMerge_HigherLayerSetsValueBackToDefault(t *testing.T) {
 	const lowPath, highPath = "/low/.bzconfig.toml", "/high/.bzconfig.toml"
-	low := parse(t, LayerProject, lowPath,
+	low := parse(t, LayerSystem, lowPath,
 		"[network]\nmode = \"offline\"\nregistry = \"https://mirror.example\"\n"+
 			"[cache]\ndir = \"/custom\"\n[commands]\ndisabled = [\"audit\"]\n")
-	high := parse(t, LayerProject, highPath,
+	high := parse(t, LayerUser, highPath,
 		"[network]\nmode = \"online\"\nregistry = \"https://bcr.bazel.build\"\n"+
 			"[cache]\ndir = \"/default/cache\"\n[commands]\ndisabled = []\n")
 
@@ -60,7 +60,7 @@ func TestMerge_HigherLayerSetsValueBackToDefault(t *testing.T) {
 	assert.Equal(t, DefaultRegistry, eff.Network.Registry)
 	assert.Equal(t, "/default/cache", eff.Cache.Dir)
 	assert.Empty(t, eff.Commands.Disabled)
-	want := Source{Layer: LayerProject, Origin: highPath}
+	want := Source{Layer: LayerUser, Origin: highPath}
 	for _, k := range []Key{KeyMode, KeyRegistry, KeyCacheDir, KeyDisabled} {
 		assert.Equal(t, want, eff.Source(k), "%s", k)
 	}
@@ -88,7 +88,7 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 	}{
 		{
 			name: "mode", data: "[network]\nmode = \"ofline\"\n",
-			want:  `invalid network mode "ofline" in project config /p/.bzconfig.toml`,
+			want:  `invalid network mode "ofline" in user config /p/.bzconfig.toml`,
 			check: func(t *testing.T, e *Effective) { assert.Equal(t, NetworkModeOnline, e.Network.Mode) },
 		},
 		{
@@ -96,7 +96,7 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 			check: func(t *testing.T, e *Effective) { assert.Equal(t, NetworkModeOnline, e.Network.Mode) },
 		},
 		{
-			name: "empty registry", data: "[network]\nregistry = \"\"\n", want: "invalid registry in project config /p/.bzconfig.toml: empty registry URL",
+			name: "empty registry", data: "[network]\nregistry = \"\"\n", want: "invalid registry in user config /p/.bzconfig.toml: empty registry URL",
 			check: func(t *testing.T, e *Effective) { assert.Equal(t, DefaultRegistry, e.Network.Registry) },
 		},
 		{
@@ -106,7 +106,7 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			eff, err := Merge(Defaults("/c"), parse(t, LayerProject, "/p/.bzconfig.toml", tt.data+"[commands]\ndisabled = [\"audit\"]\n"))
+			eff, err := Merge(Defaults("/c"), parse(t, LayerUser, "/p/.bzconfig.toml", tt.data+"[commands]\ndisabled = [\"audit\"]\n"))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
 			require.NotNil(t, eff)
@@ -119,7 +119,7 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 }
 
 func TestParseFile_CompleteFileDecodesEveryField(t *testing.T) {
-	l := parse(t, LayerProject, "/p/.bzconfig.toml", `
+	l := parse(t, LayerUser, "/p/.bzconfig.toml", `
 [network]
 mode = "offline"
 registry = "https://internal-registry.example.com"
@@ -147,7 +147,7 @@ func TestParseFile_Errors(t *testing.T) {
 }
 
 func TestParseFile_CacheDirTilde(t *testing.T) {
-	l := parse(t, LayerProject, "/ws/.bzconfig.toml", "[cache]\ndir = \"~/c\"\n")
+	l := parse(t, LayerUser, "/ws/.bzconfig.toml", "[cache]\ndir = \"~/c\"\n")
 	assert.Equal(t, "/home/u/c", *l.Settings.CacheDir)
 }
 

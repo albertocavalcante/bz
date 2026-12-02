@@ -364,9 +364,9 @@ func TestLoad_RealFilesPrecedence(t *testing.T) {
 	ws := t.TempDir()
 	userPath := filepath.Join(configHome, "bz", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
-	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n[commands]\ndisabled = [\"audit\"]\n"), 0o600))
+	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n[cache]\ndir = \"/from/user\"\n[commands]\ndisabled = [\"audit\"]\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\n"), 0o600))
 	t.Chdir(ws)
 
 	env := OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
@@ -379,7 +379,7 @@ func TestLoad_RealFilesPrecedence(t *testing.T) {
 	assert.Equal(t, LayerFlag, eff.Source(KeyMode).Layer)
 	assert.Equal(t, "https://project.example", eff.Network.Registry)
 	assert.Equal(t, LayerProject, eff.Source(KeyRegistry).Layer)
-	assert.Equal(t, "/from/env", eff.Cache.Dir, "the environment beats the project file")
+	assert.Equal(t, "/from/env", eff.Cache.Dir, "the environment beats the user file")
 	assert.Equal(t, LayerEnv, eff.Source(KeyCacheDir).Layer)
 	assert.Equal(t, []string{"audit"}, eff.Commands.Disabled)
 	assert.Equal(t, Source{Layer: LayerUser, Origin: userPath}, eff.Source(KeyDisabled))

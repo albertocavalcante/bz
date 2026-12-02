@@ -147,7 +147,8 @@ func TestFormat_ColorStaysOutOfMachineOutput(t *testing.T) {
 	}
 
 	require.Contains(t, colored("mod", "outdated", "--registry", reg), "\x1b[", "control: --color=always must color text output")
-	colored("cache", "download", "--registry", reg, "--cache-dir", cacheDir)
+	t.Setenv("BZ_CACHE_DIR", cacheDir)
+	colored("cache", "download", "--registry", reg)
 
 	for _, args := range [][]string{
 		{"mod", "graph", "--registry", reg, "--format=json"},
@@ -160,14 +161,14 @@ func TestFormat_ColorStaysOutOfMachineOutput(t *testing.T) {
 		{"mod", "search", "rules", "--registry", reg, "--format=json"},
 		{"mod", "stats", "--registry", reg, "--format=json"},
 		{"mod", "why", "rules_go", "--registry", reg, "--format=json"},
-		{"cache", "stats", "--cache-dir", cacheDir, "--format=json"},
-		{"cache", "verify", "--cache-dir", cacheDir, "--format=json"},
+		{"cache", "stats", "--format=json"},
+		{"cache", "verify", "--format=json"},
 		{"sbom", "--registry", reg, "--format=spdx"},
 		{"sbom", "--registry", reg, "--format=cyclonedx"},
 		{"version", "--format=json"},
 	} {
 		name := slices.DeleteFunc(slices.Clone(args), func(a string) bool {
-			return a == "--registry" || a == reg || a == "--cache-dir" || a == cacheDir
+			return a == "--registry" || a == reg
 		})
 		t.Run(strings.Join(name, " "), func(t *testing.T) {
 			got := colored(args...)

@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 A project config file (`.bz.toml`, or `.bzconfig.toml` from earlier releases) can
 turn on offline mode and disable or re-enable commands, and it chooses the registry
-for strict-offline `bz mod info`. bz finds it by walking up
+for strict-offline `bz mod info`. It cannot set `[cache] dir`; that is read from the user or system config, or `BZ_CACHE_DIR`. bz finds it by walking up
 from the working directory, so it only accepts a file that nobody else could have
 put there or changed. This page describes the search, the trust rules, and how to
 fix a refusal.
