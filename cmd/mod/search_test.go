@@ -182,20 +182,33 @@ func TestSearchCmd_OfflineIsNotCalledUnlisted(t *testing.T) {
 	assert.Contains(t, netErr.Operation, "offline mode")
 }
 
+// The homepage is cut to 50 runes before it is escaped, so an escape near the
+// cut is kept whole.
 func TestSearchCmd_VerboseEscapesTheHomepage(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "modules", "rules_go")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
-		[]byte(`{"versions": ["1.0.0"], "homepage": "https://h.example/\u001b[2J\u202e"}`), 0o644))
-	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-	registryFlag, searchLimit, searchVerbose = root, 20, true
-	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+	long := "https://h.example/" + strings.Repeat("a", 28)
+	tests := []struct {
+		name, homepage, want string
+	}{
+		{"short", `https://h.example/\u001b[2J\u202e`, `https://h.example/\x1b[2J\u202e`},
+		{"escape at the cut", long + `\u001b[2Jzzzzzz`, long + `\x1b...`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "modules", "rules_go")
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
+				[]byte(`{"versions": ["1.0.0"], "homepage": "`+tt.homepage+`"}`), 0o644))
+			oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
+			registryFlag, searchLimit, searchVerbose = root, 20, true
+			defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
 
-	var out bytes.Buffer
-	searchCmd.SetOut(&out)
-	defer searchCmd.SetOut(os.Stdout)
+			var out bytes.Buffer
+			searchCmd.SetOut(&out)
+			defer searchCmd.SetOut(os.Stdout)
 
-	require.NoError(t, runSearch(searchCmd, []string{"rules_go"}))
-	assert.Contains(t, out.String(), `1.0.0  https://h.example/\x1b[2J\u202e`+"\n")
+			require.NoError(t, runSearch(searchCmd, []string{"rules_go"}))
+			assert.Contains(t, out.String(), "1.0.0  "+tt.want+"\n")
+		})
+	}
 }
