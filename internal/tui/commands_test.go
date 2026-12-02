@@ -166,6 +166,7 @@ func TestSearchModulesOffline(t *testing.T) {
 	t.Setenv("BZ_REGISTRY", testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"fixture": {Versions: []string{"1.0.0"}},
 	}))
+	cli.ResetCachedConfig()
 	msg = SearchModules("fixture")()
 	result, ok := msg.(SearchResultsMsg)
 	if !ok || len(result.Results) != 1 || result.Results[0].Version != "1.0.0" {

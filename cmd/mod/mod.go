@@ -12,9 +12,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
-// registryFlag is the registry URL (set via --registry flag)
-var registryFlag string
-
 // addResolutionFlags registers the flags graph, why and stats share, so one
 // resolution can be reproduced across them: --dev-dependencies and
 // --bazel-version.
@@ -25,22 +22,7 @@ func addResolutionFlags(cmd *cobra.Command, devDependencies, bazelVersion *strin
 		"Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion)")
 }
 
-// redirectHelp is the help line for a registry redirect that the commands
-// resolving the module graph refuse.
-const redirectHelp = "change the registry URL to the redirect target if you trust it: " +
-	"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel"
-
 var configureOnce sync.Once
-
-func resolvedRegistryURL() (string, error) {
-	if registryFlag != "" {
-		return bzconfig.NormalizeRegistry(registryFlagSource, registryFlag)
-	}
-	if global := cli.GetRegistry(); global != "" {
-		return global, nil
-	}
-	return registry.DefaultBCR, nil
-}
 
 // createNetworkAwareRegistry creates a registry that respects offline mode settings.
 // It returns the registry and any error encountered.
@@ -49,7 +31,7 @@ func createNetworkAwareRegistry() (registry.Registry, error) {
 }
 
 func createRegistry(useOfflineCache bool) (registry.Registry, error) {
-	registryURL, err := resolvedRegistryURL()
+	registryURL, src, err := cli.Registry()
 	if err != nil {
 		return nil, err
 	}
@@ -58,13 +40,7 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 		return nil, err
 	}
 	offline := mode == bzconfig.NetworkModeOffline
-	explicitRegistry := registryFlag != ""
-	if useOfflineCache && offline && !explicitRegistry {
-		registryURL, explicitRegistry, err = cli.EffectiveRegistry()
-		if err != nil {
-			return nil, err
-		}
-	}
+	explicitRegistry := cli.ExplicitRegistry(registryURL, src)
 
 	// Create the inner registry
 	inner, err := registry.New(registryURL)
@@ -89,19 +65,6 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 	return registry.NewNetworkAware(inner, cache, offline), nil
 }
 
-// registryFlagSource names the flag in registry validation errors.
-const registryFlagSource = "flag --registry"
-
-const modRootAnnotation = "bz.mod.root"
-
-// checkRegistryFlag refuses an invalid --registry before any other work.
-func checkRegistryFlag(cmd *cobra.Command) error {
-	if registryFlag == "" && !cmd.Flags().Changed("registry") {
-		return nil
-	}
-	return bzconfig.ValidateRegistry(registryFlagSource, registryFlag)
-}
-
 // Cmd is the root command for module operations
 var Cmd = &cobra.Command{
 	Use:   "mod",
@@ -109,32 +72,15 @@ var Cmd = &cobra.Command{
 	Long: `Manage Bazel module dependencies in MODULE.bazel.
 
 Commands for adding, removing, listing, and updating bazel_dep entries.`,
-	Annotations: map[string]string{modRootAnnotation: "true"},
 	// Enable typo suggestions with minimum edit distance of 2
 	SuggestionsMinimumDistance: 2,
 	// Require a subcommand
 	RunE: cmdutil.RequireSubcommand,
-	// Replaces the root hook for this subtree, so run it first.
-	PersistentPreRunE: runModPersistentPreRun,
-}
-
-func runModPersistentPreRun(cmd *cobra.Command, args []string) error {
-	if root := cmd.Root(); root.Annotations[modRootAnnotation] != "true" && root.PersistentPreRunE != nil {
-		if err := root.PersistentPreRunE(cmd, args); err != nil {
-			return err
-		}
-	}
-	return checkRegistryFlag(cmd)
-}
-
-func configureModCmd() {
-	Cmd.PersistentFlags().StringVar(&registryFlag, "registry", "", "Registry URL (https://, http://, file://, or /path)")
 }
 
 // Configure wires all `mod` subcommands once.
 func Configure() {
 	configureOnce.Do(func() {
-		configureModCmd()
 		configureAddCmd()
 		configureGraphCmd()
 		configureInfoCmd()

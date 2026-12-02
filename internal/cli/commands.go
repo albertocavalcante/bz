@@ -162,6 +162,9 @@ type OfflineModeError struct {
 	// UserConfig is the user config file, suggested when the system file
 	// selected offline mode, since it overrides the system file.
 	UserConfig string
+	// RegistryNote says that offline mode refused the command's explicit
+	// registry, and where it is set.
+	RegistryNote string
 }
 
 func (e *OfflineModeError) Error() string {
@@ -172,6 +175,9 @@ func (e *OfflineModeError) Error() string {
 	msg += " and cannot run in offline mode"
 	if note := OfflineSourceNote(e.Source); note != "" {
 		msg += "\nnote: " + note
+	}
+	if e.RegistryNote != "" {
+		msg += "\nnote: " + e.RegistryNote
 	}
 	return msg + "\nhelp: " + OfflineHelp(e.Source, e.UserConfig)
 }
@@ -262,11 +268,28 @@ func CacheDir() (string, bzconfig.Source, error) {
 	return cfg.Cache.Dir, src, nil
 }
 
-// EffectiveRegistry returns the registry URL and whether it was explicitly configured.
-func EffectiveRegistry() (url string, explicit bool, err error) {
+// Registry returns the registry every command reads, and the layer that chose
+// it: --registry, BZ_REGISTRY, the project, user or system config, then the
+// default (see [bzconfig.DefaultRegistry]).
+func Registry() (string, bzconfig.Source, error) {
 	cfg, err := Effective()
 	if err != nil {
-		return "", false, err
+		return "", bzconfig.Source{}, err
 	}
-	return cfg.Network.Registry, cfg.Source(bzconfig.KeyRegistry).Layer != bzconfig.LayerDefault, nil
+	return cfg.Network.Registry, cfg.Source(bzconfig.KeyRegistry), nil
+}
+
+// ExplicitRegistry reports whether the user named the registry url, chosen by
+// src. Offline mode refuses an explicit remote registry, and serves the default
+// one from the cache. Naming the default URL is not explicit: the cache holds
+// its data.
+func ExplicitRegistry(url string, src bzconfig.Source) bool {
+	return src.Layer != bzconfig.LayerDefault && url != bzconfig.DefaultRegistry
+}
+
+// RedirectHelp is the help line for a refused registry redirect, naming where
+// the registry URL set by src is changed.
+func RedirectHelp(src bzconfig.Source) string {
+	return "change the registry URL to the redirect target if you trust it: " +
+		"it is set by " + src.String() + ", or by the registry attribute of the override in MODULE.bazel"
 }

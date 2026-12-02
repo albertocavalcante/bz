@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -184,12 +185,12 @@ func TestAddCmd_ValidatesModuleExistsInRegistry(t *testing.T) {
 	t.Chdir(tmpDir)
 
 	// Save and restore registry flag and other flags
-	oldRegistry := registryFlag
-	registryFlag = root
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
 	addDev = false
 	addNoVerify = false
 	defer func() {
-		registryFlag = oldRegistry
+		cli.Global.Registry = oldRegistry
 		addDev = false
 		addNoVerify = false
 	}()
@@ -258,12 +259,12 @@ func TestAddCmd_NoVerifySkipsValidation(t *testing.T) {
 	t.Chdir(tmpDir)
 
 	// Save and restore registry flag and other flags
-	oldRegistry := registryFlag
-	registryFlag = root
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
 	addDev = false
 	addNoVerify = true // Enable --no-verify
 	defer func() {
-		registryFlag = oldRegistry
+		cli.Global.Registry = oldRegistry
 		addDev = false
 		addNoVerify = false
 	}()
@@ -301,12 +302,12 @@ func TestAddCmd_ValidationShowsSearchHint(t *testing.T) {
 	t.Chdir(tmpDir)
 
 	// Save and restore registry flag and other flags
-	oldRegistry := registryFlag
-	registryFlag = root
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
 	addDev = false
 	addNoVerify = false
 	defer func() {
-		registryFlag = oldRegistry
+		cli.Global.Registry = oldRegistry
 		addDev = false
 		addNoVerify = false
 	}()
@@ -420,9 +421,9 @@ func TestAddCmd_RefusesInvalidArgument(t *testing.T) {
 			require.NoError(t, os.WriteFile(modulePath, []byte(moduleContent), 0o644))
 			t.Chdir(tmpDir)
 
-			oldRegistry := registryFlag
-			registryFlag = filepath.Join(tmpDir, "no-such-registry")
-			defer func() { registryFlag = oldRegistry }()
+			oldRegistry := cli.Global.Registry
+			cli.Global.Registry = filepath.Join(tmpDir, "no-such-registry")
+			defer func() { cli.Global.Registry = oldRegistry }()
 			addNoVerify, addDev, addDryRun = tc.noVerify, false, false
 			defer func() { addNoVerify = false }()
 

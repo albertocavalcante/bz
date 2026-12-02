@@ -71,8 +71,9 @@ failed check.
 <Aside type="note" title="Not applied yet">
 Every key is read and validated, but in this release commands do not use all of
 them:
-- `registry`: only strict-offline `bz mod info` uses a registry set in a file.
-  Other commands take the registry from `--registry` or `BZ_REGISTRY`.
+- `registry` applies to every command that reads a registry, from any layer,
+  including a repository's `.bz.toml`, as Bazel's `--registry` does in a
+  `.bazelrc`. `bz doctor` and `bz registry ping` print which layer set it.
 </Aside>
 
 These docs used to list `[network] fallback_registries`, `[network] timeout` and

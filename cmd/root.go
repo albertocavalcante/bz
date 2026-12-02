@@ -47,6 +47,9 @@ Environment:
 		if err := checkRemovedGlobalFlags(cmd, removedGlobalFlags); err != nil {
 			return err
 		}
+		if err := checkRegistryFlag(cmd); err != nil {
+			return err
+		}
 		// Configure lipgloss color profile based on --color and NO_COLOR
 		cli.ConfigureLipgloss()
 		return applyConfig(cmd)
@@ -132,6 +135,15 @@ func formatError(err error) string {
 // bad value cannot silently drop settings such as [commands] disabled.
 // Help, version and completion keep working with a broken config file so
 // users can still diagnose it; for them the error is a warning.
+// checkRegistryFlag refuses an explicitly empty --registry, which the flag
+// layer would otherwise skip as unset.
+func checkRegistryFlag(cmd *cobra.Command) error {
+	if f := cmd.Flags().Lookup("registry"); f == nil || !f.Changed {
+		return nil
+	}
+	return bzconfig.ValidateRegistry("flag --registry", cli.Global.Registry)
+}
+
 func applyConfig(cmd *cobra.Command) error {
 	errOut := cmd.ErrOrStderr()
 	path := commandPathWithoutRoot(cmd)
@@ -239,7 +251,7 @@ func configureRootCmd() {
 
 	// Network/offline flags for air-gapped environments
 	rootCmd.PersistentFlags().Var(cmdutil.NewOptionalBool(&cli.Global.Offline), "offline", "Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files")
-	rootCmd.PersistentFlags().StringVar(&cli.Global.Registry, "registry", "", "Override registry URL")
+	rootCmd.PersistentFlags().StringVar(&cli.Global.Registry, "registry", "", "Registry to read modules from: an https:// or http:// URL, a file:// URL or an absolute path; beats BZ_REGISTRY and [network] registry in config files (default https://bcr.bazel.build). Maps to Bazel's --registry, which can repeat; bz takes one")
 
 	// Version flag as shorthand alias for 'bz version'
 	rootCmd.Flags().BoolVar(&showVersion, "version", false, "Print version information")

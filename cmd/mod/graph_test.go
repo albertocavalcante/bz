@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -49,9 +50,9 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	t.Chdir(tmpDir)
 
 	// Set registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	// Reset flags
 	graphFormat = "text"
@@ -98,9 +99,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	graphFormat = "dot"
 	graphDepth = 0
@@ -142,9 +143,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	graphFormat = "json"
 	graphDepth = 0
@@ -200,9 +201,9 @@ bazel_dep(name = "mod_b", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	// Test with depth=1 (only direct deps)
 	graphFormat = "text"
@@ -251,9 +252,9 @@ bazel_dep(name = "mod_b", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	graphFormat = "text"
 	graphDepth = 0
@@ -295,9 +296,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	graphFormat = "mermaid"
 	graphDepth = 0

@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
@@ -138,11 +139,17 @@ func TestResolverRegistryOffline(t *testing.T) {
 	reg, err := registry.New(registryURL)
 	require.NoError(t, err)
 
-	_, _, err = resolverRegistry("sbom", true, reg, registryURL)
+	_, _, err = resolverRegistry(Options{
+		Command: "sbom", RegistryURL: registryURL, ExplicitRegistry: true,
+		RegistrySource: bzconfig.Source{Layer: bzconfig.LayerProject, Origin: "/repo/.bz.toml"},
+	}, reg)
 	require.EqualError(t, err, "'bz sbom' requires network access and cannot run in offline mode\n"+
-		"note: offline mode is set by flag --offline\nhelp: run it without --offline")
+		"note: offline mode is set by flag --offline\n"+
+		"note: the registry https://registry.example is set by project config /repo/.bz.toml, "+
+		"and the bz cache does not record which registry its entries came from\n"+
+		"help: run it without --offline")
 
-	resolverURL, dir, err := resolverRegistry("sbom", false, reg, registryURL)
+	resolverURL, dir, err := resolverRegistry(Options{Command: "sbom", RegistryURL: registryURL}, reg)
 	require.NoError(t, err)
 	assert.Equal(t, cacheDir, dir)
 	assert.Equal(t, fileURL(cacheDir), resolverURL)
@@ -216,7 +223,7 @@ func TestResolverRegistryFilePath(t *testing.T) {
 		reg, err := registry.New(raw)
 		require.NoError(t, err, raw)
 
-		resolverURL, cacheDir, err := resolverRegistry("sbom", false, reg, raw)
+		resolverURL, cacheDir, err := resolverRegistry(Options{Command: "sbom", RegistryURL: raw}, reg)
 
 		require.NoError(t, err, raw)
 		assert.Empty(t, cacheDir, raw)

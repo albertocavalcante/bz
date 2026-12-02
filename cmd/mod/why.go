@@ -95,7 +95,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	registryURL, err := resolvedRegistryURL()
+	regOpts, err := resolve.RegistryOptions("mod why")
 	if err != nil {
 		return err
 	}
@@ -105,19 +105,14 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	}
 
 	var resolved *resolve.Result
+	regOpts.IncludeDev = whyDevDeps == cmdutil.DevDependenciesInclude
+	regOpts.BazelVersion = whyBazelVersion
+	regOpts.BazelVersionFlag = "--bazel-version"
+	regOpts.Yanked = resolve.YankedNoted
+	regOpts.AllowedYankedVersions = allowedYanked
 	err = cli.WithSpinner("Resolving dependency graph...", func() error {
 		var err error
-		resolved, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-			Command:               "mod why",
-			RegistryURL:           registryURL,
-			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp:          redirectHelp,
-			IncludeDev:            whyDevDeps == cmdutil.DevDependenciesInclude,
-			BazelVersion:          whyBazelVersion,
-			BazelVersionFlag:      "--bazel-version",
-			Yanked:                resolve.YankedNoted,
-			AllowedYankedVersions: allowedYanked,
-		})
+		resolved, err = resolve.Run(cmdutil.CommandContext(cmd), f, regOpts)
 		return err
 	})
 	if err != nil {

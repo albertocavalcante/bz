@@ -16,7 +16,6 @@ import (
 
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -28,9 +27,8 @@ import (
 )
 
 var (
-	downloadAll      bool
-	downloadFormat   string
-	downloadRegistry string
+	downloadAll    bool
+	downloadFormat string
 )
 
 var downloadCmd = &cobra.Command{
@@ -68,7 +66,6 @@ Examples:
 func configureDownloadCmd() {
 	downloadCmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
 	cmdutil.AddFormatFlag(downloadCmd, &downloadFormat)
-	downloadCmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
 	Cmd.AddCommand(downloadCmd)
 }
 
@@ -104,20 +101,11 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	registryURL := downloadRegistry
-	if cmd.Flags().Changed("registry") {
-		normalized, err := bzconfig.NormalizeRegistry("flag --registry", registryURL)
-		if err != nil {
-			return err
-		}
-		registryURL = normalized
+	regOpts, err := resolve.RegistryOptions("cache download")
+	if err != nil {
+		return err
 	}
-	if registryURL == "" {
-		registryURL = cli.GetRegistry()
-	}
-	if registryURL == "" {
-		registryURL = registry.DefaultBCR
-	}
+	registryURL := regOpts.RegistryURL
 
 	// Create registry client
 	reg, err := registry.New(registryURL)
@@ -194,7 +182,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		// module are both cached; every resolution runs before any download.
 		var keys []graph.ModuleKey
 		for _, m := range requested {
-			resolved, err := resolve.RunModule(ctx, m, downloadResolveOptions(cmd, registryURL))
+			resolved, err := resolve.RunModule(ctx, m, regOpts)
 			if err != nil {
 				return err
 			}
@@ -216,9 +204,8 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
 			return err
 		}
-		opts := downloadResolveOptions(cmd, registryURL)
-		opts.IncludeDev = true
-		resolved, err := resolve.Run(ctx, f, opts)
+		regOpts.IncludeDev = true
+		resolved, err := resolve.Run(ctx, f, regOpts)
 		if err != nil {
 			return err
 		}
@@ -327,17 +314,6 @@ func (mv moduleVersion) label() string {
 		return mv.name + "@" + mv.version
 	}
 	return fmt.Sprintf("%q@%q", mv.name, mv.version)
-}
-
-// downloadResolveOptions says where download resolves from.
-func downloadResolveOptions(cmd *cobra.Command, registryURL string) resolve.Options {
-	return resolve.Options{
-		Command:          "cache download",
-		RegistryURL:      registryURL,
-		ExplicitRegistry: cmd.Flags().Changed("registry") || cli.GetRegistry() != "",
-		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
-			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-	}
 }
 
 // downloadModule downloads a single module version to the cache. Name and

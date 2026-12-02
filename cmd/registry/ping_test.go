@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -23,9 +24,9 @@ func TestPingCmd_DefaultRegistry(t *testing.T) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 	}))
 	defer server.Close()
-	old := defaultRegistryURL
-	defaultRegistryURL = server.URL
-	t.Cleanup(func() { defaultRegistryURL = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	pingFormat = "text"
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -33,7 +34,7 @@ func TestPingCmd_DefaultRegistry(t *testing.T) {
 	require.NoError(t, pingCmd.RunE(pingCmd, []string{}))
 
 	assert.Equal(t, []string{"HEAD /bazel_registry.json"}, paths)
-	assert.Regexp(t, "^Registry: "+regexp.QuoteMeta(server.URL)+"\nStatus: OK\nResponse time: [0-9]+ms\n$", stdout.String())
+	assert.Regexp(t, "^Registry: "+regexp.QuoteMeta(server.URL)+" \\(set by flag --registry\\)\nStatus: OK\nResponse time: [0-9]+ms\n$", stdout.String())
 }
 
 func TestPingCmd_HealthyRegistry(t *testing.T) {
@@ -120,7 +121,7 @@ func TestPingCmd_UnreachableRegistry(t *testing.T) {
 	assert.True(t, strings.HasPrefix(err.Error(), "registry unavailable: "+failure), err.Error())
 
 	output := stdout.String()
-	assert.True(t, strings.HasPrefix(output, "Registry: "+serverURL+"\nStatus: ERROR\nError: "+failure), output)
+	assert.True(t, strings.HasPrefix(output, "Registry: "+serverURL+" (set by the registry argument)\nStatus: ERROR\nError: "+failure), output)
 }
 
 func TestPingCmd_JSONOutput(t *testing.T) {
@@ -498,4 +499,59 @@ func TestPingCmd_RefusesAQueryBeforeAnyRequest(t *testing.T) {
 	require.EqualError(t, err, "invalid registry in the registry argument: \""+server.URL+"/reg\": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\nhelp: give https://host[:port]/path, or a bare host name")
 	assert.Zero(t, requests)
 	assert.Empty(t, stdout.String())
+}
+
+func TestPingCmd_RegistryGivenTwiceIsRefused(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer server.Close()
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
+	pingFormat = "text"
+
+	err := pingCmd.RunE(pingCmd, []string{server.URL})
+
+	require.EqualError(t, err, "the registry is given twice: as the argument and with --registry\nhelp: drop one of them")
+	assert.Zero(t, requests)
+}
+
+// The argument beats BZ_REGISTRY, and the JSON says which one was used.
+func TestPingCmd_ArgumentBeatsEnvironment(t *testing.T) {
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer server.Close()
+	t.Setenv("BZ_REGISTRY", "http://127.0.0.1:1")
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	old := cli.Global.Registry
+	cli.Global.Registry = ""
+	t.Cleanup(func() { cli.Global.Registry = old })
+	pingFormat = "json"
+	t.Cleanup(func() { pingFormat = "text" })
+	var stdout bytes.Buffer
+	pingCmd.SetOut(&stdout)
+
+	require.NoError(t, pingCmd.RunE(pingCmd, []string{server.URL}))
+
+	assert.Equal(t, 1, hits)
+	assert.Contains(t, stdout.String(), `"source": "the registry argument"`)
+}
+
+func TestPingCmd_NamesTheEnvironmentAsSource(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	t.Setenv("BZ_REGISTRY", server.URL)
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	old := cli.Global.Registry
+	cli.Global.Registry = ""
+	t.Cleanup(func() { cli.Global.Registry = old })
+	pingFormat = "text"
+	var stdout bytes.Buffer
+	pingCmd.SetOut(&stdout)
+
+	require.NoError(t, pingCmd.RunE(pingCmd, nil))
+
+	assert.Contains(t, stdout.String(), "Registry: "+server.URL+" (set by environment BZ_REGISTRY)\n")
 }

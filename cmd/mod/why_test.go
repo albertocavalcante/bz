@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -31,9 +32,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "text"
 	whyPathMode = PathsShortest
@@ -75,9 +76,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "text"
 	whyPathMode = PathsShortest
@@ -125,9 +126,9 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "text"
 	whyPathMode = PathsAll
@@ -163,9 +164,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "text"
 	whyPathMode = PathsShortest
@@ -201,9 +202,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "json"
 	whyPathMode = PathsShortest
@@ -246,9 +247,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "json"
 	whyPathMode = PathsShortest
@@ -325,9 +326,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	whyFormat = "text"
 	whyPathMode = PathsShortest
@@ -366,10 +367,10 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 bazel_dep(name = "gazelle", version = "0.38.0")
 `), 0o644))
 	t.Chdir(dir)
-	oldRegistry := registryFlag
-	registryFlag = registryDir
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
 	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
-	t.Cleanup(func() { registryFlag, whyFormat = oldRegistry, "text" })
+	t.Cleanup(func() { cli.Global.Registry, whyFormat = oldRegistry, "text" })
 	var out bytes.Buffer
 	whyCmd.SetOut(&out)
 	defer whyCmd.SetOut(os.Stdout)
@@ -390,10 +391,10 @@ func TestWhyCmd_SuggestsTransitiveModules(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"p\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
 	t.Chdir(dir)
-	oldRegistry := registryFlag
-	registryFlag = registryDir
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
 	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 
 	err := whyCmd.RunE(whyCmd, []string{"protobu"})
 	require.EqualError(t, err, "\"protobu\" is not a dependency of p\nhelp: did you mean protobuf?\nhelp: run 'bz mod list' to see the declared dependencies")

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -21,9 +22,9 @@ func TestAddCmd_CompletesModuleNames(t *testing.T) {
 	})
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	// Check that ValidArgsFunction is set
 	require.NotNil(t, addCmd.ValidArgsFunction, "addCmd should have ValidArgsFunction set")
@@ -45,9 +46,9 @@ func TestAddCmd_CompletesVersionsAfterAt(t *testing.T) {
 	})
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, addCmd.ValidArgsFunction, "addCmd should have ValidArgsFunction set")
 
@@ -68,9 +69,9 @@ func TestAddCmd_CompletesVersionsWithPartialVersion(t *testing.T) {
 	})
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, addCmd.ValidArgsFunction, "addCmd should have ValidArgsFunction set")
 
@@ -91,9 +92,9 @@ func TestInfoCmd_CompletesModuleNames(t *testing.T) {
 	})
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	// Check that ValidArgsFunction is set
 	require.NotNil(t, infoCmd.ValidArgsFunction, "infoCmd should have ValidArgsFunction set")
@@ -114,9 +115,9 @@ func TestInfoCmd_CompletesVersionsAfterAt(t *testing.T) {
 	})
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, infoCmd.ValidArgsFunction, "infoCmd should have ValidArgsFunction set")
 
@@ -203,9 +204,9 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 func TestAddCmd_NoCompletionsWithoutRegistry(t *testing.T) {
 	// Use a non-existent registry
-	oldRegistry := registryFlag
-	registryFlag = "/nonexistent/path"
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = "/nonexistent/path"
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, addCmd.ValidArgsFunction, "addCmd should have ValidArgsFunction set")
 
@@ -237,9 +238,9 @@ func TestAddCmd_CompletesEmptyPrefix(t *testing.T) {
 		"rules_java":   {Versions: []string{"7.0.0", "7.1.0"}},
 	})
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, addCmd.ValidArgsFunction, "addCmd should have ValidArgsFunction set")
 
@@ -260,9 +261,9 @@ func TestInfoCmd_NoCompletionAfterFirstArg(t *testing.T) {
 		"rules_java":   {Versions: []string{"7.0.0", "7.1.0"}},
 	})
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	require.NotNil(t, infoCmd.ValidArgsFunction, "infoCmd should have ValidArgsFunction set")
 
@@ -279,9 +280,9 @@ func TestAddCmd_CompletesOnlyValidModuleNames(t *testing.T) {
 	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_java", "rules_go\nrules_evil"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", name), 0o755))
 	}
-	oldRegistry := registryFlag
-	registryFlag = root
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 
 	completions, _ := addCmd.ValidArgsFunction(addCmd, []string{}, "rules_")
 
@@ -295,9 +296,9 @@ func TestAddCmd_CompletesOnlyValidVersions(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
 		[]byte(`{"versions": ["1.0.0", "1.1.0\u001b[2J", "1.2.0 extra", "2.0.0"]}`), 0o644))
-	oldRegistry := registryFlag
-	registryFlag = root
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 
 	completions, _ := addCmd.ValidArgsFunction(addCmd, []string{}, "rules_go@1")
 

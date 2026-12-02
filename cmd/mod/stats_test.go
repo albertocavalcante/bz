@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -34,9 +35,9 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	statsFormat = "text"
 
@@ -93,9 +94,9 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	statsFormat = "text"
 
@@ -148,9 +149,9 @@ bazel_dep(name = "module_a", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	statsFormat = "text"
 
@@ -190,9 +191,9 @@ bazel_dep(name = "bazel_skylib", version = "1.5.0", dev_dependency = True)
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	statsFormat = "json"
 	defer func() { statsFormat = "text" }()
@@ -241,9 +242,9 @@ bazel_dep(name = "gazelle", version = "0.38.0", dev_dependency = True)
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	statsFormat = "text"
 
@@ -304,9 +305,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 bazel_dep(name = "rules_go", version = "0.50.1", repo_name = "io_bazel_rules_go")
 `), 0o644))
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 	statsFormat = "json"
 	defer func() { statsFormat = "text" }()
 	var buf bytes.Buffer

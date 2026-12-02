@@ -283,3 +283,72 @@ func TestCacheDir_RefusesRelativeDefault(t *testing.T) {
 		"help: set HOME or BZ_CACHE_DIR to an absolute path")
 	assert.Empty(t, dir)
 }
+
+// Registry names the layer that chose the registry, from the system file up
+// to the flag, so every message can say where the value came from.
+func TestRegistry_SourceOfEachLayer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ownership rules differ on Windows")
+	}
+	configHome, ws, systemDir := t.TempDir(), t.TempDir(), t.TempDir()
+	systemPath := filepath.Join(systemDir, "config.toml")
+	userPath := filepath.Join(configHome, "bz", "config.toml")
+	projectPath := filepath.Join(ws, ".bz.toml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
+	t.Chdir(ws)
+	resolvedWS, err := filepath.EvalSymlinks(ws)
+	require.NoError(t, err)
+
+	write := func(path, registry string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte("[network]\nregistry = \""+registry+"\"\n"), 0o600))
+	}
+
+	tests := []struct {
+		name     string
+		files    map[string]string // path to registry
+		env      string
+		flag     string
+		wantURL  string
+		wantFrom string
+		wantExpl bool
+	}{
+		{name: "default", wantURL: bzconfig.DefaultRegistry, wantFrom: "default"},
+		{name: "system", files: map[string]string{systemPath: "https://system.example"},
+			wantURL: "https://system.example", wantFrom: "system config " + systemPath, wantExpl: true},
+		{name: "user beats system", files: map[string]string{systemPath: "https://system.example", userPath: "https://user.example"},
+			wantURL: "https://user.example", wantFrom: "user config " + userPath, wantExpl: true},
+		{name: "project beats user", files: map[string]string{userPath: "https://user.example", projectPath: "https://project.example"},
+			wantURL: "https://project.example", wantFrom: "project config " + filepath.Join(resolvedWS, ".bz.toml"), wantExpl: true},
+		{name: "environment beats project", files: map[string]string{projectPath: "https://project.example"}, env: "https://env.example",
+			wantURL: "https://env.example", wantFrom: "environment BZ_REGISTRY", wantExpl: true},
+		{name: "flag beats environment", files: map[string]string{projectPath: "https://project.example"}, env: "https://env.example", flag: "https://flag.example",
+			wantURL: "https://flag.example", wantFrom: "flag --registry", wantExpl: true},
+		{name: "the default URL named in a file is not explicit", files: map[string]string{userPath: bzconfig.DefaultRegistry},
+			wantURL: bzconfig.DefaultRegistry, wantFrom: "user config " + userPath, wantExpl: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for path, reg := range tt.files {
+				write(path, reg)
+				t.Cleanup(func() { _ = os.Remove(path) })
+			}
+			env := bzconfig.OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
+				bzconfig.EnvOffline: "", bzconfig.EnvRegistry: tt.env, bzconfig.EnvCacheDir: "",
+				bzconfig.EnvDisableCommands: "", bzconfig.EnvTrustedConfigDirs: systemDir,
+			})
+			env.SystemConfigPath = systemPath
+			t.Cleanup(SetEnvironment(env))
+			Global = Options{Registry: tt.flag}
+			t.Cleanup(func() { Global = Options{} })
+
+			url, src, err := Registry()
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantURL, url)
+			assert.Equal(t, tt.wantFrom, src.String())
+			assert.Equal(t, tt.wantExpl, ExplicitRegistry(url, src))
+		})
+	}
+}

@@ -70,9 +70,9 @@ func InitModule(name, version string, force bool) tea.Cmd {
 }
 
 func defaultSearchRegistry() (registry.Registry, error) {
-	url := cli.GetRegistry()
-	if url == "" {
-		url = registry.DefaultBCR
+	url, _, err := cli.Registry()
+	if err != nil {
+		return nil, err
 	}
 	return cmdutil.OpenRegistry("tui", url)
 }

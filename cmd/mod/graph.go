@@ -107,7 +107,7 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	registryURL, err := resolvedRegistryURL()
+	regOpts, err := resolve.RegistryOptions("mod graph")
 	if err != nil {
 		return err
 	}
@@ -117,19 +117,14 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	}
 
 	var result *resolve.Result
+	regOpts.IncludeDev = graphDevDeps == cmdutil.DevDependenciesInclude
+	regOpts.BazelVersion = graphBazelVersion
+	regOpts.BazelVersionFlag = "--bazel-version"
+	regOpts.Yanked = resolve.YankedNoted
+	regOpts.AllowedYankedVersions = allowedYanked
 	err = cli.WithSpinner("Resolving dependency graph...", func() error {
 		var err error
-		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-			Command:               "mod graph",
-			RegistryURL:           registryURL,
-			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp:          redirectHelp,
-			IncludeDev:            graphDevDeps == cmdutil.DevDependenciesInclude,
-			BazelVersion:          graphBazelVersion,
-			BazelVersionFlag:      "--bazel-version",
-			Yanked:                resolve.YankedNoted,
-			AllowedYankedVersions: allowedYanked,
-		})
+		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, regOpts)
 		return err
 	})
 	if err != nil {

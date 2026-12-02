@@ -12,11 +12,9 @@ import (
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
 	"github.com/spf13/cobra"
 
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
-	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/resolve"
 	"github.com/albertocavalcante/bz/internal/sbom"
 )
@@ -104,16 +102,6 @@ func configureSBOMCmd() {
 	rootCmd.AddCommand(sbomCmd)
 }
 
-// resolvedSBOMRegistryURL returns the effective registry URL, respecting
-// the global --registry flag / BZ_REGISTRY env var, with a fallback to the
-// default Bazel Central Registry.
-func resolvedSBOMRegistryURL() string {
-	if global := cli.GetRegistry(); global != "" {
-		return global
-	}
-	return registry.DefaultBCR
-}
-
 func runSBOM(cmd *cobra.Command, args []string) error {
 	created, fixedTime, err := sbom.ParseSourceDateEpoch(os.Getenv("SOURCE_DATE_EPOCH"))
 	if err != nil {
@@ -129,24 +117,21 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	registryURL := resolvedSBOMRegistryURL()
-	result, err := resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-		Command:          "sbom",
-		RegistryURL:      registryURL,
-		ExplicitRegistry: cli.GetRegistry() != "",
-		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
-			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-		IncludeDev:            sbomDevDeps == cmdutil.DevDependenciesInclude,
-		BazelVersion:          sbomBazelVersion,
-		BazelVersionFlag:      "--bazel-version",
-		Yanked:                resolve.YankedFail,
-		AllowedYankedVersions: allowedYanked,
-		AllowYankedFlag:       "--" + allowYankedFlag,
-	})
+	opts, err := resolve.RegistryOptions("sbom")
 	if err != nil {
 		return err
 	}
-	graph := sbomGraph(f, result.ResolutionList, registryURL, result.FromCache)
+	opts.IncludeDev = sbomDevDeps == cmdutil.DevDependenciesInclude
+	opts.BazelVersion = sbomBazelVersion
+	opts.BazelVersionFlag = "--bazel-version"
+	opts.Yanked = resolve.YankedFail
+	opts.AllowedYankedVersions = allowedYanked
+	opts.AllowYankedFlag = "--" + allowYankedFlag
+	result, err := resolve.Run(cmdutil.CommandContext(cmd), f, opts)
+	if err != nil {
+		return err
+	}
+	graph := sbomGraph(f, result.ResolutionList, opts.RegistryURL, result.FromCache)
 	meta := sbom.Meta{Created: created, ToolVersion: buildInfo().Version}
 
 	var doc any

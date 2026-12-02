@@ -67,9 +67,9 @@ func TestSearchCmd_Limit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
-			registryFlag, searchLimit, searchDetails = root, tt.limit, false
-			defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+			oldRegistry, oldLimit, oldDetails := cli.Global.Registry, searchLimit, searchDetails
+			cli.Global.Registry, searchLimit, searchDetails = root, tt.limit, false
+			defer func() { cli.Global.Registry, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 			var out bytes.Buffer
 			searchCmd.SetOut(&out)
 			defer searchCmd.SetOut(os.Stdout)
@@ -87,9 +87,9 @@ func TestSearchCmd_DetailsShowsLatestStable(t *testing.T) {
 			YankedVersions: map[string]string{"1.11.0": "bad"},
 		},
 	})
-	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
-	registryFlag, searchLimit, searchDetails = root, 20, true
-	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+	oldRegistry, oldLimit, oldDetails := cli.Global.Registry, searchLimit, searchDetails
+	cli.Global.Registry, searchLimit, searchDetails = root, 20, true
+	defer func() { cli.Global.Registry, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
@@ -102,9 +102,9 @@ func TestSearchCmd_DetailsShowsLatestStable(t *testing.T) {
 func TestSearchCmd_RegistryWithoutListingFails(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
-	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
-	registryFlag, searchLimit, searchDetails = srv.URL, 20, false
-	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+	oldRegistry, oldLimit, oldDetails := cli.Global.Registry, searchLimit, searchDetails
+	cli.Global.Registry, searchLimit, searchDetails = srv.URL, 20, false
+	defer func() { cli.Global.Registry, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
 	defer searchCmd.SetOut(os.Stdout)
@@ -151,10 +151,10 @@ func TestListingNotSupported_HidesCredentialsAndEscapes(t *testing.T) {
 
 func runSearchAgainst(t *testing.T, registryURL string, args ...string) (string, error) {
 	t.Helper()
-	oldRegistry, oldLimit, oldDetails, oldFormat := registryFlag, searchLimit, searchDetails, searchFormat
-	registryFlag, searchLimit, searchDetails, searchFormat = registryURL, 20, false, "text"
+	oldRegistry, oldLimit, oldDetails, oldFormat := cli.Global.Registry, searchLimit, searchDetails, searchFormat
+	cli.Global.Registry, searchLimit, searchDetails, searchFormat = registryURL, 20, false, "text"
 	t.Cleanup(func() {
-		registryFlag, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
+		cli.Global.Registry, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
 	})
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
@@ -223,9 +223,9 @@ func TestSearchCmd_DetailsEscapesTheHomepage(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dir, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
 				[]byte(`{"versions": ["1.0.0"], "homepage": "`+tt.homepage+`"}`), 0o644))
-			oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
-			registryFlag, searchLimit, searchDetails = root, 20, true
-			defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+			oldRegistry, oldLimit, oldDetails := cli.Global.Registry, searchLimit, searchDetails
+			cli.Global.Registry, searchLimit, searchDetails = root, 20, true
+			defer func() { cli.Global.Registry, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 
 			var out bytes.Buffer
 			searchCmd.SetOut(&out)
@@ -250,10 +250,10 @@ func TestSearchCmd_LocalRegistryPathIsShownAsAPath(t *testing.T) {
 // searchJSON runs search with --format=json against a file registry.
 func searchJSON(t *testing.T, root string, limit int, details bool, query string) string {
 	t.Helper()
-	oldRegistry, oldLimit, oldDetails, oldFormat := registryFlag, searchLimit, searchDetails, searchFormat
-	registryFlag, searchLimit, searchDetails, searchFormat = root, limit, details, "json"
+	oldRegistry, oldLimit, oldDetails, oldFormat := cli.Global.Registry, searchLimit, searchDetails, searchFormat
+	cli.Global.Registry, searchLimit, searchDetails, searchFormat = root, limit, details, "json"
 	t.Cleanup(func() {
-		registryFlag, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
+		cli.Global.Registry, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
 	})
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)

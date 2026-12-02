@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -66,9 +67,9 @@ func TestUpdateCmd_MultiLineAndFormats(t *testing.T) {
 		"a": {Versions: []string{"1.0.0", "1.1.0"}},
 		"b": {Versions: []string{"2.0.0"}},
 	})
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 	updateDryRun = false
 
 	tests := []struct {
@@ -185,9 +186,9 @@ func TestAddCmd_WarnsOnYankedVersion(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"a": {Versions: []string{"1.0.0", "1.1.0"}, YankedVersions: map[string]string{"1.0.0": "broken release"}},
 	})
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	p := writeModule(t, "module(name = \"m\")\n", 0o644)
 	addDev, addNoVerify, addDryRun = false, false, false
@@ -246,9 +247,9 @@ func TestUpdateCmd_DuplicateSameNameDeps(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"a": {Versions: []string{"1.0.0", "1.1.0"}},
 	})
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 	updateDryRun = false
 
 	p := writeModule(t, "bazel_dep(name = \"a\", version = \"1.0.0\")\nbazel_dep(name = \"a\", version = \"1.0.0\", repo_name = \"a2\")\n", 0o644)

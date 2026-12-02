@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -36,8 +37,8 @@ func runLicensesCmd(t *testing.T, modules map[string]testutil.TestModule, mutate
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(content), 0o644))
 	t.Chdir(dir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
 	licensesFormat = cmdutil.FormatText
 	if o.json {
 		licensesFormat = cmdutil.FormatJSON
@@ -45,7 +46,7 @@ func runLicensesCmd(t *testing.T, modules map[string]testutil.TestModule, mutate
 	licensesCheck, licensesSummary, licensesAllowUnknown = o.check, o.summary, o.allowUnknown
 	licensesAllow, licensesDeny = o.allow, o.deny
 	t.Cleanup(func() {
-		registryFlag = oldRegistry
+		cli.Global.Registry = oldRegistry
 		licensesFormat, licensesCheck, licensesSummary, licensesAllowUnknown = "text", false, false, false
 		licensesAllow, licensesDeny = "", ""
 		licensesCmd.SetOut(os.Stdout)

@@ -82,23 +82,18 @@ func runStats(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	registryURL, err := resolvedRegistryURL()
+	regOpts, err := resolve.RegistryOptions("mod stats")
 	if err != nil {
 		return err
 	}
 
 	var result *resolve.Result
+	regOpts.IncludeDev = statsDevDeps == cmdutil.DevDependenciesInclude
+	regOpts.BazelVersion = statsBazelVersion
+	regOpts.BazelVersionFlag = "--bazel-version"
 	err = cli.WithSpinner("Calculating statistics...", func() error {
 		var err error
-		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-			Command:          "mod stats",
-			RegistryURL:      registryURL,
-			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp:     redirectHelp,
-			IncludeDev:       statsDevDeps == cmdutil.DevDependenciesInclude,
-			BazelVersion:     statsBazelVersion,
-			BazelVersionFlag: "--bazel-version",
-		})
+		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, regOpts)
 		return err
 	})
 	if err != nil {

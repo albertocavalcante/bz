@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -40,9 +41,9 @@ func readRel(t *testing.T, dir, rel string) string {
 
 func useRegistry(t *testing.T, mods map[string]testutil.TestModule) {
 	t.Helper()
-	old := registryFlag
-	registryFlag = testutil.SetupTestRegistry(t, mods)
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = testutil.SetupTestRegistry(t, mods)
+	t.Cleanup(func() { cli.Global.Registry = old })
 	updateDryRun = false
 	rmDryRun = false
 }
@@ -201,9 +202,9 @@ func TestUpdate_RefusesChangedUneditedIncludedFile(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	old := registryFlag
-	registryFlag = server.URL
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	updateDryRun = false
 
 	err := updateCmd.RunE(updateCmd, []string{"b"})
@@ -237,9 +238,9 @@ func TestUpdate_RefusesRemovedUneditedIncludedFile(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	old := registryFlag
-	registryFlag = server.URL
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	updateDryRun = false
 
 	err := updateCmd.RunE(updateCmd, []string{"b"})
@@ -284,9 +285,9 @@ func TestUpdate_RefusesRetargetedRoot(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	old := registryFlag
-	registryFlag = server.URL
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	updateDryRun = false
 
 	err := updateCmd.RunE(updateCmd, []string{"b"})

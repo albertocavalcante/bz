@@ -32,7 +32,8 @@ func resetDownloadCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
 	cmdutil.AddFormatFlag(cmd, &downloadFormat)
-	cmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
+	// The root command's persistent --registry, bound to the same variable.
+	cmd.Flags().StringVar(&cli.Global.Registry, "registry", "", "")
 	return cmd
 }
 
@@ -97,45 +98,6 @@ func TestDownloadCmd_SpecificModules(t *testing.T) {
 
 	cachedModuleBazel := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel")
 	assert.FileExists(t, cachedModuleBazel)
-}
-
-func TestDownloadCmd_NormalizesRegistryFlagBeforeUse(t *testing.T) {
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"rules_go": {Versions: []string{"0.50.1"}},
-	})
-	cacheDir := t.TempDir()
-
-	downloadAll = false
-	downloadFormat = "text"
-	cmd := resetDownloadCmd()
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{
-		"--registry= \t" + registryDir + "\n",
-		"rules_go@0.50.1",
-	})
-
-	require.NoError(t, cmd.Execute())
-	assert.FileExists(t, filepath.Join(cacheDir, "modules", "rules_go", "metadata.json"))
-	assert.Equal(t, " \t"+registryDir+"\n", downloadRegistry)
-}
-
-func TestDownloadCmd_ExplicitEmptyRegistryFlagIsInvalid(t *testing.T) {
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"rules_go": {Versions: []string{"0.50.1"}},
-	})
-	oldOptions := cli.Global
-	cli.Global.Registry = registryDir
-	t.Cleanup(func() { cli.Global = oldOptions })
-	for _, value := range []string{"", " \t\n"} {
-		t.Run("value="+value, func(t *testing.T) {
-			t.Setenv("BZ_REGISTRY", registryDir)
-			cmd := resetDownloadCmd()
-			setCacheDir(t, t.TempDir())
-			cmd.SetArgs([]string{"--registry=" + value, "rules_go@0.50.1"})
-
-			require.EqualError(t, cmd.Execute(), "invalid registry in flag --registry: empty registry URL")
-		})
-	}
 }
 
 func TestDownloadCmd_AbsentRegistryFlagFallsBackToEnvironment(t *testing.T) {

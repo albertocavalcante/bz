@@ -130,9 +130,9 @@ func TestSuggestFix(t *testing.T) {
 			AuditFix{Target: "0.50.1", Command: "bz mod update rules_go@0.50.1"},
 		},
 		{
-			"registry set by a flag", "rules_go", "0.46.0", "--registry",
+			"registry set by a flag", "rules_go", "0.46.0", "flag --registry",
 			[]osv.Vulnerability{{Ranges: fixedIn("0.50.0")}},
-			AuditFix{Target: "0.50.1", Command: "bz mod update rules_go@0.50.1", Note: "this audit read the registry set by --registry; run the command with the same --registry"},
+			AuditFix{Target: "0.50.1", Command: "bz mod update rules_go@0.50.1", Note: "this audit read the registry set by flag --registry; run the command with the same setting in effect"},
 		},
 		{
 			"fixes compared in Bazel order", "order", "0.8.0", "",
@@ -280,7 +280,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 		"Suggested fixes:\n"+
 		"  rules_go 0.9.0 -> 0.10.0, the lowest registry version none of these vulnerabilities affect (matched by name in Go: check that rules_go is that project)\n"+
 		"    bz mod update rules_go@0.10.0\n"+
-		"    note: this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY\n"+
+		"    note: this audit read the registry set by environment BZ_REGISTRY; run the command with the same setting in effect\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
 }
@@ -311,7 +311,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	assert.Equal(t, "0.9.1", got.Vulnerabilities[1].Fixed)
 	assert.Equal(t, "Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07 and more words", got.Vulnerabilities[0].Summary)
 	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Match: "name", Ecosystem: "Go", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
-		Note: "this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY"}}, got.Fixes)
+		Note: "this audit read the registry set by environment BZ_REGISTRY; run the command with the same setting in effect"}}, got.Fixes)
 }
 
 func TestAudit_SuggestFixesWithRegistryFlag(t *testing.T) {
@@ -331,7 +331,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
 	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Match: "name", Ecosystem: "Go", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
-		Note: "this audit read the registry set by --registry; run the command with the same --registry"}}, got.Fixes)
+		Note: "this audit read the registry set by flag --registry; run the command with the same setting in effect"}}, got.Fixes)
 }
 
 func TestAudit_SuggestFixesForPinnedModule(t *testing.T) {

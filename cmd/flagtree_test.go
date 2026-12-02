@@ -79,11 +79,8 @@ func TestFlagsGolden(t *testing.T) {
 }
 
 // shadowAllowlist lists subcommand flags that reuse the name of a root
-// persistent flag today. The registry PR empties it.
-var shadowAllowlist = map[string]bool{
-	"bz mod --registry":            true,
-	"bz cache download --registry": true,
-}
+// persistent flag. It is empty and should stay so.
+var shadowAllowlist = map[string]bool{}
 
 // A subcommand flag with the name or shorthand of a root persistent flag hides
 // it for that command and reads a different value.
@@ -121,7 +118,7 @@ func TestNoFlagShadowsAGlobalFlag(t *testing.T) {
 
 // hookAllowlist lists commands other than the root that define a persistent
 // hook, which would replace the root's configuration loading for their subtree.
-var hookAllowlist = map[string]bool{"bz mod": true}
+var hookAllowlist = map[string]bool{}
 
 func TestOnlyTheRootDefinesPersistentHooks(t *testing.T) {
 	Configure()

@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // Cmd is the root command for registry operations
@@ -22,9 +21,6 @@ Commands for checking registry health, connectivity, and status.`,
 	// Require a subcommand
 	RunE: cmdutil.RequireSubcommand,
 }
-
-// Default registry URL for registry commands
-var defaultRegistryURL = registry.DefaultBCR
 
 var configureOnce sync.Once
 

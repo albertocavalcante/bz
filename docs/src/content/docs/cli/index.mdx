@@ -15,7 +15,7 @@ These flags are available for all commands:
 |------|-------------|
 | `--color auto\|always\|never` | When to color output. `auto` (the default) colors a terminal unless `NO_COLOR` is set; the flag overrides `NO_COLOR`. Machine output (`--json`, `--format=dot`, SBOMs and so on) is never colored |
 | `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
-| `--registry <url>` | Override the default registry URL |
+| `--registry <url>` | The registry every command reads: an `https://` or `http://` URL, a `file://` URL or an absolute path. It beats `BZ_REGISTRY` and `[network] registry` in the project, user and system config files (default `https://bcr.bazel.build`). Messages that name the registry say which of these set it. Maps to Bazel's `--registry`, which can repeat; bz takes one |
 | `-h`, `--help` | Show help for any command |
 | `--version` | Show version information (on the root command; `bz version` also works) |
 
@@ -660,7 +660,6 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--dev-dependencies` | `include` or `exclude` (default `exclude`): whether your module's `dev_dependency` modules are listed. An SBOM lists what ships, so unlike `bz mod graph` it leaves them out by default; listed dev modules are not marked as such |
 | `--allow-yanked-versions` | Yanked versions to allow, as comma-separated `<module name>@<version>` or `all`; repeatable. Maps to Bazel's `--allow_yanked_versions`; `BZLMOD_ALLOW_YANKED_VERSIONS` is read too (default: none) |
 | `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
-| `--registry` | Registry URL |
 
 **Supported formats:**
 - **SPDX 2.3** - ISO/IEC 5962:2021 standard
@@ -725,7 +724,6 @@ bz cache download --all              # cache ALL modules (large!)
 |------|-------------|
 | `--all` | Download ALL modules from registry (warning: very large) |
 | `--format` | Output format: `text` (default) or `json` |
-| `--registry` | Registry URL to download from |
 
 ### `bz cache stats`
 
@@ -835,7 +833,7 @@ help: pass --offline=false for this run if network access is allowed (doctor the
 - `bazel --version` (`bazel_runs`), only with `--run-bazel`; otherwise the check is `skipped`. A failure shows the last line of the output, such as Bazelisk rejecting the selected version. When the workspace pins a plain release such as `8.4.1` and `bazel` reports another, the check warns. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless. When the configuration does not load, the network mode is unknown and the check is skipped.
 
 - Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Each `--config` is expanded in place, and so is the host's config when `--enable_platform_specific_config` is set; other config-scoped lines and other commands' lines do not count. The message names the deciding file and line, and the `--config` that pulled it in. Reading stops after 100,000 options or 10,000 imports, and expansion after 100,000 options. It uses the version `bazel --version` reported, else the pinned one. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a config the workspace files do not define (by `--config` or for the host platform) after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
-- Registry connectivity (skipped in offline mode or when the configuration is invalid)
+- Registry connectivity (`registry_connectivity`): the effective registry, the one every command reads, with the layer that set it (`--registry`, `BZ_REGISTRY`, the project, user or system config, or the default); the JSON `source` field repeats it. Skipped in offline mode, when the configuration is invalid, and for a local registry
 
 Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--format=json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
 
@@ -849,7 +847,7 @@ Checking Bazel setup...
 ✓ Bazel 7.4.1 selected by .bazelversion
 ⊘ bazel --version not run; pass --run-bazel
 ✓ Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)
-✓ Registry reachable (bcr.bazel.build)
+✓ Registry https://bcr.bazel.build (set by default) reachable
 
 All checks passed!
 ```
@@ -859,10 +857,12 @@ All checks passed!
 Test registry connectivity.
 
 ```bash
-bz registry ping                       # check default BCR
+bz registry ping                       # check the effective registry
 bz registry ping https://my.registry   # check specific registry
 bz registry ping --format=json
 ```
+
+Without an argument it checks the effective registry and prints where it came from (`Registry: https://my.registry (set by project config /repo/.bz.toml)`; the JSON has a `source` field). An argument beats `BZ_REGISTRY` and the config files, but giving it together with `--registry` is an error: `the registry is given twice`.
 
 The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check appends `/bazel_registry.json` to it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
 
