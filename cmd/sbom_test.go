@@ -713,7 +713,7 @@ local_path_override(module_name = "over", path = "third_party/over")
 		"NOASSERTION",
 		"https://bcr.bazel.build/modules/a-b/1.0/source.tar.gz",
 		"https://bcr.bazel.build/modules/a_b/1.0/source.tar.gz",
-		"https://bcr.bazel.build/modules/c/1.0/source.tar.gz", // the normalized directory, as Bazel fetches it
+		"https://bcr.bazel.build/modules/c/1.0/source.tar.gz", // copied from source.json, which is read from the normalized modules/c/1.0 directory
 		"NOASSERTION",
 	}, locations, "the root and the local_path_override have no download location")
 

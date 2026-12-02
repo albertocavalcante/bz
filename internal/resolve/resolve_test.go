@@ -328,9 +328,11 @@ func TestRunReadsBuildMetadataVersionsFromTheNormalizedDirectory(t *testing.T) {
 	result, err := Run(t.Context(), f, Options{Command: "sbom", RegistryURL: registryDir, ExplicitRegistry: true})
 
 	require.NoError(t, err)
-	names := make([]string, 0, len(result.Modules))
+	versions := make([]string, 0, len(result.Modules))
 	for _, m := range result.Modules {
-		names = append(names, m.Name)
+		if m.Name == "a" {
+			versions = append(versions, m.Version)
+		}
 	}
-	assert.Contains(t, names, "a")
+	assert.Equal(t, []string{"1.1.0+previous"}, versions)
 }
