@@ -678,7 +678,8 @@ local_path_override(module_name = "over", path = "third_party/over")
 	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
 		"a_b": {versions: []string{"1.0"}},
 		"a-b": {versions: []string{"1.0"}},
-		"c":   {versions: []string{"1.0+b.1"}},
+		// Bazel reads 1.0+b.1 from the registry's normalized 1.0 directory.
+		"c": {versions: []string{"1.0"}},
 	})
 	over := filepath.Join(tmpDir, "third_party", "over")
 	require.NoError(t, os.MkdirAll(over, 0o755))
@@ -712,7 +713,7 @@ local_path_override(module_name = "over", path = "third_party/over")
 		"NOASSERTION",
 		"https://bcr.bazel.build/modules/a-b/1.0/source.tar.gz",
 		"https://bcr.bazel.build/modules/a_b/1.0/source.tar.gz",
-		"https://bcr.bazel.build/modules/c/1.0+b.1/source.tar.gz",
+		"https://bcr.bazel.build/modules/c/1.0/source.tar.gz", // copied from source.json, which is read from the normalized modules/c/1.0 directory
 		"NOASSERTION",
 	}, locations, "the root and the local_path_override have no download location")
 

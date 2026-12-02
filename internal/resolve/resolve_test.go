@@ -309,3 +309,31 @@ func TestRegistryModules(t *testing.T) {
 
 	assert.Equal(t, []graph.ModuleKey{{Name: "a", Version: "1.0"}, {Name: "b", Version: "2.0"}}, result.RegistryModules())
 }
+
+// Bazel reads a module at 1.1.0+previous from the registry's modules/a/1.1.0
+// directory, so a project that depends on it resolves against a registry that
+// stores it there (go-bzlmod builds the path from the normalized version).
+func TestRunReadsBuildMetadataVersionsFromTheNormalizedDirectory(t *testing.T) {
+	registryDir := t.TempDir()
+	versionDir := filepath.Join(registryDir, "modules", "a", "1.1.0")
+	require.NoError(t, os.MkdirAll(versionDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "MODULE.bazel"), []byte(`module(name = "a", version = "1.1.0")`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "source.json"), []byte(`{"url": "https://example.com/a.tar.gz", "integrity": "sha256-AAAA"}`), 0o644))
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "MODULE.bazel")
+	require.NoError(t, os.WriteFile(path, []byte(`module(name = "m")`+"\n"+`bazel_dep(name = "a", version = "1.1.0+previous")`+"\n"), 0o644))
+	f, err := module.Load(path)
+	require.NoError(t, err)
+	t.Setenv("USE_BAZEL_VERSION", "")
+
+	result, err := Run(t.Context(), f, Options{Command: "sbom", RegistryURL: registryDir, ExplicitRegistry: true})
+
+	require.NoError(t, err)
+	versions := make([]string, 0, len(result.Modules))
+	for _, m := range result.Modules {
+		if m.Name == "a" {
+			versions = append(versions, m.Version)
+		}
+	}
+	assert.Equal(t, []string{"1.1.0+previous"}, versions)
+}
