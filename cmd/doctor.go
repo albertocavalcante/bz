@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -308,7 +309,7 @@ func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 	defer func() { printCheck(out, check) }()
 
 	major := majorVersion(bazelVersion)
-	setting, err := readBzlmodSetting(root)
+	setting, err := readBzlmodSetting(root, hostPlatform(runtime.GOOS))
 	switch {
 	case err != nil:
 		check.Status = statusFail

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadBzlmodSetting(t *testing.T) {
@@ -49,12 +50,12 @@ func TestReadBzlmodSetting(t *testing.T) {
 		{"value n", files{".bazelrc": "common --enable_bzlmod=n"}, "disabled by .bazelrc:1"},
 		{"value No", files{".bazelrc": "common --enable_bzlmod=No"}, "disabled by .bazelrc:1"},
 
-		{"--config after the decision", files{".bazelrc": "common --enable_bzlmod\nbuild --config=ci"}, "uncertain: .bazelrc:2 uses --config=ci, which bz does not expand"},
+		{"--config after the decision", files{".bazelrc": "common --enable_bzlmod\nbuild --config=ci"}, "uncertain: .bazelrc:2 uses --config=ci, which the workspace .bazelrc does not define"},
 		{"--config before the decision", files{".bazelrc": "build --config=ci\nbuild --enable_bzlmod"}, "enabled by .bazelrc:2"},
-		{"--config in two words", files{".bazelrc": "build:ci --noenable_bzlmod\nbuild --config ci"}, "uncertain: .bazelrc:2 uses --config=ci, which bz does not expand"},
-		{"--config without a setting", files{".bazelrc": "build --config=ci"}, "uncertain: .bazelrc:1 uses --config=ci, which bz does not expand"},
+		{"--config in two words", files{".bazelrc": "build:ci --noenable_bzlmod\nbuild --config ci"}, "disabled by .bazelrc:1 (through --config=ci at .bazelrc:2)"},
+		{"--config without a setting", files{".bazelrc": "build --config=ci"}, "uncertain: .bazelrc:1 uses --config=ci, which the workspace .bazelrc does not define"},
 		{"--config on a config-scoped line", files{".bazelrc": "build:ci --config=other\ncommon --enable_bzlmod"}, "enabled by .bazelrc:2"},
-		{"platform flag after the decision", files{".bazelrc": "common --enable_bzlmod\nbuild --enable_platform_specific_config"}, "uncertain: .bazelrc:2 sets --enable_platform_specific_config, which bz does not expand"},
+		{"platform flag after the decision", files{".bazelrc": "common --enable_bzlmod\nbuild --enable_platform_specific_config"}, "uncertain: .bazelrc:2 sets --enable_platform_specific_config, and the workspace .bazelrc does not define config linux"},
 		{"platform flag turned off", files{".bazelrc": "common --enable_bzlmod\nbuild --noenable_platform_specific_config"}, "enabled by .bazelrc:1"},
 
 		{"import", files{".bazelrc": "import %workspace%/tools/shared.bazelrc", "tools/shared.bazelrc": "common --noenable_bzlmod"}, "disabled by tools/shared.bazelrc:1"},
@@ -91,7 +92,7 @@ func TestReadBzlmodSetting(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s, err := readBzlmodSetting(root)
+			s, err := readBzlmodSetting(root, "linux")
 			var got string
 			switch {
 			case err != nil:
@@ -118,6 +119,107 @@ func doublingImports(n int) map[string]string {
 		files[fmt.Sprintf("f%d.bazelrc", k)] = strings.Repeat(fmt.Sprintf("import %%workspace%%/f%d.bazelrc\n", k-1), 2)
 	}
 	return files
+}
+
+// Configs expand in place as in Bazel's ConfigExpander, and the message names
+// the --config that pulled in the deciding option.
+func TestReadBzlmodSetting_Configs(t *testing.T) {
+	t.Parallel()
+	doubling := "build:c0 --enable_bzlmod\n"
+	for k := 1; k <= 20; k++ {
+		doubling += fmt.Sprintf("build:c%d --config=c%d --config=c%d\n", k, k-1, k-1)
+	}
+	doubling += "build --config=c20\n"
+	for _, tc := range []struct {
+		name     string
+		files    map[string]string
+		platform string
+		want     string
+	}{
+		{"expanded", map[string]string{".bazelrc": "build:nobzlmod --noenable_bzlmod\nbuild --config=nobzlmod"}, "linux", "disabled by .bazelrc:1 (through --config=nobzlmod at .bazelrc:2)"},
+		{"expanded in place", map[string]string{".bazelrc": "build:nobzlmod --noenable_bzlmod\nbuild --config=nobzlmod --enable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
+		{"from always and common", map[string]string{".bazelrc": "always:x --enable_bzlmod\ncommon:x --noenable_bzlmod\ncommon --config=x"}, "linux", "disabled by .bazelrc:2 (through --config=x at .bazelrc:3)"},
+		{"nested", map[string]string{".bazelrc": "build:a --config=b\nbuild:b --noenable_bzlmod\nbuild --config=a"}, "linux", "disabled by .bazelrc:2 (through --config=a at .bazelrc:3)"},
+		{"cycle", map[string]string{".bazelrc": "build:a --config=b\nbuild:b --config=a\nbuild --config=a"}, "linux", "error: .bazelrc:2: --config=a expands to itself (a -> b -> a)"},
+		{"two words in a definition", map[string]string{".bazelrc": "build:a --config b\nbuild:b --noenable_bzlmod\nbuild --config=a"}, "linux",
+			"error: .bazelrc:1: config a uses --config without =value, which Bazel rejects in a config definition; write --config=<name>"},
+		{"undefined before the decision", map[string]string{".bazelrc": "build --config=ci\nbuild --enable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
+		{"bare --config at the end of a line", map[string]string{".bazelrc": "build --enable_bzlmod --config"}, "linux", "error: .bazelrc:1: --config needs a value"},
+		{"option that starts with --config", map[string]string{".bazelrc": "common --configure\ncommon --enable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
+		{"--configure in a definition", map[string]string{".bazelrc": "build:a --configure\nbuild --config=a"}, "linux",
+			"error: .bazelrc:1: config a uses --configure without =value, which Bazel rejects in a config definition; write --config=<name>"},
+		{"--configure=name in a definition", map[string]string{".bazelrc": "build:a --configure=b\nbuild:b --noenable_bzlmod\nbuild --config=a"}, "linux",
+			"disabled by .bazelrc:2 (through --config=a at .bazelrc:3)"},
+		{"platform config", map[string]string{".bazelrc": "common --enable_platform_specific_config\ncommon:linux --noenable_bzlmod\ncommon:macos --enable_bzlmod"}, "linux",
+			"disabled by .bazelrc:2 (through --enable_platform_specific_config at .bazelrc:1)"},
+		{"platform config on another host", map[string]string{".bazelrc": "common --enable_platform_specific_config\ncommon:linux --noenable_bzlmod\ncommon:macos --enable_bzlmod"}, "macos",
+			"enabled by .bazelrc:3 (through --enable_platform_specific_config at .bazelrc:1)"},
+		{"platform config without the flag", map[string]string{".bazelrc": "common:linux --noenable_bzlmod"}, "linux", "not set"},
+		{"platform config turned off", map[string]string{".bazelrc": "common --enable_platform_specific_config\nbuild --noenable_platform_specific_config\ncommon:linux --noenable_bzlmod"}, "linux", "not set"},
+		{"platform config expanded where the flag is", map[string]string{".bazelrc": "common --enable_platform_specific_config\nbuild --enable_bzlmod\ncommon:linux --noenable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
+		{"expansion cap", map[string]string{".bazelrc": doubling}, "linux", "error: --config=c20 at .bazelrc:22 expands to more than 100000 options"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for name, content := range tc.files {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := readBzlmodSetting(root, tc.platform)
+			var got string
+			switch {
+			case err != nil:
+				got = "error: " + err.Error()
+			case s.uncertain != "":
+				got = "uncertain: " + s.uncertain
+			case !s.set:
+				got = "not set"
+			default:
+				got = map[bool]string{true: "enabled", false: "disabled"}[s.enabled] + " by " + s.where
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Expansion looks up each config's options instead of scanning every option,
+// so a large file with deep configs stays fast. Scanning made this case take
+// minutes.
+func TestReadBzlmodSetting_LargeFileIsFast(t *testing.T) {
+	t.Parallel()
+	rc := "build:c0 --enable_bzlmod\n"
+	for k := 1; k <= 15; k++ {
+		rc += fmt.Sprintf("build:c%d --config=c%d --config=c%d\n", k, k-1, k-1)
+	}
+	rc += "build --config=c15\n"
+	rc += "test" + strings.Repeat(" --jobs=1", 90_000) + "\n" // about 800 KB that never applies
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".bazelrc"), []byte(rc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	s, err := readBzlmodSetting(root, "linux")
+	elapsed := time.Since(start)
+	if err != nil || !s.set || !s.enabled || s.where != ".bazelrc:1 (through --config=c15 at .bazelrc:17)" {
+		t.Fatalf("readBzlmodSetting() = %+v, %v; want enabled by .bazelrc:1 through --config=c15", s, err)
+	}
+	if elapsed > 5*time.Second {
+		t.Errorf("readBzlmodSetting() took %v, want under 5s", elapsed)
+	}
+}
+
+func TestHostPlatform(t *testing.T) {
+	t.Parallel()
+	for goos, want := range map[string]string{"darwin": "macos", "linux": "linux", "windows": "windows", "freebsd": "freebsd", "openbsd": "openbsd"} {
+		if got := hostPlatform(goos); got != want {
+			t.Errorf("hostPlatform(%q) = %q, want %q", goos, got, want)
+		}
+	}
 }
 
 func FuzzRcWords(f *testing.F) {

@@ -1128,7 +1128,7 @@ func TestCheckBzlmodEnabled(t *testing.T) {
 		{"invalid .bazelrc", "common --enable_bzlmod=maybe", "8.4.2", DoctorCheck{Status: statusFail,
 			Message: "Cannot evaluate the workspace .bazelrc: .bazelrc:1: --enable_bzlmod=maybe is not a boolean", Suggestion: "Bazel reports the same problem; fix the file it names"}},
 		{"--config after the decision", "common --enable_bzlmod\nbuild --config=ci", "8.4.2", DoctorCheck{Status: statusWarn,
-			Message: "Bzlmod status unknown: .bazelrc:2 uses --config=ci, which bz does not expand", Suggestion: "Run 'bazel info --announce_rc' to see the options Bazel applies"}},
+			Message: "Bzlmod status unknown: .bazelrc:2 uses --config=ci, which the workspace .bazelrc does not define", Suggestion: "Run 'bazel info --announce_rc' to see the options Bazel applies"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			quietDoctor(t)
