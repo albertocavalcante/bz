@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"go.starlark.net/starlark"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/config/modules"
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/builtins"
@@ -72,15 +70,8 @@ func (l *Loader) Load(filename string) (*Config, error) {
 		return nil, fmt.Errorf("config file not found: %s", absPath)
 	}
 
-	trusted := absPath == userConfigPath()
-	if !trusted {
-		if err := l.checkEnvAllowlistOutside(absPath); err != nil {
-			return nil, err
-		}
-	}
-
 	// Create interpreter with all bz modules and builtins
-	interp := l.createInterpreter(trusted)
+	interp := l.createInterpreter(absPath == userConfigPath())
 
 	// Set up thread-local storage for workflows
 	thread := interp.Thread()
@@ -95,34 +86,6 @@ func (l *Loader) Load(filename string) (*Config, error) {
 
 	// Extract configuration from thread-local storage
 	return l.extractConfig(thread), nil
-}
-
-// checkEnvAllowlistOutside refuses to evaluate a bz.star whose env_allow list
-// lives inside the directory (or workspace) of that same bz.star. A repository
-// could have put the user config there, for example through XDG_CONFIG_HOME set
-// by direnv, so the names it lists would be the repository's own choice.
-func (l *Loader) checkEnvAllowlistOutside(configPath string) error {
-	if len(l.env.Allowed) == 0 || l.env.ConfigFile == "" {
-		return nil
-	}
-	resolve := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
-	}
-	home, _ := os.UserHomeDir()
-	root := bzconfig.ConfigDirContaining(resolve(configPath), resolve(home))
-	if root == "" {
-		return nil
-	}
-	userFile := resolve(l.env.ConfigFile)
-	if rel, err := filepath.Rel(root, userFile); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("user config %s is inside %s, which holds the bz.star being evaluated, so its [starlark] env_allow cannot be trusted: a repository could have placed it there\n"+
-			"help: keep the user config outside any repository (bz reads $XDG_CONFIG_HOME/bz/config.toml, or ~/.config/bz/config.toml)",
-			bzconfig.DisplayPath(l.env.ConfigFile), bzconfig.DisplayPath(root))
-	}
-	return nil
 }
 
 // removedBuiltinHelp maps the error for a name that earlier versions defined

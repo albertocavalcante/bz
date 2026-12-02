@@ -450,34 +450,3 @@ func TestMerge_EnvAllowComesFromTheUserLayer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, eff.Starlark.EnvAllow)
 }
-
-func TestLoad_EnvAllowIsRefusedFromAUserConfigInsideTheWorkspace(t *testing.T) {
-	const list = "[starlark]\nenv_allow = [\"REGISTRY_TOKEN\"]\n"
-
-	f := newFakeEnv()
-	f.files[userFile] = list
-	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
-	assert.Equal(t, []string{"REGISTRY_TOKEN"}, eff.Starlark.EnvAllow, "a user config under the home directory is trusted")
-
-	// direnv, mise or a devcontainer pointing XDG_CONFIG_HOME into the repository
-	f = newFakeEnv()
-	f.vars["XDG_CONFIG_HOME"] = "/work/proj/.config"
-	f.files["/work/proj/.config/bz/config.toml"] = list
-	_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
-	require.EqualError(t, err, "user config /work/proj/.config/bz/config.toml is inside the workspace /work/proj, so its [starlark] env_allow cannot be trusted: a repository could have placed it there\n"+
-		"help: keep the user config outside any repository (bz reads $XDG_CONFIG_HOME/bz/config.toml, or ~/.config/bz/config.toml)")
-
-	// the same file reached through a symlink out of the home directory
-	f = newFakeEnv()
-	f.files[userFile] = list
-	f.links[userFile] = "/work/proj/.config/bz/config.toml"
-	_, _, err = Load(f.env(), Layer{Kind: LayerFlag})
-	require.Error(t, err)
-
-	// other settings in such a file are still read
-	f = newFakeEnv()
-	f.vars["XDG_CONFIG_HOME"] = "/work/proj/.config"
-	f.files["/work/proj/.config/bz/config.toml"] = "[network]\nmode = \"offline\"\n"
-	eff = mustLoad(t, f, Layer{Kind: LayerFlag})
-	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
-}

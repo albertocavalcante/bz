@@ -212,7 +212,7 @@ A `bz.star` that ships in a repository is untrusted input: bz evaluates it every
 - `load()` is confined as described above. Hard links cannot be detected: a file named `x.star` that is hard-linked to any file is read as Starlark.
 - Text it produces is escaped before it reaches the terminal.
 
-- It reads only the environment variables your user config lists in `env_allow`.
+- It reads only the environment variables your user config lists in `env_allow`. bz trusts the user config file that `HOME` / `XDG_CONFIG_HOME` (`%AppData%` on Windows) select; tooling that sets those variables is trusted like your shell.
 
 It can still name local paths in `registry.file()` and send what it is allowed to read to a registry URL it chooses, so only allow variables whose exposure you accept, and do not run `bz mod sync` against a repository whose `bz.star` you have not read.
 
