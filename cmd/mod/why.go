@@ -169,7 +169,7 @@ func whyPaths(g *graph.Graph, rootName, target, mode string, limit int) (paths [
 		}
 	}
 	slices.SortFunc(keys, compareModuleKeys)
-	var found [][]graph.ModuleKey
+	found := make([][]graph.ModuleKey, 0, len(keys))
 	for _, key := range keys {
 		var p [][]graph.ModuleKey
 		var complete bool
