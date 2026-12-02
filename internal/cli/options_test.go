@@ -94,7 +94,7 @@ type mapEnviron map[string]string
 
 func (m mapEnviron) Getenv(k string) string { return m[k] }
 func (m mapEnviron) Environ() []string {
-	var out []string
+	out := make([]string, 0, len(m))
 	for k, v := range m {
 		out = append(out, k+"="+v)
 	}
