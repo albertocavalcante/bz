@@ -232,7 +232,7 @@ func TestRun_RegistryCredentialsAreRedacted(t *testing.T) {
 }
 
 // TestRun_DoctorReportsBrokenConfig: doctor runs with a broken config and
-// reports it as a failed "config" check, in text and in --json.
+// reports it as a failed "config" check, in text and in --format=json.
 func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\n", "")
 	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
@@ -257,7 +257,7 @@ func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 	assert.NotContains(t, stderr, "Warning:", "one problem, one message")
 	assert.Zero(t, countErrorLines(stderr))
 
-	stdout, _, code = runCLI(t, "doctor", "--json")
+	stdout, _, code = runCLI(t, "doctor", "--format=json")
 	assert.Equal(t, 1, code)
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -304,7 +304,7 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	assert.Contains(t, stdout, skippedSymbol()+" Registry connectivity (skipped: configuration is invalid)\n")
 	assert.NotContains(t, stderr, "Warning:")
 
-	stdout, _, code = runCLI(t, "doctor", "--json")
+	stdout, _, code = runCLI(t, "doctor", "--format=json")
 	assert.Equal(t, 1, code)
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -491,7 +491,7 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "Warning: system config "+ignored+" is no longer read on Windows; move its settings to your user config "+userFile+"\n", stderr)
 
-	stdout, stderr, _ := runCLI(t, "doctor", "--json")
+	stdout, stderr, _ := runCLI(t, "doctor", "--format=json")
 	assert.NotContains(t, stderr, "Warning:", "doctor reports it in its check, once")
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))

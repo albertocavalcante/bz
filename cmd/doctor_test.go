@@ -54,7 +54,7 @@ func setupDoctorTest(t *testing.T) string {
 }
 
 func resetDoctorFlags() {
-	doctorJSON = false
+	doctorFormat = "text"
 }
 
 func TestDoctorCmd_BazelInstallationCheck_Success(t *testing.T) {
@@ -560,7 +560,7 @@ func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
 func TestDoctorCmd_JSONOutput(t *testing.T) {
 	tmpDir := setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Create MODULE.bazel
 	require.NoError(t, os.WriteFile(
@@ -613,7 +613,7 @@ func TestDoctorCmd_JSONOutput(t *testing.T) {
 func TestDoctorCmd_JSONOutput_WithIssues(t *testing.T) {
 	_ = setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Don't create MODULE.bazel - this will cause an issue
 
@@ -890,7 +890,7 @@ func TestDoctorCmd_OfflineMode_JSON_SkipsRegistryCheck(t *testing.T) {
 
 	tmpDir := setupDoctorTest(t)
 	resetDoctorFlags()
-	doctorJSON = true
+	doctorFormat = "json"
 
 	// Create required files
 	require.NoError(t, os.WriteFile(
@@ -946,7 +946,7 @@ func quietDoctor(t *testing.T) {
 	t.Helper()
 	cli.ResetCachedConfig()
 	t.Cleanup(cli.ResetCachedConfig)
-	doctorJSON = true
+	doctorFormat = "json"
 	t.Cleanup(resetDoctorFlags)
 }
 
