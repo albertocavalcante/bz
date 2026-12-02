@@ -86,6 +86,7 @@ type DoctorResult struct {
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
+	Args:  cmdutil.NoArgs,
 	Short: "Check Bazel/bzlmod setup and diagnose common issues",
 	Long: `Performs health checks on your Bazel/bzlmod setup and provides
 suggestions for fixing any issues found.

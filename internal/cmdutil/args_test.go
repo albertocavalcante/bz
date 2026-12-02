@@ -1,0 +1,46 @@
+package cmdutil
+
+import (
+	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func argsTree() *cobra.Command {
+	root := &cobra.Command{Use: "bz"}
+	mod := &cobra.Command{Use: "mod"}
+	mod.AddCommand(&cobra.Command{Use: "graph", Args: NoArgs})
+	mod.AddCommand(&cobra.Command{Use: "why <module>", Args: ExactlyOne("module", "bz mod why protobuf")})
+	root.AddCommand(mod)
+	return root
+}
+
+func TestNoArgs(t *testing.T) {
+	t.Parallel()
+	graph, _, err := argsTree().Find([]string{"mod", "graph"})
+	require.NoError(t, err)
+
+	require.NoError(t, NoArgs(graph, nil))
+	assert.EqualError(t, NoArgs(graph, []string{"false"}),
+		`unexpected argument "false": "bz mod graph" takes no arguments`+"\n"+`help: a bool flag takes a value only after "=", for example --offline=false`)
+	assert.EqualError(t, NoArgs(graph, []string{"True"}),
+		`unexpected argument "True": "bz mod graph" takes no arguments`+"\n"+`help: a bool flag takes a value only after "=", for example --offline=false`)
+	assert.EqualError(t, NoArgs(graph, []string{"protobuf", "extra"}),
+		`unexpected argument "protobuf": "bz mod graph" takes no arguments`+"\n"+`help: run 'bz mod graph --help' for usage`)
+}
+
+func TestExactlyOne(t *testing.T) {
+	t.Parallel()
+	why, _, err := argsTree().Find([]string{"mod", "why"})
+	require.NoError(t, err)
+
+	require.NoError(t, why.Args(why, []string{"protobuf"}))
+	assert.EqualError(t, why.Args(why, nil),
+		`missing module: "bz mod why" takes one module name`+"\n"+`help: for example bz mod why protobuf`)
+	assert.EqualError(t, why.Args(why, []string{"a", "b"}),
+		`unexpected argument "b": "bz mod why" takes one module name`+"\n"+`help: run 'bz mod why --help' for usage`)
+	assert.EqualError(t, why.Args(why, []string{"a", "false"}),
+		`unexpected argument "false": "bz mod why" takes one module name`+"\n"+`help: a bool flag takes a value only after "=", for example --offline=false`)
+}

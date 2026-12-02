@@ -292,20 +292,12 @@ func TestWhyCmd_NoModuleFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "MODULE.bazel")
 }
 
-func TestWhyCmd_NoArgs(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	moduleContent := `module(name = "my_project", version = "1.0.0")
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"), []byte(moduleContent), 0o644))
-
-	t.Chdir(tmpDir)
-
-	whyJSON = false
-
-	err := whyCmd.RunE(whyCmd, []string{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "module name")
+func TestWhyCmd_RequiresExactlyOneModule(t *testing.T) {
+	require.EqualError(t, whyCmd.Args(whyCmd, nil),
+		"missing module: \"mod why\" takes one module name\nhelp: for example bz mod why protobuf")
+	require.EqualError(t, whyCmd.Args(whyCmd, []string{"a", "b"}),
+		"unexpected argument \"b\": \"mod why\" takes one module name\nhelp: run 'mod why --help' for usage")
+	require.NoError(t, whyCmd.Args(whyCmd, []string{"a"}))
 }
 
 func TestWhyCmd_DeepTransitiveDependency(t *testing.T) {

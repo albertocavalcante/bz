@@ -30,7 +30,7 @@ Examples:
   bz mod outdated
   bz mod outdated --json
   bz mod outdated --registry=https://my-registry.example.com`,
-	Args: noPositionalArgs,
+	Args: cmdutil.NoArgs,
 	RunE: runOutdated,
 }
 

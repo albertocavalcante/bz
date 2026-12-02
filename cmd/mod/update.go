@@ -28,6 +28,7 @@ var (
 
 var updateCmd = &cobra.Command{
 	Use:   "update [module[@version]...]",
+	Args:  cobra.ArbitraryArgs,
 	Short: "Update dependencies to newer registry versions",
 	Long: `Update bazel_dep entries in MODULE.bazel to newer registry versions.
 

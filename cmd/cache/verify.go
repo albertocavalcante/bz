@@ -23,6 +23,7 @@ var (
 
 var verifyCmd = &cobra.Command{
 	Use:   "verify",
+	Args:  cmdutil.NoArgs,
 	Short: "Verify cached MODULE.bazel dependency closure",
 	Long: `Checks that cached MODULE.bazel files are readable and parseable
 across exact declared versions, including development dependencies, from the

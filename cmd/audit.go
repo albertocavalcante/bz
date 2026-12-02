@@ -42,6 +42,7 @@ func auditOSVClient() osv.Client {
 
 var auditCmd = &cobra.Command{
 	Use:   "audit",
+	Args:  cmdutil.NoArgs,
 	Short: "Scan direct dependencies for known vulnerabilities in OSV",
 	Long: `Scan the direct dependencies in MODULE.bazel for known security
 vulnerabilities using the Open Source Vulnerabilities (OSV) database.

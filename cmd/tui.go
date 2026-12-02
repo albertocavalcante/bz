@@ -3,6 +3,7 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	itu "github.com/albertocavalcante/bz/internal/tui"
 )
 
@@ -14,6 +15,7 @@ var (
 
 var tuiCmd = &cobra.Command{
 	Use:   "tui",
+	Args:  cmdutil.NoArgs,
 	Short: "Launch interactive terminal UI",
 	Long: `Launches the interactive terminal UI for browsing local dependencies
 and registry search results.
