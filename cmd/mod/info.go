@@ -194,7 +194,7 @@ func printModuleTable(w io.Writer, name, version string, mod *module.File) error
 			if dep.DevDependency {
 				devStr = " (dev)"
 			}
-			fmt.Fprintf(tw, "  %s@%s%s\n", dep.Name, dep.Version, devStr)
+			fmt.Fprintf(tw, "  %s@%s%s\n", dep.Name, dep.VersionArg.Value, devStr)
 		}
 	}
 
@@ -207,7 +207,7 @@ func printModuleJSON(w io.Writer, name, version string, mod *module.File) error 
 	for _, dep := range mod.Deps {
 		d := map[string]any{
 			"name":    dep.Name.String(),
-			"version": dep.Version.String(),
+			"version": dep.VersionArg.Value,
 		}
 		if dep.DevDependency {
 			d["dev_dependency"] = true

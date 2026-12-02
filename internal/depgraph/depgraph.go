@@ -25,7 +25,7 @@ func FromModuleFileDeps(f *module.File) []ModuleRef {
 	for _, dep := range f.Deps {
 		refs = append(refs, ModuleRef{
 			Name:    dep.Name.String(),
-			Version: dep.Version.String(),
+			Version: dep.VersionArg.Value,
 		})
 	}
 	return refs

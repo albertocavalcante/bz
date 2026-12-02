@@ -85,7 +85,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	checkErr := cli.WithSpinner("Checking for updates...", func() error {
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
-			current := dep.Version.String()
+			current := dep.VersionArg.Value
 
 			od := OutdatedDep{Name: name, Current: current, Latest: current}
 			if ov, ok := f.VersionOverride(name); ok {

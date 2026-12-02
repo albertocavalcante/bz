@@ -197,7 +197,7 @@ func (a App) handleDepsListed(msg DepsListedMsg) App {
 	for i, dep := range msg.File.Deps {
 		items[i] = ModuleItem{
 			name:    dep.Name.String(),
-			version: dep.Version.String(),
+			version: dep.VersionArg.Value,
 			dev:     dep.DevDependency,
 		}
 	}
@@ -369,7 +369,7 @@ func (a App) viewInfo() string {
 			if dep.DevDependency {
 				dev = " (dev)"
 			}
-			b.WriteString(fmt.Sprintf("  - %s %s%s\n", dep.Name.String(), dep.Version.String(), dev))
+			b.WriteString(fmt.Sprintf("  - %s %s%s\n", dep.Name.String(), dep.VersionArg.Value, dev))
 		}
 	}
 
@@ -410,7 +410,7 @@ func RunHeadless() error {
 		for i, dep := range m.File.Deps {
 			items[i] = ModuleItem{
 				name:    dep.Name.String(),
-				version: dep.Version.String(),
+				version: dep.VersionArg.Value,
 				dev:     dep.DevDependency,
 			}
 		}

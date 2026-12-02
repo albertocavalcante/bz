@@ -191,9 +191,9 @@ func TestSuggestFix(t *testing.T) {
 			AuditFix{Problem: `cannot compare versions: "1.0_beta" is not a Bazel version`},
 		},
 		{
-			"target the MODULE.bazel parser cannot write", "snap", "1.0.0", "",
+			"text-first target is writable", "snap", "1.0.0", "",
 			[]osv.Vulnerability{{Ranges: fixedIn("1.1")}},
-			AuditFix{Target: "snapshot", Problem: `bz mod update cannot write snapshot: bz MODULE.bazel parser does not support this Bazel version: "snapshot"`},
+			AuditFix{Target: "snapshot", Command: "bz mod update snap@snapshot"},
 		},
 		{
 			"bazel_dep without a version", "rules_go", "", "",

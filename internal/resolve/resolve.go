@@ -169,7 +169,7 @@ func bazelVersion(flag, flagName, workspace string) (version, note string, err e
 func versionlessDep(f *module.File, includeDev bool) error {
 	for _, dep := range f.UniqueDeps() {
 		name := dep.Name.String()
-		if dep.Version.String() != "" || f.ComputedVersion(dep) || f.ComputedOverrideVersion(name) ||
+		if dep.VersionArg.Value != "" || f.ComputedVersion(dep) || f.ComputedOverrideVersion(name) ||
 			name == f.Name() || (dep.DevDependency && !includeDev) {
 			continue
 		}

@@ -1,6 +1,7 @@
 package module
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -92,10 +93,19 @@ func (d diagnostics) parseError(e *ast.ParseError, steps []includeStep) error {
 		pos = ast.Position{Filename: syntax.Filename, Line: syntax.Pos.Line, Column: syntax.Pos.LineRune}
 		msg = syntax.Message
 	}
-	if h := syntaxHelp(msg); h != "" && !d.noHelp {
+	if h := cmp.Or(syntaxHelp(msg), versionHelp(msg)); h != "" && !d.noHelp {
 		help = "\n  help: " + h
 	}
 	return &diagnostic{msg: fmt.Sprintf("%s: %s%s", position(d.file(pos.Filename), pos.Line, pos.Column, steps), msg, help), err: e}
+}
+
+// versionHelp names the allowed characters when a declared version does not
+// match Bazel's grammar.
+func versionHelp(msg string) string {
+	if strings.HasSuffix(msg, "does not match version pattern") {
+		return "a version is RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+' ('_' is not allowed)"
+	}
+	return ""
 }
 
 var syntaxNearWord = regexp.MustCompile(`^syntax error near ([A-Za-z_][A-Za-z0-9_]*)$`)

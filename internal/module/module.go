@@ -107,7 +107,7 @@ func (f *File) Version() string {
 	if f.Module == nil {
 		return ""
 	}
-	return f.Module.Version.String()
+	return f.Module.VersionArg.Value
 }
 
 // HasOverrides returns true if any overrides are defined.

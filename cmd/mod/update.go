@@ -1,7 +1,6 @@
 package mod
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -147,13 +146,13 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	for _, dep := range deps {
 		name := dep.Name.String()
 		want, named := targets[name]
-		if !named || (dep.Version.String() == "" && want == "") {
+		if !named || (dep.VersionArg.Value == "" && want == "") {
 			continue
 		}
 		if ov, ok := f.VersionOverride(name); ok {
 			return overrideRefusal(name, ov, filepath.Base(modulePath))
 		}
-		if dep.Version.String() == "" {
+		if dep.VersionArg.Value == "" {
 			return fmt.Errorf("cannot update %s to %s: its bazel_dep at %s has no version argument to change\nhelp: add version = %q to that bazel_dep by hand", name, want, depLocation(ws, f, dep), want)
 		}
 	}
@@ -174,7 +173,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	var updates []updateInfo
 	for _, dep := range deps {
 		name := dep.Name.String()
-		current := dep.Version.String()
+		current := dep.VersionArg.Value
 
 		// Skip if not in target list (when specific modules are requested)
 		if _, named := targets[name]; len(targets) > 0 && !named {
@@ -313,8 +312,7 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 	if _, err := bazelversion.Parse(current); err == nil && bazelversion.Compare(want, current) < 0 {
 		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s, declared at %s, and bz mod update does not downgrade\nhelp: set the version at %s by hand", name, want, current, where, where)
 	}
-	// With want as the only candidate, RegistryUpgrade classifies the bump and
-	// checks that bz's MODULE.bazel parser accepts the version.
+	// With want as the only candidate, RegistryUpgrade classifies the bump.
 	latest, kind, err := version.RegistryUpgrade(current, []string{want}, nil)
 	if err != nil {
 		return "", version.None, fmt.Errorf("cannot update %s to %s: %w", name, want, err)
@@ -351,16 +349,11 @@ func depLocation(ws *module.Workspace, f *module.File, dep *ast.BazelDep) string
 // registryUpgradeError explains why the chosen version cannot be applied.
 // The registry location is shown without credentials.
 func registryUpgradeError(name, registryURL string, cause error) error {
-	source := "registry returned "
-	help := fmt.Sprintf("check the registry's metadata for %q, or ", name)
-	if errors.Is(cause, version.ErrUnsupportedBazelVersion) {
-		source, help = "", ""
-	}
 	shown := bzconfig.RedactURL(registryURL)
-	return fmt.Errorf("cannot update %q: %s%w\n  registry: %q\n"+
+	return fmt.Errorf("cannot update %q: registry returned %w\n  registry: %q\n"+
 		"  note: nothing was written to MODULE.bazel\n"+
-		"  help: %supdate the other modules by name: bz mod update <module>",
-		name, source, cause, shown, help)
+		"  help: check the registry's metadata for %q, or update the other modules by name: bz mod update <module>",
+		name, cause, shown, name)
 }
 
 // overrideRefusal explains why a named module is not updated, with the edit

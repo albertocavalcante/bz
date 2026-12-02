@@ -2,8 +2,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/albertocavalcante/go-bzlmod v0.0.0-20261202091409-b1a6ef906613 h1:UGXoOItMBqVzxHCIwAd8UbAiUwzjzfEk1qpijommRGw=
 github.com/albertocavalcante/go-bzlmod v0.0.0-20261202091409-b1a6ef906613/go.mod h1:H0BZk+7MMLt0ey1EUDRZnht2fkgeg166kIGBfFYOuBs=
-github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261201220507-6f9a639ed367 h1:bSybuQqDynEw+O2I/KgNx7adNTzLwD88p3QDgkAh7/c=
-github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261201220507-6f9a639ed367/go.mod h1:XZIBojVsihHTxJqPiXScGF4b9YVv0moZd10Gy7UVLXU=
+github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261202004803-0afaa7a12f00 h1:Pb5kmu6xbOO3hUgfIzA4NYSwjuVRrs6cKi8qL08nZIY=
+github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261202004803-0afaa7a12f00/go.mod h1:XZIBojVsihHTxJqPiXScGF4b9YVv0moZd10Gy7UVLXU=
 github.com/atotto/clipboard v0.1.4 h1:EH0zSVneZPSuFR11BlR9YppQTVDbh5+16AmcJi4g1z4=
 github.com/atotto/clipboard v0.1.4/go.mod h1:ZY9tmq7sm5xIbd9bOK4onWV4S6X0u6GY7Vn0Yu86PYI=
 github.com/aymanbagabas/go-osc52/v2 v2.0.1 h1:HwpRHbFMcZLEVr42D4p7XBqjyuxQH5SMiErDT4WkJ2k=

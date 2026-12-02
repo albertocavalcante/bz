@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 	"github.com/albertocavalcante/bz/internal/version"
@@ -802,7 +803,7 @@ bazel_dep(name = "a", version = "1.0.0")
 	}
 }
 
-func TestUpdateCmd_RefusesVersionUnsupportedByModuleParser(t *testing.T) {
+func TestUpdateCmd_UpdatesToATextFirstVersionAndTheFileStillLoads(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{
 		"a": {Versions: []string{"2.0.0"}},
 		"b": {Versions: []string{"snapshot", "2.0.0"}},
@@ -818,15 +819,14 @@ bazel_dep(name = "b", version = "1.0.0")
 		updateDryRun = false
 		updateCmd.SetOut(os.Stdout)
 	})
-	for _, dryRun := range []bool{true, false} {
-		updateDryRun = dryRun
-		err := updateCmd.RunE(updateCmd, nil)
-		require.ErrorIs(t, err, version.ErrUnsupportedBazelVersion)
-		assert.ErrorContains(t, err, `cannot update "b": bz MODULE.bazel parser does not support this Bazel version: "snapshot"`)
-		assert.ErrorContains(t, err, "bz mod update <module>")
-		assert.Empty(t, out.String())
-		assert.Equal(t, content, readRel(t, dir, "MODULE.bazel"))
-	}
+	updateDryRun = false
+	require.NoError(t, updateCmd.RunE(updateCmd, nil))
+	assert.Equal(t, strings.NewReplacer(`name = "a", version = "1.0.0"`, `name = "a", version = "2.0.0"`, `name = "b", version = "1.0.0"`, `name = "b", version = "snapshot"`).Replace(content),
+		readRel(t, dir, "MODULE.bazel"))
+	f, err := module.FindAndLoad()
+	require.NoError(t, err)
+	require.Len(t, f.Deps, 2)
+	assert.Equal(t, "snapshot", f.Deps[1].BazelVersion.String())
 }
 
 func TestUpdateCmd_DryRunSkipsUneditableDuplicate(t *testing.T) {
