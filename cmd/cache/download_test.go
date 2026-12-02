@@ -566,15 +566,20 @@ func TestDownloadCmd_WithoutVersionUsesLatestStable(t *testing.T) {
 	assert.Contains(t, stdout.String(), "rules_go@1.10.0")
 }
 
+// A module that an override takes from outside the registry is not cached:
+// offline resolution never reads it from there.
 func TestDownloadCmd_SkipsOverriddenDependencies(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"plain": {Versions: []string{"1.0.0"}},
 	})
 	cacheDir := t.TempDir()
 	write := func(content string) {
-		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(content), 0o644))
-		t.Chdir(dir)
+		base := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(base, "forked"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(base, "forked", "MODULE.bazel"), []byte(`module(name = "forked")`+"\n"), 0o644))
+		require.NoError(t, os.MkdirAll(filepath.Join(base, "ws"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(base, "ws", "MODULE.bazel"), []byte(content), 0o644))
+		t.Chdir(filepath.Join(base, "ws"))
 	}
 	run := func(extra ...string) (string, string, error) {
 		downloadAll = false
@@ -597,7 +602,7 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	stdout, stderr, err := run()
 	require.NoError(t, err)
 	assert.Empty(t, stderr)
-	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; it has no bazel_dep version and the override supplies the module\n"+
+	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; its source does not come from a registry\n"+
 		"  ✓ Downloaded plain@1.0.0\n\nDownloaded 1 module(s) to "+cacheDir+"\n", stdout)
 
 	stdout, _, err = run("--json")
@@ -610,8 +615,8 @@ local_path_override(module_name = "forked", path = "../forked")
 `)
 	stdout, _, err = run()
 	require.NoError(t, err)
-	assert.Equal(t, "Skipping forked: overridden (local_path) at MODULE.bazel:3:1; it has no bazel_dep version and the override supplies the module\n"+
-		"Nothing to download: the only dependency is overridden\n", stdout)
+	assert.Equal(t, "Skipping forked: overridden (local_path) at MODULE.bazel:3:1; its source does not come from a registry\n"+
+		"Nothing to download: the only module is overridden\n", stdout)
 
 	stdout, _, err = run("--json")
 	require.NoError(t, err)
@@ -626,7 +631,7 @@ func runDownloadIn(t *testing.T, files map[string]string, registryDir string, ar
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
 	}
-	t.Chdir(dir)
+	t.Chdir(filepath.Join(dir, "ws"))
 	downloadAll, downloadJSON = false, false
 	cmd := resetDownloadCmd()
 	var out bytes.Buffer
@@ -637,62 +642,95 @@ func runDownloadIn(t *testing.T, files map[string]string, registryDir string, ar
 	return out.String(), err
 }
 
-func TestDownloadCmd_VersionlessDependencyWithoutOverrideStillFails(t *testing.T) {
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"plain": {Versions: []string{"1.0.0"}}})
-	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"loose\")\n"}, registryDir)
-	require.Error(t, err)
-	assert.Contains(t, stdout, "invalid module version")
-	assert.Contains(t, stdout, "version is empty")
+// A bazel_dep without a version that no override supplies fails with
+// Bazel's message, as resolution does; a multiple_version_override supplies
+// none.
+func TestDownloadCmd_VersionlessDependencyFails(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"vm": {Versions: []string{"1.0.0"}}})
+	for name, root := range map[string]string{
+		"no override":               "module(name = \"m\")\nbazel_dep(name = \"vm\")\n",
+		"multiple_version_override": "module(name = \"m\")\nbazel_dep(name = \"vm\")\nmultiple_version_override(module_name = \"vm\", versions = [\"1.0.0\"])\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, err := runDownloadIn(t, map[string]string{"ws/MODULE.bazel": root}, registryDir)
+			require.ErrorContains(t, err, "bad bazel_dep on module 'vm' with no version")
+			assert.Empty(t, stdout)
+		})
+	}
 }
 
 func TestDownloadCmd_OverrideInIncludedFileSkipsVersionlessDependency(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"plain": {Versions: []string{"1.0.0"}}})
 	stdout, err := runDownloadIn(t, map[string]string{
-		"MODULE.bazel":     "module(name = \"m\")\nbazel_dep(name = \"forked\")\nbazel_dep(name = \"plain\", version = \"1.0.0\")\ninclude(\"//d:x.MODULE.bazel\")\n",
-		"d/x.MODULE.bazel": "local_path_override(module_name = \"forked\", path = \"../forked\")\n",
+		"ws/MODULE.bazel":     "module(name = \"m\")\nbazel_dep(name = \"forked\")\nbazel_dep(name = \"plain\", version = \"1.0.0\")\ninclude(\"//d:x.MODULE.bazel\")\n",
+		"ws/d/x.MODULE.bazel": "local_path_override(module_name = \"forked\", path = \"../forked\")\n",
+		"forked/MODULE.bazel": "module(name = \"forked\")\n",
 	}, registryDir)
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "Skipping forked: overridden (local_path) at d/x.MODULE.bazel:1:1; it has no bazel_dep version and the override supplies the module\n")
+	assert.Contains(t, stdout, "Skipping forked: overridden (local_path) at d/x.MODULE.bazel:1:1; its source does not come from a registry\n")
 	assert.Contains(t, stdout, "Downloaded plain@1.0.0")
 }
 
-func TestDownloadCmd_VersionedOverriddenDependenciesFollowTheVerifyRule(t *testing.T) {
+// Overrides apply as in resolution: a pin replaces the version asked for, a
+// multiple_version_override keeps its versions, a module from another
+// registry or a local path is not cached, though the registry modules it
+// depends on are.
+func TestDownloadCmd_OverridesApplyAsInResolution(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"pinned": {Versions: []string{"1.0.0", "2.0.0"}},
 		"multi":  {Versions: []string{"1.0.0"}},
-		"viareg": {Versions: []string{"1.0.0"}},
 		"top":    {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"inner@1.0.0"}}},
 		"inner":  {Versions: []string{"1.0.0"}},
+		"leaf":   {Versions: []string{"1.0.0"}},
 	})
-	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": `module(name = "m")
+	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"viareg": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
+	})
+	stdout, err := runDownloadIn(t, map[string]string{"ws/MODULE.bazel": `module(name = "m")
 bazel_dep(name = "pinned", version = "1.0.0")
 bazel_dep(name = "multi", version = "1.0.0")
 bazel_dep(name = "viareg", version = "1.0.0")
 bazel_dep(name = "top", version = "1.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
 multiple_version_override(module_name = "multi", versions = ["1.0.0"])
-single_version_override(module_name = "viareg", registry = "https://example.com/reg")
+single_version_override(module_name = "viareg", registry = "` + (&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String() + `")
 local_path_override(module_name = "inner", path = "../inner")
-`}, registryDir)
+`, "inner/MODULE.bazel": "module(name = \"inner\")\n"}, registryDir)
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "Downloaded pinned@2.0.0")
-	assert.NotContains(t, stdout, "pinned@1.0.0")
+	assert.NotContains(t, stdout, "pinned@1.0.0", "the pin replaces the version before discovery")
 	assert.Contains(t, stdout, "Downloaded multi@1.0.0")
-	assert.Contains(t, stdout, "Skipping viareg: overridden (single_version_registry) at MODULE.bazel:8:1; the override names its own registry, which bz does not query\n")
-	assert.Contains(t, stdout, "Downloaded inner@1.0.0", "an override at the root does not stop a transitive dependency from being fetched")
+	assert.Contains(t, stdout, "Downloaded top@1.0.0")
+	assert.Contains(t, stdout, "Downloaded leaf@1.0.0", "a dependency of a module from another registry comes from this one")
+	assert.Contains(t, stdout, "Skipping viareg: overridden (single_version_registry) at MODULE.bazel:8:1; "+
+		"the override names another registry, and the cache holds only the modules of the one it downloads from\n")
+	assert.Contains(t, stdout, "Skipping inner: overridden (local_path) at MODULE.bazel:9:1; its source does not come from a registry\n")
+	assert.NotContains(t, stdout, "Downloaded inner@")
+	assert.NotContains(t, stdout, "Downloaded viareg@")
 }
 
-func TestDownloadCmd_VersionlessDependencyWithPinningOverrideIsDownloadedAtThePin(t *testing.T) {
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"vp": {Versions: []string{"1.0.0", "2.0.0"}}, "vm": {Versions: []string{"1.0.0"}}})
-	stdout, err := runDownloadIn(t, map[string]string{"MODULE.bazel": `module(name = "m")
-bazel_dep(name = "vp")
-bazel_dep(name = "vm")
-single_version_override(module_name = "vp", version = "2.0.0")
-multiple_version_override(module_name = "vm", versions = ["1.0.0"])
-`}, registryDir)
-	require.NoError(t, err)
-	assert.Contains(t, stdout, "Downloaded vp@2.0.0")
-	assert.Contains(t, stdout, "Skipping vm: overridden (multiple_version) at MODULE.bazel:5:1; it has no bazel_dep version and the override supplies the module\n")
+// A module the registry cannot serve fails the download before anything is
+// written, as it fails resolution.
+func TestDownloadCmd_MissingModuleFailsBeforeDownloading(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"a": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"missing@1.0"}}},
+	})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0\")\n"), 0o644))
+	t.Chdir(dir)
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	downloadAll, downloadJSON = false, false
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir})
+
+	err := cmd.Execute()
+
+	require.ErrorContains(t, err, `module "missing@1.0" is not in registry `)
+	assert.Empty(t, stdout.String())
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules"))
 }
 
 // Bazel fetches 1.1.0+previous from the registry's 1.1.0 directory, and the

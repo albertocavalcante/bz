@@ -6,6 +6,7 @@
 package resolve
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,10 +16,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
+	"github.com/albertocavalcante/go-bzlmod/graph"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cachepath"
@@ -76,6 +79,33 @@ type Result struct {
 	// BazelNote is a message for stderr about an approximated or unknown
 	// Bazel release; empty when there is nothing to say.
 	BazelNote string
+	// resolverURL is the registry URL the resolver read from.
+	resolverURL string
+}
+
+// RegistryModules lists, by name and version, the modules whose MODULE.bazel
+// the resolver read from the registry it was given: every version discovery
+// visited, not only the selected ones, so what an offline resolution of the
+// same MODULE.bazel reads from bz's cache. Files read from a registry an
+// override names are left out.
+func (r *Result) RegistryModules() []graph.ModuleKey {
+	prefix := strings.TrimSuffix(r.resolverURL, "/") + "/" + registry.ModulesDir + "/"
+	var keys []graph.ModuleKey
+	for traced, hash := range r.RegistryFileHashes {
+		rest, ok := strings.CutPrefix(traced, prefix)
+		if !ok || hash == nil {
+			continue
+		}
+		name, rest, _ := strings.Cut(rest, "/")
+		version, file, _ := strings.Cut(rest, "/")
+		if file == registry.ModuleBazelFile {
+			keys = append(keys, graph.ModuleKey{Name: name, Version: version})
+		}
+	}
+	slices.SortFunc(keys, func(a, b graph.ModuleKey) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version))
+	})
+	return keys
 }
 
 // Run resolves the MODULE.bazel at f.Path.
@@ -137,6 +167,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 		ResolutionList: list,
 		FromCache:      cacheDir != "",
 		BazelNote:      bazelNote,
+		resolverURL:    resolverURL,
 	}, nil
 }
 

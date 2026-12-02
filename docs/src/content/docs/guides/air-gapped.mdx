@@ -23,7 +23,8 @@ The simplest approach uses bz's built-in cache commands:
 1. **On a connected machine, download dependencies:**
 
    ```bash
-   # Cache all dependencies from your MODULE.bazel
+   # Cache every module file an offline resolution of your MODULE.bazel reads,
+   # with the same .bazelversion (or USE_BAZEL_VERSION) you will use offline
    bz cache download
 
    # Or cache specific modules
@@ -76,7 +77,9 @@ The simplest approach uses bz's built-in cache commands:
 ### Download Dependencies
 
 ```bash
-# Download all deps from current MODULE.bazel (including transitive)
+# Download what offline graph, why and sbom read for the current MODULE.bazel:
+# selected and discovered versions, overrides applied, dev dependencies, and
+# bazel_tools' modules when the Bazel release is known
 bz cache download
 
 # Download specific modules (resolves transitive deps automatically)

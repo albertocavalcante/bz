@@ -653,20 +653,26 @@ For air-gapped environments, bz provides cache management commands.
 ### `bz cache download`
 
 Download modules and their transitive dependencies to the local cache.
-Root dependencies follow the same rule as `bz cache verify`. A dependency with
-no usable version (no `bazel_dep` version and no pinned one) and an override that
-supplies the module is skipped, and so is one whose override names its own
-`registry`, which bz does not query; they
-are listed as skipped, in `overridden` (`"name (kind)"`) in `--json`, and
-counted neither as downloads nor as failures. If every dependency is skipped the
-command prints `Nothing to download: ...` instead of "No dependencies found".
-A dependency with no `bazel_dep` version is downloaded at the pinned version
-when a `single_version_override` pins one, and skipped otherwise. A dependency
-that has a version and an override is downloaded: at the pinned
-version for a `single_version_override` that sets `version`, otherwise at the
-`bazel_dep` version. A dependency with no version and no override still fails.
-Dependencies of the downloaded modules are resolved through the registry, as
-overrides in non-root modules do not apply.
+
+Without arguments, the command resolves your `MODULE.bazel` the way
+[`bz mod graph`](#bz-mod-graph) does and caches every module file that
+resolution reads from the registry: each version discovery visits, not only
+the selected ones, with your overrides applied, your `dev_dependency` modules,
+and the modules Bazel's built-in `bazel_tools` requires when bz knows the Bazel
+release (`USE_BAZEL_VERSION` or `.bazelversion`). That is what offline
+`bz mod graph`, `bz mod why` and `bz sbom` read from the cache. A module that an
+override takes from elsewhere (`git_override`, `archive_override`,
+`local_path_override`, or an override that names its own `registry`) is not
+cached; it is listed as skipped, in `overridden` (`"name (kind)"`) in `--json`,
+and counted neither as a download nor as a failure. If nothing is left to
+download the command prints `Nothing to download: ...` instead of "No
+dependencies found". A module the registry cannot serve, or a `bazel_dep`
+without a version that no override supplies, fails the command before anything
+is written, as it fails Bazel's resolution. Resolving needs the registry, so
+this mode does not run offline.
+
+With module arguments, each module and the versions its dependencies declare
+are downloaded through the registry.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
 `--json` modes. A `source.json` that is missing is skipped; any other
