@@ -482,11 +482,11 @@ func (e Environment) workspaceContaining(path string) (string, error) {
 		return "", err
 	}
 	root := dirs[len(dirs)-1]
-	real := path
+	resolved := path
 	if r, err := e.resolve(path); err == nil {
-		real = r
+		resolved = r
 	}
-	if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if rel, err := filepath.Rel(root, resolved); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return root, nil
 	}
 	return "", nil
