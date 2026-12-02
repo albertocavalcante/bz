@@ -36,7 +36,7 @@ Examples:
   bz mod info rules_go@0.50.1            # Show specific version details
   bz mod info rules_go --format=json     # Output as JSON
   bz mod info rules_go --registry=/path  # Use local registry`,
-	Args:              cobra.ExactArgs(1),
+	Args:              cmdutil.ExactlyOne("module", "bz mod info rules_go"),
 	RunE:              runInfo,
 	ValidArgsFunction: completeModuleNamesForSingleArg,
 }

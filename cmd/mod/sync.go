@@ -38,7 +38,7 @@ Examples:
   # Override modules to sync
   bz mod sync -w mirror-essential --modules rules_go,rules_python
 `,
-	Args: cobra.MaximumNArgs(1),
+	Args: cmdutil.AtMostOne("workflow"),
 	RunE: runSync,
 }
 

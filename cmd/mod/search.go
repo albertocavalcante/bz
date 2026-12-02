@@ -46,7 +46,7 @@ Examples:
 
 The default registry, the Bazel Central Registry, cannot be searched: it
 serves no module listing. Use bz mod info <module> for a known name.`,
-	Args: cobra.ExactArgs(1),
+	Args: cmdutil.ExactlyOne("query", "bz mod search rules"),
 	RunE: runSearch,
 }
 

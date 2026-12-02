@@ -19,17 +19,51 @@ func NoArgs(cmd *cobra.Command, args []string) error {
 }
 
 // ExactlyOne requires one positional argument named noun ("module"); example is
-// a full command line shown when it is missing.
+// a full command line shown when it is missing. Like every check here it
+// rejects the words "true" and "false" (see Names).
 func ExactlyOne(noun, example string) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
+		if err := rejectBoolWords(cmd, args, "takes one "+noun+" name"); err != nil {
+			return err
+		}
 		switch {
 		case len(args) == 0:
-			return fmt.Errorf("missing %s: %q takes one %s name\nhelp: for example %s", noun, cmd.CommandPath(), noun, example)
+			return missing(cmd, noun, "one "+noun+" name", example)
 		case len(args) > 1:
 			return unexpected(cmd, args[1], "takes one "+noun+" name")
 		}
 		return nil
 	}
+}
+
+// AtLeastOne requires one or more positional arguments named noun.
+func AtLeastOne(noun, example string) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := rejectBoolWords(cmd, args, "takes "+noun+" names"); err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			return missing(cmd, noun, "one or more "+noun+" names", example)
+		}
+		return nil
+	}
+}
+
+// AtMostOne allows zero or one positional argument named noun.
+func AtMostOne(noun string) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := rejectBoolWords(cmd, args, "takes at most one "+noun); err != nil {
+			return err
+		}
+		if len(args) > 1 {
+			return unexpected(cmd, args[1], "takes at most one "+noun)
+		}
+		return nil
+	}
+}
+
+func missing(cmd *cobra.Command, noun, takes, example string) error {
+	return fmt.Errorf("missing %s: %q takes %s\nhelp: for example %s", noun, cmd.CommandPath(), takes, example)
 }
 
 // Names accepts any number of names (noun is "module") but rejects the words
@@ -38,13 +72,17 @@ func ExactlyOne(noun, example string) cobra.PositionalArgs {
 // as a name and report a success that never happened.
 func Names(noun string) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
-		for _, a := range args {
-			if isBoolWord(a) {
-				return unexpected(cmd, a, "takes "+noun+" names")
-			}
-		}
-		return nil
+		return rejectBoolWords(cmd, args, "takes "+noun+" names")
 	}
+}
+
+func rejectBoolWords(cmd *cobra.Command, args []string, takes string) error {
+	for _, a := range args {
+		if isBoolWord(a) {
+			return unexpected(cmd, a, takes)
+		}
+	}
+	return nil
 }
 
 func isBoolWord(s string) bool {

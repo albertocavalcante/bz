@@ -486,4 +486,11 @@ func TestComplete_RespectsOfflineMode(t *testing.T) {
 		runCLI(t, "__complete", "mod", "add", "rul")
 		assert.Zero(t, requests.Load())
 	})
+	t.Run("project file", func(t *testing.T) {
+		requests.Store(0)
+		require.NoError(t, os.WriteFile(".bz.toml", []byte("[network]\nmode = \"offline\"\n"), 0o644))
+		t.Cleanup(func() { _ = os.Remove(".bz.toml") })
+		runCLI(t, "__complete", "mod", "add", "rul")
+		assert.Zero(t, requests.Load())
+	})
 }

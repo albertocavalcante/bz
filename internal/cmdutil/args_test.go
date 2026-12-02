@@ -59,3 +59,21 @@ func TestNames(t *testing.T) {
 	}
 	require.NoError(t, clearCmd.Args(clearCmd, []string{"falsey", "true_module"}), "only the exact words are refused")
 }
+
+func TestAtLeastOneAndAtMostOne(t *testing.T) {
+	t.Parallel()
+	const boolHelp = `help: a bool flag takes a value only after "=", for example --offline=false`
+	rm := &cobra.Command{Use: "rm", Args: AtLeastOne("module", "bz mod rm rules_go")}
+	ping := &cobra.Command{Use: "ping", Args: AtMostOne("registry")}
+	root := &cobra.Command{Use: "bz"}
+	root.AddCommand(rm, ping)
+
+	require.NoError(t, rm.Args(rm, []string{"a", "b"}))
+	assert.EqualError(t, rm.Args(rm, nil), "missing module: \"bz rm\" takes one or more module names\nhelp: for example bz mod rm rules_go")
+	assert.EqualError(t, rm.Args(rm, []string{"a", "false"}), "unexpected argument \"false\": \"bz rm\" takes module names\n"+boolHelp)
+
+	require.NoError(t, ping.Args(ping, nil))
+	require.NoError(t, ping.Args(ping, []string{"https://r"}))
+	assert.EqualError(t, ping.Args(ping, []string{"a", "b"}), "unexpected argument \"b\": \"bz ping\" takes at most one registry\nhelp: run 'bz ping --help' for usage")
+	assert.EqualError(t, ping.Args(ping, []string{"True"}), "unexpected argument \"True\": \"bz ping\" takes at most one registry\n"+boolHelp)
+}
