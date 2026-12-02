@@ -504,3 +504,20 @@ func TestLookupFailureReport_OfflineNamesTheSetting(t *testing.T) {
 		})
 	}
 }
+
+func TestAllOffline(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		deps []OutdatedDep
+		want bool
+	}{
+		{"no deps", nil, false},
+		{"no failures", []OutdatedDep{{Name: "a"}}, false},
+		{"all failures offline", []OutdatedDep{{Name: "a", Error: "x", Offline: true}, {Name: "b"}}, true},
+		{"one failure not offline", []OutdatedDep{{Name: "a", Error: "x", Offline: true}, {Name: "b", Error: "y"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, allOffline(tc.deps))
+		})
+	}
+}

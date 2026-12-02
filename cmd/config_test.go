@@ -443,6 +443,24 @@ func TestRun_OfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
 		"or pass --offline=false for this run\n", stderr)
 }
 
+// TestRun_OutdatedOfflineFromSystemFileSuggestsUserConfig: the offline
+// report of mod outdated names the system file and the user file to edit.
+func TestRun_OutdatedOfflineFromSystemFileSuggestsUserConfig(t *testing.T) {
+	ws, userFile := configWorkspace(t, "", "")
+	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"),
+		[]byte("module(name = \"test\", version = \"1.0.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
+	env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
+	env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(env.SystemConfigPath, []byte("[network]\nmode = \"offline\"\n"), 0o644))
+	env = env.WithEnv(map[string]string{"BZ_TRUSTED_CONFIG_DIRS": filepath.Dir(env.SystemConfigPath)})
+	t.Cleanup(cli.SetEnvironment(env))
+
+	_, stderr, code := runCLI(t, "mod", "outdated")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "note: offline mode is set by system config "+env.SystemConfigPath+", and it never asks the registry")
+	assert.Contains(t, stderr, `help: set [network] mode = "online" in your user config `+userFile)
+}
+
 // TestRun_UnsafeUserConfigIsRefused: a user file others can write is
 // refused like an unsafe project file.
 func TestRun_UnsafeUserConfigIsRefused(t *testing.T) {

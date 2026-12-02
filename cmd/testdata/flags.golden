@@ -39,9 +39,9 @@ bz mod list | --all -a | bool | false | Show all contents (extensions, overrides
 bz mod list | --format | text|json | text | Output format | 
 bz mod outdated | --format | text|json | text | Output format | 
 bz mod rm | --dry-run -n | bool | false | Show what would be removed without making changes | 
+bz mod search | --details | bool | false | Show each result's latest version and homepage (one registry request per result) | 
 bz mod search | --format | text|json | text | Output format | 
 bz mod search | --limit -n | int | 20 | Maximum number of results | 
-bz mod search | --verbose -v | bool | false | Show version info for each result | 
 bz mod stats | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod stats | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod stats | --format | text|json | text | Output format | 

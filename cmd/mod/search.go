@@ -20,7 +20,7 @@ import (
 
 var (
 	searchLimit   int
-	searchVerbose bool
+	searchDetails bool
 	searchFormat  string
 )
 
@@ -40,7 +40,7 @@ Supports any BCR-compatible registry:
 Examples:
   bz mod search rules_go --registry=https://mirror.example.com
   bz mod search python --registry=/path/to/registry
-  bz mod search protobuf -v --registry=/path   # Show version info
+  bz mod search protobuf --details --registry=/path   # Show latest versions and homepages
   bz mod search grpc -n 5 --registry=/path     # Limit to 5 results
   bz mod search grpc --format=json --registry=/path
 
@@ -52,7 +52,7 @@ serves no module listing. Use bz mod info <module> for a known name.`,
 
 func configureSearchCmd() {
 	searchCmd.Flags().IntVarP(&searchLimit, "limit", "n", 20, "Maximum number of results")
-	searchCmd.Flags().BoolVarP(&searchVerbose, "verbose", "v", false, "Show version info for each result")
+	searchCmd.Flags().BoolVar(&searchDetails, "details", false, "Show each result's latest version and homepage (one registry request per result)")
 	cmdutil.AddFormatFlag(searchCmd, &searchFormat)
 	Cmd.AddCommand(searchCmd)
 }
@@ -97,8 +97,8 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(cmd.OutOrStdout(), "Found %d module(s) matching %q:\n\n", total, query)
 
 	for _, r := range results {
-		if searchVerbose {
-			// Fetch metadata for version info
+		if searchDetails {
+			// Fetch metadata for the latest version and homepage
 			meta, err := reg.GetMetadata(ctx, r.Name)
 			if err != nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s (error fetching metadata)\n", r.Name)
@@ -116,8 +116,8 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if !searchVerbose && len(results) > 0 {
-		fmt.Fprintf(cmd.OutOrStdout(), "\nUse -v for version info, or 'bz mod info <module>' for details.\n")
+	if !searchDetails && len(results) > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "\nUse --details for versions and homepages, or 'bz mod info <module>'.\n")
 	}
 
 	if total > len(results) {
@@ -128,7 +128,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 }
 
 // searchOutput is the --format=json document. Each result names a module;
-// with -v it adds the latest version and homepage, or the error that
+// with --details it adds the latest version and homepage, or the error that
 // prevented reading them.
 type searchOutput struct {
 	Query     string         `json:"query"`
@@ -148,7 +148,7 @@ func writeSearchJSON(ctx context.Context, out io.Writer, reg registry.Registry, 
 	doc := searchOutput{Query: query, Total: total, Truncated: total > len(results), Results: make([]searchResult, 0, len(results))}
 	for _, r := range results {
 		item := searchResult{Name: r.Name}
-		if searchVerbose {
+		if searchDetails {
 			if meta, err := reg.GetMetadata(ctx, r.Name); err != nil {
 				item.Error = "fetch metadata: " + err.Error()
 			} else {

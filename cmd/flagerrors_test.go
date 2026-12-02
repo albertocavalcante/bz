@@ -221,3 +221,21 @@ func TestQuietWasRemoved(t *testing.T) {
 		assert.Equal(t, want, stderr, args)
 	}
 }
+
+// The real tree: -v and --verbose on mod search became --details.
+func TestFlagError_SearchVerboseIsNowDetails(t *testing.T) {
+	for _, spelled := range []string{"--verbose", "-v"} {
+		resetFlags()
+		rootCmd.SetOut(&bytes.Buffer{})
+		rootCmd.SetErr(&bytes.Buffer{})
+		rootCmd.SetArgs([]string{"mod", "search", "rules", spelled})
+
+		err := rootCmd.Execute()
+
+		want := "unknown flag: --verbose"
+		if spelled == "-v" {
+			want = "unknown shorthand flag: 'v' in -v"
+		}
+		require.EqualError(t, err, want+"\nhelp: use --details\nRun 'bz mod search --help' for usage.", spelled)
+	}
+}
