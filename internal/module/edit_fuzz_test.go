@@ -84,7 +84,8 @@ func editable(src []byte, name, version string) bool {
 		return false
 	}
 	// The go-bzlmod-ast parser that checks the result accepts fewer versions
-	// than Bazel and coord do: none that starts with a letter, such as "A".
+	// than Bazel and coord do: apart from 40-character commit hashes, it wants
+	// a digit first, after an optional "v", so it refuses "A".
 	if _, err := label.NewVersion(version); err != nil {
 		return false
 	}

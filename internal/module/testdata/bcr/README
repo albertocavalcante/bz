@@ -1,0 +1,34 @@
+Seed files for FuzzSetDepVersion: unmodified MODULE.bazel files from the
+Bazel Central Registry, fetched on 2026-12-01. Each belongs to its project
+and is licensed under the Apache License, Version 2.0, whose text is
+LICENSE-APACHE at the root of this repository.
+
+abseil-cpp@20240722.0.bcr.1.MODULE.bazel
+  Project: abseil-cpp 20240722.0.bcr.1, https://github.com/abseil/abseil-cpp
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/abseil-cpp/20240722.0.bcr.1/MODULE.bazel
+
+bazel_skylib@1.7.1.MODULE.bazel
+  Project: bazel_skylib 1.7.1, https://github.com/bazelbuild/bazel-skylib
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/bazel_skylib/1.7.1/MODULE.bazel
+
+gazelle@0.40.0.MODULE.bazel
+  Project: gazelle 0.40.0, https://github.com/bazel-contrib/bazel-gazelle
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/gazelle/0.40.0/MODULE.bazel
+
+rules_cc@0.0.17.MODULE.bazel
+  Project: rules_cc 0.0.17, https://github.com/bazelbuild/rules_cc
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/rules_cc/0.0.17/MODULE.bazel
+
+rules_go@0.50.1.MODULE.bazel
+  Project: rules_go 0.50.1, https://github.com/bazel-contrib/rules_go
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/rules_go/0.50.1/MODULE.bazel
+
+rules_python@1.0.0.MODULE.bazel
+  Project: rules_python 1.0.0, https://github.com/bazel-contrib/rules_python
+  Licence: Apache-2.0
+  Source:  https://bcr.bazel.build/modules/rules_python/1.0.0/MODULE.bazel
