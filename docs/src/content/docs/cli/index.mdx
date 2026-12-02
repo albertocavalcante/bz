@@ -292,7 +292,7 @@ The search needs a registry that can list its modules: a `modules/index.json` fi
 ```bash
 bz mod search rules_go --registry=https://mirror.example.com
 bz mod search python --registry=/path/to/registry
-bz mod search protobuf -v --registry=/path   # show version info
+bz mod search protobuf --details --registry=/path   # show latest versions and homepages
 bz mod search grpc -n 5 --registry=/path     # limit to 5 results
 bz mod search grpc --format=json --registry=/path
 ```

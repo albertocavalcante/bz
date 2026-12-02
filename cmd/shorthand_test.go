@@ -58,9 +58,10 @@ func TestShortVInFrontOfASubcommand(t *testing.T) {
 	assert.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Available workflows:\n  mirror\n", stdout)
 
-	stdout, stderr, code = runCLI(t, "-v", "mod", "search", "foo", "--registry", registry)
-	assert.Equal(t, 0, code, stderr)
-	assert.Contains(t, stdout, "foo")
+	// mod search no longer defines -v; the error says what replaced it.
+	_, stderr, code = runCLI(t, "-v", "mod", "search", "foo", "--registry", registry)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nhelp: use --details\nRun 'bz mod search --help' for usage.\n", stderr)
 }
 
 func TestDryRunShorthandOnEveryMutatingCommand(t *testing.T) {

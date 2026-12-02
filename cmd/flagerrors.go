@@ -25,6 +25,8 @@ var removedFlags = map[removedFlag]string{
 	{"mod graph", "--ignore-dev-dependency"}: "use --dev-dependencies=exclude (Bazel's --ignore_dev_dependency)",
 	{"mod why", "--ignore-dev-dependency"}:   "use --dev-dependencies=exclude (Bazel's --ignore_dev_dependency)",
 	{"sbom", "--include-dev"}:                "use --dev-dependencies=include",
+	{"mod search", "--verbose"}:              "use --details",
+	{"mod search", "-v"}:                     "use --details",
 }
 
 // removedGlobalFlag is a removed root persistent flag. It stays registered, hidden

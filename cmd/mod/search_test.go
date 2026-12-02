@@ -42,9 +42,9 @@ func TestSearchCmd_CountsAllMatchesWhenLimited(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"versions": ["1.0.0"]}`), 0o644))
 	}
-	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-	registryFlag, searchLimit, searchVerbose = root, 2, false
-	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
+	registryFlag, searchLimit, searchDetails = root, 2, false
+	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
@@ -52,20 +52,20 @@ func TestSearchCmd_CountsAllMatchesWhenLimited(t *testing.T) {
 
 	require.NoError(t, runSearch(searchCmd, []string{"rules"}))
 	assert.Equal(t, "Found 3 module(s) matching \"rules\":\n\n  rules_a\n  rules_b\n"+
-		"\nUse -v for version info, or 'bz mod info <module>' for details.\n"+
+		"\nUse --details for versions and homepages, or 'bz mod info <module>'.\n"+
 		"\nShowing 2 of 3 results. Use -n to see more.\n", out.String())
 }
 
-func TestSearchCmd_VerboseShowsLatestStable(t *testing.T) {
+func TestSearchCmd_DetailsShowsLatestStable(t *testing.T) {
 	root := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"rules_go": {
 			Versions:       []string{"1.10.0", "1.9.0", "37.0-rc3", "1.11.0"},
 			YankedVersions: map[string]string{"1.11.0": "bad"},
 		},
 	})
-	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-	registryFlag, searchLimit, searchVerbose = root, 20, true
-	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
+	registryFlag, searchLimit, searchDetails = root, 20, true
+	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
@@ -78,9 +78,9 @@ func TestSearchCmd_VerboseShowsLatestStable(t *testing.T) {
 func TestSearchCmd_RegistryWithoutListingFails(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
-	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-	registryFlag, searchLimit, searchVerbose = srv.URL, 20, false
-	defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
+	registryFlag, searchLimit, searchDetails = srv.URL, 20, false
+	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
 	defer searchCmd.SetOut(os.Stdout)
@@ -127,10 +127,10 @@ func TestListingNotSupported_HidesCredentialsAndEscapes(t *testing.T) {
 
 func runSearchAgainst(t *testing.T, registryURL string, args ...string) (string, error) {
 	t.Helper()
-	oldRegistry, oldLimit, oldVerbose, oldFormat := registryFlag, searchLimit, searchVerbose, searchFormat
-	registryFlag, searchLimit, searchVerbose, searchFormat = registryURL, 20, false, "text"
+	oldRegistry, oldLimit, oldDetails, oldFormat := registryFlag, searchLimit, searchDetails, searchFormat
+	registryFlag, searchLimit, searchDetails, searchFormat = registryURL, 20, false, "text"
 	t.Cleanup(func() {
-		registryFlag, searchLimit, searchVerbose, searchFormat = oldRegistry, oldLimit, oldVerbose, oldFormat
+		registryFlag, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
 	})
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
@@ -184,7 +184,7 @@ func TestSearchCmd_OfflineIsNotCalledUnlisted(t *testing.T) {
 
 // The homepage is cut to 50 runes before it is escaped, so an escape near the
 // cut is kept whole.
-func TestSearchCmd_VerboseEscapesTheHomepage(t *testing.T) {
+func TestSearchCmd_DetailsEscapesTheHomepage(t *testing.T) {
 	long := "https://h.example/" + strings.Repeat("a", 28)
 	tests := []struct {
 		name, homepage, want string
@@ -199,9 +199,9 @@ func TestSearchCmd_VerboseEscapesTheHomepage(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dir, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"),
 				[]byte(`{"versions": ["1.0.0"], "homepage": "`+tt.homepage+`"}`), 0o644))
-			oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-			registryFlag, searchLimit, searchVerbose = root, 20, true
-			defer func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose }()
+			oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
+			registryFlag, searchLimit, searchDetails = root, 20, true
+			defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
 
 			var out bytes.Buffer
 			searchCmd.SetOut(&out)
@@ -224,12 +224,12 @@ func TestSearchCmd_LocalRegistryPathIsShownAsAPath(t *testing.T) {
 }
 
 // searchJSON runs search with --format=json against a file registry.
-func searchJSON(t *testing.T, root string, limit int, verbose bool, query string) string {
+func searchJSON(t *testing.T, root string, limit int, details bool, query string) string {
 	t.Helper()
-	oldRegistry, oldLimit, oldVerbose, oldFormat := registryFlag, searchLimit, searchVerbose, searchFormat
-	registryFlag, searchLimit, searchVerbose, searchFormat = root, limit, verbose, "json"
+	oldRegistry, oldLimit, oldDetails, oldFormat := registryFlag, searchLimit, searchDetails, searchFormat
+	registryFlag, searchLimit, searchDetails, searchFormat = root, limit, details, "json"
 	t.Cleanup(func() {
-		registryFlag, searchLimit, searchVerbose, searchFormat = oldRegistry, oldLimit, oldVerbose, oldFormat
+		registryFlag, searchLimit, searchDetails, searchFormat = oldRegistry, oldLimit, oldDetails, oldFormat
 	})
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)

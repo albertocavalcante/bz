@@ -34,7 +34,7 @@ The Bazel Central Registry serves neither an index nor a directory listing, so `
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--limit` | `-n` | Maximum number of results (default: 20) |
-| `--verbose` | `-v` | Show the latest version (and homepage, when present) of each result |
+| `--details` | | Show the latest version and homepage of each result, with one registry request per result. `--verbose` and `-v` were removed |
 | `--format` | | Output format: `text` (default) or `json` |
 | `--registry` | | Registry URL or local path to search (global flag) |
 
@@ -53,13 +53,13 @@ Found 2 module(s) matching "rules":
   rules_go
   rules_python
 
-Use -v for version info, or 'bz mod info <module>' for details.
+Use --details for versions and homepages, or 'bz mod info <module>'.
 ```
 
-### Show Versions
+### Show Versions and Homepages
 
 ```bash
-bz mod search rules -v --registry /path/to/registry
+bz mod search rules --details --registry /path/to/registry
 ```
 
 Output:
@@ -82,7 +82,7 @@ Found 2 module(s) matching "rules":
 
   rules_go
 
-Use -v for version info, or 'bz mod info <module>' for details.
+Use --details for versions and homepages, or 'bz mod info <module>'.
 
 Showing 1 of 2 results. Use -n to see more.
 ```
