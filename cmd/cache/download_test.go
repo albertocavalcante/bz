@@ -818,19 +818,22 @@ func TestDownloadCmd_MissingRequestedModuleFails(t *testing.T) {
 // Each named module resolves on its own, as in a project that depends on it
 // alone: two versions at different compatibility levels, or two modules
 // whose dependencies need different levels, are all cached, where one
-// resolution would fail selection.
+// resolution would fail selection; a module both read is downloaded once.
 func TestDownloadCmd_RequestedModulesResolveOnTheirOwn(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"cl": {Versions: []string{"1.0", "2.0"}},
-		"a":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@1.0"}}},
-		"b":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@2.0"}}},
-		"c":  {Versions: []string{"1.0", "2.0"}},
+		"cl":     {Versions: []string{"1.0", "2.0"}},
+		"a":      {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@1.0"}}},
+		"b":      {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@2.0"}}},
+		"c":      {Versions: []string{"1.0", "2.0"}},
+		"s1":     {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"shared@1.0"}}},
+		"s2":     {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"shared@1.0"}}},
+		"shared": {Versions: []string{"1.0"}},
 	})
 	for _, m := range []struct{ name, version, level string }{{"cl", "1.0", "1"}, {"cl", "2.0", "2"}, {"c", "1.0", "1"}, {"c", "2.0", "2"}} {
 		require.NoError(t, os.WriteFile(filepath.Join(registryDir, "modules", m.name, m.version, "MODULE.bazel"),
 			[]byte(`module(name = "`+m.name+`", version = "`+m.version+`", compatibility_level = `+m.level+`)`+"\n"), 0o644))
 	}
-	run := func(args ...string) []string {
+	run := func(args ...string) downloadResult {
 		downloadAll, downloadFormat = false, "text"
 		cmd := resetDownloadCmd()
 		var stdout bytes.Buffer
@@ -839,9 +842,13 @@ func TestDownloadCmd_RequestedModulesResolveOnTheirOwn(t *testing.T) {
 		require.NoError(t, cmd.Execute())
 		var got downloadResult
 		require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
-		return got.Modules
+		return got
 	}
 
-	assert.Equal(t, []string{"cl@1.0", "cl@2.0"}, run("cl@1.0", "cl@2.0"))
-	assert.Equal(t, []string{"a@1.0", "b@1.0", "c@1.0", "c@2.0"}, run("a@1.0", "b@1.0"))
+	assert.Equal(t, []string{"cl@1.0", "cl@2.0"}, run("cl@1.0", "cl@2.0").Modules)
+	assert.Equal(t, []string{"a@1.0", "b@1.0", "c@1.0", "c@2.0"}, run("a@1.0", "b@1.0").Modules)
+	// A module both resolutions read is downloaded once.
+	shared := run("s1@1.0", "s2@1.0")
+	assert.Equal(t, []string{"s1@1.0", "s2@1.0", "shared@1.0"}, shared.Modules)
+	assert.Equal(t, 3, shared.Downloaded)
 }
