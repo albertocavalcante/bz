@@ -215,10 +215,13 @@ func checkConfig(out io.Writer) DoctorCheck {
 // so doctor can still diagnose the configuration.
 func runBazelAllowed() error {
 	cfg, err := cli.Effective()
-	if err != nil || cfg.Network.Mode != bzconfig.NetworkModeOffline {
-		return nil
+	if err == nil && cfg.Network.Mode == bzconfig.NetworkModeOffline {
+		return offlineRunBazelError(cfg.Source(bzconfig.KeyMode))
 	}
-	src := cfg.Source(bzconfig.KeyMode)
+	return nil
+}
+
+func offlineRunBazelError(src bzconfig.Source) error {
 	help := "pass --offline=false for this run if network access is allowed (doctor then also pings the registry), or drop --run-bazel"
 	if src.Layer == bzconfig.LayerFlag {
 		help = "drop --offline or --run-bazel"

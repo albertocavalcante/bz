@@ -72,10 +72,7 @@ func Read(workspace string) (Pin, error) {
 // sets nothing.
 func readBazeliskrc(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	rc := map[string]string{}
