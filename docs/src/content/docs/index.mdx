@@ -40,7 +40,7 @@ bz audit                         # Scan for vulnerabilities
     Add, remove, update, and search for Bazel modules. Check for outdated dependencies and update them with a single command.
   </Card>
   <Card title="Dependency Analysis" icon="magnifier">
-    Visualize your dependency graph in ASCII, DOT, Mermaid, or JSON. Understand why modules are included with `bz mod why`.
+    Visualize your dependency graph as a text tree, DOT, Mermaid, or JSON. Understand why modules are included with `bz mod why`.
   </Card>
   <Card title="Security & Compliance" icon="seti:lock">
     Scan for vulnerabilities with OSV integration. Check license compliance. Generate SPDX and CycloneDX SBOMs.
@@ -70,7 +70,7 @@ bz mod outdated
 ### Analyze Dependencies
 
 ```bash
-bz mod graph                     # ASCII tree
+bz mod graph                     # text tree, as bazel mod graph prints it
 bz mod graph --format=dot | dot -Tpng -o deps.png
 bz mod stats                     # Dependency statistics
 bz mod why protobuf              # Why is protobuf included?
