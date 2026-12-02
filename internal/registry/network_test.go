@@ -47,27 +47,6 @@ func TestNetworkError_Error(t *testing.T) {
 	}
 }
 
-func TestNetworkError_UserFriendlyError(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		Operation: "fetch metadata",
-		URL:       "https://bcr.bazel.build",
-		Err:       errors.New("connection refused"),
-		Suggestions: []string{
-			"Check your network connection",
-			"Try using --prefer-offline flag",
-		},
-	}
-
-	msg := err.UserFriendlyError()
-
-	// Should contain the error icon
-	assert.Contains(t, msg, "Cannot reach registry")
-	// Should contain suggestions
-	assert.Contains(t, msg, "Check your network connection")
-	assert.Contains(t, msg, "--prefer-offline")
-}
-
 func TestNetworkError_Unwrap(t *testing.T) {
 	t.Parallel()
 	underlying := errors.New("connection refused")
@@ -214,10 +193,8 @@ func TestNetworkAwareRegistry_OfflineMode_CacheMiss(t *testing.T) {
 	assert.Contains(t, netErr.Operation, "rules_go")
 	assert.NotEmpty(t, netErr.Suggestions)
 
-	// Check user-friendly message contains helpful info
-	msg := netErr.UserFriendlyError()
-	assert.Contains(t, msg, "offline mode")
-	assert.Contains(t, msg, "rules_go")
+	assert.Contains(t, netErr.Operation, "offline mode")
+	assert.Contains(t, netErr.Operation, "rules_go")
 }
 
 func TestNetworkAwareRegistry_PreferOffline_CacheHit(t *testing.T) {
@@ -347,7 +324,7 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_CacheMiss(t *testing.T)
 
 	var netErr *NetworkError
 	require.True(t, errors.As(err, &netErr))
-	assert.Contains(t, netErr.UserFriendlyError(), "offline mode")
+	assert.Contains(t, netErr.Operation, "offline mode")
 }
 
 func TestNetworkAwareRegistry_ListModules_OfflineMode(t *testing.T) {
@@ -395,7 +372,7 @@ func TestNetworkError_SuggestionsForOfflineMode(t *testing.T) {
 	t.Parallel()
 	err := NewOfflineCacheMissError("rules_go", "https://bcr.bazel.build")
 
-	msg := err.UserFriendlyError()
+	msg := err.Help()
 
 	// Should suggest helpful options
 	assert.True(t, strings.Contains(msg, "cache") || strings.Contains(msg, "Cache"),
@@ -471,48 +448,6 @@ func (t *trackingRegistry) String() string {
 }
 
 var _ Registry = (*trackingRegistry)(nil)
-
-func TestNetworkError_UserFriendlyError_NoSuggestions(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		Operation: "fetch metadata",
-		URL:       "https://bcr.bazel.build",
-		Err:       errors.New("timeout"),
-	}
-
-	msg := err.UserFriendlyError()
-	assert.Contains(t, msg, "Cannot reach registry")
-	// Should not have "Options:" section when no suggestions
-	assert.NotContains(t, msg, "Options:")
-}
-
-func TestNetworkError_UserFriendlyError_NoURL(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		Operation: "fetch metadata",
-		Err:       errors.New("timeout"),
-	}
-
-	msg := err.UserFriendlyError()
-	assert.Contains(t, msg, "Cannot reach registry")
-	// Should not have empty parentheses
-	assert.NotContains(t, msg, "()")
-}
-
-func TestNetworkError_UserFriendlyError_NoOperation(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		URL: "https://bcr.bazel.build",
-		Err: errors.New("timeout"),
-		Suggestions: []string{
-			"Try again later",
-		},
-	}
-
-	msg := err.UserFriendlyError()
-	assert.Contains(t, msg, "Cannot reach registry")
-	assert.Contains(t, msg, "Try again later")
-}
 
 func TestNetworkAwareRegistry_GetModuleBazel_PreferOffline_CacheHit(t *testing.T) {
 	t.Parallel()
@@ -608,7 +543,7 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_NilCache(t *testing.T) 
 
 	var netErr *NetworkError
 	require.True(t, errors.As(err, &netErr))
-	assert.Contains(t, netErr.UserFriendlyError(), "offline mode")
+	assert.Contains(t, netErr.Operation, "offline mode")
 }
 
 func TestNetworkAwareRegistry_ListModules_PreferOffline_CacheHit(t *testing.T) {
@@ -706,7 +641,7 @@ func TestNetworkAwareRegistry_ListModules_OfflineMode_NilCache(t *testing.T) {
 
 	var netErr *NetworkError
 	require.True(t, errors.As(err, &netErr))
-	assert.Contains(t, netErr.UserFriendlyError(), "offline mode")
+	assert.Contains(t, netErr.Operation, "offline mode")
 }
 
 func TestNewOfflineVersionMissError(t *testing.T) {
@@ -790,4 +725,34 @@ func TestNetworkError_ShowsTheRegistryWithoutCredentialsOrQuery(t *testing.T) {
 	err := &NetworkError{Operation: "fetching", URL: "https://user:pw@example.com/reg?token=abc", Err: errors.New("boom")}
 
 	assert.Equal(t, "fetching: https://xxxxx@example.com/reg: boom", err.Error())
+}
+
+func TestNetworkError_Help(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  *NetworkError
+		want string
+	}{
+		{
+			"registry and suggestions",
+			&NetworkError{URL: "https://user:pw@example.com/reg?token=abc", Suggestions: []string{
+				"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+				"Rerun with --prefer-offline to allow the network",
+			}},
+			"  registry: https://xxxxx@example.com/reg\n" +
+				"  help: Search a local registry:\n" +
+				"        bz --registry=/path/to/registry mod search <query>\n" +
+				"  help: Rerun with --prefer-offline to allow the network\n",
+		},
+		{"no suggestions", &NetworkError{URL: "https://example.com"}, "  registry: https://example.com\n"},
+		{"no url", &NetworkError{Suggestions: []string{"Try again"}}, "  help: Try again\n"},
+		{"nothing", &NetworkError{}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.err.Help())
+		})
+	}
 }

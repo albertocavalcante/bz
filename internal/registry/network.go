@@ -36,36 +36,23 @@ func (e *NetworkError) Unwrap() error {
 	return e.Err
 }
 
-// UserFriendlyError returns a formatted error message with suggestions.
-// This is suitable for display to users in the terminal.
-func (e *NetworkError) UserFriendlyError() string {
+// Help renders the registry and the suggestions as indented lines for the
+// command-line error layout: "  registry: <url>" then one "  help:" line per
+// suggestion, continuation lines indented under it.
+func (e *NetworkError) Help() string {
 	var sb strings.Builder
-
-	// Header with error icon
-	sb.WriteString(cli.ErrorIcon())
-	sb.WriteString(" Cannot reach registry")
 	if e.URL != "" {
-		sb.WriteString(" (")
-		sb.WriteString(httpclient.DisplayURL(e.URL))
-		sb.WriteString(")")
+		sb.WriteString("  registry: " + httpclient.DisplayURL(e.URL) + "\n")
 	}
-	sb.WriteString("\n\n")
-
-	// Context about the error
-	if e.Operation != "" {
-		sb.WriteString("  ")
-		sb.WriteString(e.Operation)
-		sb.WriteString("\n\n")
-	}
-
-	// Suggestions
-	if len(e.Suggestions) > 0 {
-		sb.WriteString("  Options:\n")
-		for i, suggestion := range e.Suggestions {
-			sb.WriteString(fmt.Sprintf("    %d. %s\n", i+1, suggestion))
+	for _, suggestion := range e.Suggestions {
+		first, rest, _ := strings.Cut(suggestion, "\n")
+		sb.WriteString("  help: " + first + "\n")
+		for line := range strings.SplitSeq(rest, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				sb.WriteString("        " + line + "\n")
+			}
 		}
 	}
-
 	return sb.String()
 }
 

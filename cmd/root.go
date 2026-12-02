@@ -89,14 +89,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // printError writes err to w as an "Error: ..." line, followed by any
-// suggestions carried by the error type.
+// suggestions carried by the error type. A NetworkError says what happened
+// once, then names the registry and lists what to do; its text is not
+// repeated.
 func printError(w io.Writer, err error) {
-	fmt.Fprintf(w, "Error: %s\n", formatError(err))
-
 	var netErr *registrylib.NetworkError
 	if errors.As(err, &netErr) {
-		fmt.Fprintf(w, "\n%s", netErr.UserFriendlyError())
+		// The wrapper's own text (such as "search failed: ") precedes the
+		// NetworkError's; text after it is kept as part of the line.
+		prefix, after, found := strings.Cut(err.Error(), netErr.Error())
+		if found {
+			fmt.Fprintf(w, "Error: %s%s%s\n%s", prefix, netErr.Operation, after, netErr.Help())
+			return
+		}
 	}
+	fmt.Fprintf(w, "Error: %s\n", formatError(err))
 }
 
 // formatError renders err for one "Error:" line. Several configuration
