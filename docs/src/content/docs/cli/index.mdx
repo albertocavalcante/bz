@@ -758,7 +758,7 @@ bz doctor --json
 - bz configuration: the config files and `BZ_*` variables load without errors
 - MODULE.bazel, searched upward from the current directory like the other commands. Its directory is the workspace root for the next two checks.
 - `.bazelversion` in the workspace root. A missing or empty file is a warning: Bazelisk then uses the latest release.
-- Bzlmod enabled status (Bazel 7+ has it on by default)
+- Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Config-scoped lines (`build:ci`) and other commands' lines do not count, and bz does not expand configs. The message names the deciding file and line. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a `--config` or `--enable_platform_specific_config` after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
 - Registry connectivity (skipped in offline mode or when the configuration is invalid)
 
 Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
@@ -771,7 +771,7 @@ Checking Bazel setup...
 ✓ Configuration loaded
 ✓ MODULE.bazel found (/home/me/project/MODULE.bazel)
 ✓ .bazelversion found (7.4.1)
-✓ Bzlmod enabled (default in Bazel 7+)
+✓ Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)
 ✓ Registry reachable (bcr.bazel.build)
 
 All checks passed!
