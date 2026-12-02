@@ -48,7 +48,7 @@ func TestInvalidGraph(t *testing.T) {
 		},
 		{
 			name:    "transitive edge to a missing module",
-			graph:   Graph{Deps: []Module{dep("rules_go", "1.0", "platforms@0.1")}, Transitive: true},
+			graph:   Graph{Deps: []Module{dep("rules_go", "1.0", "platforms@0.1")}},
 			wantErr: "rules_go@1.0 depends on platforms@0.1, which is not in the dependency list",
 		},
 	}
@@ -66,16 +66,6 @@ func TestInvalidGraph(t *testing.T) {
 	}
 }
 
-func TestDirectOnlyIgnoresDependencyEdges(t *testing.T) {
-	g := Graph{Deps: []Module{{Name: "rules_go", Version: "1.0", Registry: bcr, DirectDeps: []string{"platforms@0.1"}}}}
-	if _, err := SPDX(g, goldenMeta); err != nil {
-		t.Errorf("SPDX: %v", err)
-	}
-	if _, err := CycloneDX(g, goldenMeta); err != nil {
-		t.Errorf("CycloneDX: %v", err)
-	}
-}
-
 func TestDependencyOnRootName(t *testing.T) {
 	g := Graph{
 		Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
@@ -83,16 +73,14 @@ func TestDependencyOnRootName(t *testing.T) {
 			{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"app@0.9"}},
 			{Name: "app", Version: "0.9", Registry: bcr},
 		},
-		Transitive: true,
 	}
 	got, err := checked(g)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Graph{
-		Root:       Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
-		Deps:       []Module{{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"app@1.0"}}},
-		Transitive: true,
+		Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
+		Deps: []Module{{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"app@1.0"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("checked() = %+v\nwant %+v", got, want)
@@ -101,9 +89,8 @@ func TestDependencyOnRootName(t *testing.T) {
 
 func TestUnknownDependencies(t *testing.T) {
 	g := Graph{
-		Root:       Module{Name: "app", Version: "1.0", DirectDeps: []string{"fork@_", "lib@1.0"}},
-		Deps:       []Module{{Name: "fork", DepsUnknown: true}, {Name: "lib", Version: "1.0", Registry: bcr}},
-		Transitive: true,
+		Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"fork@_", "lib@1.0"}},
+		Deps: []Module{{Name: "fork", DepsUnknown: true}, {Name: "lib", Version: "1.0", Registry: bcr}},
 	}
 	spdx, err := SPDX(g, goldenMeta)
 	if err != nil {
@@ -129,5 +116,55 @@ func TestUnknownDependencies(t *testing.T) {
 	}
 	if want := []string{"app@1.0", "lib@1.0"}; !slices.Equal(refs, want) {
 		t.Errorf("CycloneDX dependency entries = %q, want %q (none for fork@_)", refs, want)
+	}
+}
+
+// A graph three levels deep lists the deepest module and every edge on the
+// way to it in both formats.
+func TestFullGraphEdges(t *testing.T) {
+	g := Graph{
+		Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"a@1.0"}},
+		Deps: []Module{
+			{Name: "a", Version: "1.0", Registry: bcr, DirectDeps: []string{"b@1.0"}},
+			{Name: "b", Version: "1.0", Registry: bcr, DirectDeps: []string{"c@1.0"}},
+			{Name: "c", Version: "1.0", Registry: bcr},
+		},
+	}
+
+	spdx, err := SPDX(g, goldenMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rels := make([]string, 0, len(spdx.Relationships))
+	for _, r := range spdx.Relationships {
+		rels = append(rels, r.SPDXElementID+" "+r.RelationshipType+" "+r.RelatedSPDXElement)
+	}
+	wantRels := []string{
+		"SPDXRef-DOCUMENT DESCRIBES " + spdxID(g.Root),
+		spdxID(g.Root) + " DEPENDS_ON " + spdxID(g.Deps[0]),
+		spdxID(g.Deps[0]) + " DEPENDS_ON " + spdxID(g.Deps[1]),
+		spdxID(g.Deps[1]) + " DEPENDS_ON " + spdxID(g.Deps[2]),
+	}
+	if !reflect.DeepEqual(rels, wantRels) {
+		t.Errorf("SPDX relationships = %q\nwant %q", rels, wantRels)
+	}
+
+	bom, err := CycloneDX(g, goldenMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges := map[string][]string{}
+	for _, d := range bom.Dependencies {
+		edges[d.Ref] = d.DependsOn
+	}
+	for _, e := range []struct{ from, to string }{{"app", "a"}, {"a", "b"}, {"b", "c"}} {
+		ref := cycloneDXComponent(Module{Name: e.from, Version: "1.0", Registry: bcr}, "library").BOMRef
+		to := cycloneDXComponent(Module{Name: e.to, Version: "1.0", Registry: bcr}, "library").BOMRef
+		if e.from == "app" {
+			ref = bom.Metadata.Component.BOMRef
+		}
+		if !slices.Contains(edges[ref], to) {
+			t.Errorf("CycloneDX: %s does not depend on %s (edges %v)", e.from, e.to, edges)
+		}
 	}
 }

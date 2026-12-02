@@ -53,10 +53,6 @@ func (m Module) Key() string {
 type Graph struct {
 	Root Module
 	Deps []Module
-	// Transitive reports that Deps holds every module reachable from Root,
-	// so each dependency's DirectDeps is complete. Otherwise only the root's
-	// edges are written.
-	Transitive bool
 }
 
 // Meta holds the document fields that do not come from the dependency graph.
@@ -135,7 +131,7 @@ func checked(g Graph) (Graph, error) {
 		}
 		known[m.Key()] = true
 		m.DirectDeps = edges(m.DirectDeps)
-		if !g.Transitive || m.DepsUnknown {
+		if m.DepsUnknown {
 			m.DirectDeps = nil
 		}
 		deps = append(deps, m)
@@ -151,7 +147,7 @@ func checked(g Graph) (Graph, error) {
 			}
 		}
 	}
-	return Graph{Root: root, Deps: deps, Transitive: g.Transitive}, nil
+	return Graph{Root: root, Deps: deps}, nil
 }
 
 // validate checks the coordinates that reach purls and SPDX IDs. Only the

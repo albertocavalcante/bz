@@ -22,12 +22,11 @@ import (
 )
 
 var (
-	sbomFormat            string
-	sbomOutput            string
-	sbomIncludeTransitive bool
-	sbomDevDeps           string
-	sbomBazelVersion      string
-	sbomAllowYanked       []string
+	sbomFormat       string
+	sbomOutput       string
+	sbomDevDeps      string
+	sbomBazelVersion string
+	sbomAllowYanked  []string
 )
 
 const (
@@ -77,7 +76,6 @@ Examples:
   bz sbom --format=cyclonedx
   bz sbom --output=sbom.json
   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom
-  bz sbom --include-transitive=false
   bz sbom --dev-dependencies=include
   bz sbom --bazel-version=8.4.0
   bz sbom --allow-yanked-versions=foo@1.0.0,bar@2.1`,
@@ -95,7 +93,6 @@ func configureSBOMCmd() {
 	cobra.CheckErr(cmdutil.AddEnum(sbomCmd, sbomCmd.Flags(), format, "format", "",
 		"SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON)"))
 	sbomCmd.Flags().StringVar(&sbomOutput, "output", "", "Output file path (default: stdout)")
-	sbomCmd.Flags().BoolVar(&sbomIncludeTransitive, "include-transitive", true, "Include transitive dependencies")
 	cmdutil.AddDevDependenciesFlag(sbomCmd, &sbomDevDeps, cmdutil.DevDependenciesExclude,
 		"Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). "+
 			"Listed dev modules are not marked as such")
@@ -251,10 +248,9 @@ func unfetchedOverridesNote(names []string) string {
 		count, strings.Join(names, ", "))
 }
 
-// sbomGraph turns the resolved module set into the document graph. Without
-// --include-transitive only the root's direct dependencies are listed.
+// sbomGraph turns the resolved module set into the document graph.
 func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL string, fromCache bool) sbom.Graph {
-	g := sbom.Graph{Root: sbom.Module{Name: f.Name(), Version: f.Version()}, Transitive: sbomIncludeTransitive}
+	g := sbom.Graph{Root: sbom.Module{Name: f.Name(), Version: f.Version()}}
 	for i := range result.Modules {
 		m := &result.Modules[i]
 		dep := sbom.Module{
@@ -276,9 +272,7 @@ func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL stri
 		if m.Depth == 1 {
 			g.Root.DirectDeps = append(g.Root.DirectDeps, dep.Key())
 		}
-		if m.Depth == 1 || sbomIncludeTransitive {
-			g.Deps = append(g.Deps, dep)
-		}
+		g.Deps = append(g.Deps, dep)
 	}
 	return g
 }

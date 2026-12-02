@@ -112,7 +112,7 @@ func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
 		for _, dep := range m.DirectDeps {
 			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", ids[dep]})
 		}
-		if m.DepsUnknown && g.Transitive {
+		if m.DepsUnknown {
 			// SPDX 2.3 clause 11.1: NOASSERTION as the related element means
 			// the targets are unknown.
 			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", noAssertion})
