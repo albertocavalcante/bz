@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/module"
 )
 
@@ -44,6 +45,9 @@ func completeModulesFromRegistry(prefix string) ([]string, cobra.ShellCompDirect
 	var completions []string
 	prefixLower := strings.ToLower(prefix)
 	for _, name := range modules {
+		if coord.ValidateModuleName(name) != nil {
+			continue // a listing can hold anything, control characters included
+		}
 		if prefix == "" || strings.HasPrefix(strings.ToLower(name), prefixLower) {
 			completions = append(completions, name)
 		}
