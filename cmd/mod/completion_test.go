@@ -271,3 +271,19 @@ func TestInfoCmd_NoCompletionAfterFirstArg(t *testing.T) {
 	assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive, "should disable file completion")
 	assert.Empty(t, completions, "should return empty completions after first arg for info command")
 }
+
+// A registry listing can hold any directory or index entry; a newline in one
+// would add a completion candidate, so only valid module names are offered.
+func TestAddCmd_CompletesOnlyValidModuleNames(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_java", "rules_go\nrules_evil"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", name), 0o755))
+	}
+	oldRegistry := registryFlag
+	registryFlag = root
+	t.Cleanup(func() { registryFlag = oldRegistry })
+
+	completions, _ := addCmd.ValidArgsFunction(addCmd, []string{}, "rules_")
+
+	assert.Equal(t, []string{"rules_go"}, completions)
+}

@@ -2,6 +2,9 @@ package registry
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/bz/internal/testutil"
@@ -114,5 +117,29 @@ func TestSearch_Relevance(t *testing.T) {
 			t.Errorf("Search() = %v, want %v", names, expected)
 			break
 		}
+	}
+}
+
+// A registry listing can hold any directory or index entry; only valid module
+// names may be returned, so nothing else is printed.
+func TestSearch_SkipsInvalidNames(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_go", "rules_go\nrules_evil"} {
+		if err := os.MkdirAll(filepath.Join(root, "modules", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	results, err := Search(context.Background(), NewFileRegistry(root), "rules")
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	names := make([]string, 0, len(results))
+	for _, r := range results {
+		names = append(names, r.Name)
+	}
+	if !slices.Equal(names, []string{"rules_go"}) {
+		t.Errorf("Search() = %q, want [rules_go]", names)
 	}
 }

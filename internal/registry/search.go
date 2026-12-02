@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+
+	"github.com/albertocavalcante/bz/internal/coord"
 )
 
 // SearchResult represents a module found by search.
@@ -14,6 +16,8 @@ type SearchResult struct {
 
 // Search finds modules matching the query using fuzzy name matching.
 // Results are sorted by relevance (prefix matches first, then alphabetically).
+// Names that are not valid module names (directory names or a remote listing
+// can hold anything) are never returned.
 func Search(ctx context.Context, reg Registry, query string) ([]SearchResult, error) {
 	modules, err := reg.ListModules(ctx)
 	if err != nil {
@@ -24,6 +28,9 @@ func Search(ctx context.Context, reg Registry, query string) ([]SearchResult, er
 	var results []SearchResult
 
 	for _, name := range modules {
+		if coord.ValidateModuleName(name) != nil {
+			continue
+		}
 		nameLower := strings.ToLower(name)
 		if matchesQuery(nameLower, query) {
 			results = append(results, SearchResult{Name: name})
