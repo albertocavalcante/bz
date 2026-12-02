@@ -166,25 +166,39 @@ func (e *OfflineModeError) Error() string {
 		msg += " " + e.Description
 	}
 	msg += " and cannot run in offline mode"
-	if e.Source.Layer != bzconfig.LayerDefault {
-		msg += "\nnote: offline mode is set by " + e.Source.String()
+	if note := OfflineSourceNote(e.Source); note != "" {
+		msg += "\nnote: " + note
 	}
-	return msg + "\nhelp: " + e.help()
+	return msg + "\nhelp: " + OfflineHelp(e.Source, e.UserConfig)
 }
 
-func (e *OfflineModeError) help() string {
+// OfflineSourceNote says which layer selected offline mode, or returns "" when
+// it is the default.
+func OfflineSourceNote(source bzconfig.Source) string {
+	if source.Layer == bzconfig.LayerDefault {
+		return ""
+	}
+	return "offline mode is set by " + source.String()
+}
+
+// OfflineHelp says how to leave offline mode for the layer that selected it:
+// run without the flag, change the variable or the file, or pass
+// --offline=false for one run. userConfig is the user config file, suggested
+// when the system file selected offline mode, since it overrides the system
+// file.
+func OfflineHelp(source bzconfig.Source, userConfig string) string {
 	const forRun = "or pass --offline=false for this run"
-	switch e.Source.Layer {
+	switch source.Layer {
 	case bzconfig.LayerFlag:
 		return "run it without --offline"
 	case bzconfig.LayerEnv:
-		return "set " + e.Source.Origin + "=0 or unset it, " + forRun
+		return "set " + source.Origin + "=0 or unset it, " + forRun
 	case bzconfig.LayerDefault:
 		return "remove --offline, unset BZ_OFFLINE, " + forRun
 	case bzconfig.LayerSystem:
 		where := "your user config"
-		if e.UserConfig != "" {
-			where += " " + bzconfig.DisplayPath(e.UserConfig)
+		if userConfig != "" {
+			where += " " + bzconfig.DisplayPath(userConfig)
 		}
 		return `set [network] mode = "online" in ` + where + ", which overrides the system file, " + forRun
 	default:

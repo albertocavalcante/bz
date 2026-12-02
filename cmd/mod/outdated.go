@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
@@ -54,9 +55,9 @@ type OutdatedDep struct {
 	// UpdateType is Unknown.
 	Override string `json:"override,omitempty"`
 
-	// offline marks an Error that came from offline mode, where the registry
+	// Offline marks an Error that came from offline mode, where the registry
 	// is never asked.
-	offline bool
+	Offline bool `json:"offline,omitempty"`
 }
 
 func runOutdated(cmd *cobra.Command, args []string) error {
@@ -104,7 +105,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 					od.Latest, od.UpdateType, err = version.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
 				}
 				if err != nil {
-					od.Error, od.offline = lookupError(err)
+					od.Error, od.Offline = lookupError(err)
 				}
 			}
 			deps = append(deps, od)
@@ -128,7 +129,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	}
 
 	if failed := lookupFailures(deps); len(failed) > 0 {
-		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedFormat == cmdutil.FormatJSON, allOffline(deps)))
+		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedFormat == cmdutil.FormatJSON, offlineSetting(deps)))
 		return cmdutil.AlreadyReported(fmt.Errorf("could not check %d of %d dependencies", len(failed), len(deps)))
 	}
 	return nil
@@ -152,7 +153,7 @@ func allOffline(deps []OutdatedDep) bool {
 		if dep.Error == "" {
 			continue
 		}
-		if !dep.offline {
+		if !dep.Offline {
 			return false
 		}
 		found = true
@@ -170,7 +171,25 @@ func lookupFailures(deps []OutdatedDep) []string {
 	return names
 }
 
-func lookupFailureReport(failed []string, total int, asJSON, offline bool) string {
+// offlineSetting is the layer that selected offline mode and the user config
+// path, when every failed lookup was refused by it; nil otherwise.
+func offlineSetting(deps []OutdatedDep) *offlineSource {
+	if !allOffline(deps) {
+		return nil
+	}
+	src := &offlineSource{userConfig: cli.UserConfigPath()}
+	if cfg, err := cli.Effective(); err == nil {
+		src.source = cfg.Source(bzconfig.KeyMode)
+	}
+	return src
+}
+
+type offlineSource struct {
+	source     bzconfig.Source
+	userConfig string
+}
+
+func lookupFailureReport(failed []string, total int, asJSON bool, offline *offlineSource) string {
 	noun := "dependencies"
 	if total == 1 {
 		noun = "dependency"
@@ -179,11 +198,14 @@ func lookupFailureReport(failed []string, total int, asJSON, offline bool) strin
 	if asJSON {
 		where = `each failed entry has an "error" field`
 	}
-	if offline {
-		return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
-			"note: offline mode never asks the registry, so %s may be outdated\n"+
-			"help: rerun without --offline to ask the registry (%s)\n",
-			len(failed), total, noun, strings.Join(failed, ", "), pluralThey(len(failed)), where)
+	if offline != nil {
+		note := "offline mode never asks the registry, so " + pluralThey(len(failed)) + " may be outdated"
+		if set := cli.OfflineSourceNote(offline.source); set != "" {
+			note = set + ", and it never asks the registry, so " + pluralThey(len(failed)) + " may be outdated"
+		}
+		return fmt.Sprintf("Error: could not check %d of %d %s: %s\nnote: %s\nhelp: %s (%s)\n",
+			len(failed), total, noun, strings.Join(failed, ", "), note,
+			cli.OfflineHelp(offline.source, offline.userConfig), where)
 	}
 	return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
 		"note: the registry lookup failed, so %s may be outdated\n"+
