@@ -210,3 +210,13 @@ func TestSearchCmd_VerboseEscapesTheHomepage(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchCmd_LocalRegistryPathIsShownAsAPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "C#", "reg?x")
+	require.NoError(t, os.MkdirAll(root, 0o755))
+
+	_, err := runSearchAgainst(t, root, "rules")
+
+	require.EqualError(t, err, "cannot search file://"+root+": it has no modules directory\n"+
+		"help: point --registry at a registry root, the directory that contains modules/")
+}

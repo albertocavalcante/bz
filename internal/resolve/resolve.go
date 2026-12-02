@@ -328,14 +328,14 @@ func fileURL(path string) string {
 // credentials, query or fragment.
 func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir string) error {
 	modulePath := f.Path
-	shown := httpclient.DisplayURLWithoutUserinfo(registryURL)
+	shown := httpclient.DisplayURL(registryURL)
 	var regErr *gobzlmod.RegistryError
 	if errors.As(err, &regErr) && regErr.ModuleName != "" {
 		coordinate := regErr.ModuleName + "@" + regErr.Version
 		file := path.Base(regErr.URL)
 		// An override can name another registry; report the one that answered.
 		if base, _, found := strings.Cut(regErr.URL, "/"+registry.ModulesDir+"/"); found && base != resolverURL && cacheDir == "" {
-			shown = httpclient.DisplayURLWithoutUserinfo(base)
+			shown = httpclient.DisplayURL(base)
 		}
 		switch {
 		case regErr.StatusCode == http.StatusNotFound && cacheDir != "":

@@ -1077,6 +1077,9 @@ func TestUpdateMessages_ShowRegistriesThroughDisplayURL(t *testing.T) {
 			"help: set the version in bazel_dep by hand; bz does not edit overrides")
 
 	multiple := module.Override{Type: module.OverrideMultipleVersion, Registry: "https://example.com/rég?token=abc#frag"}
-	assert.Contains(t, overrideRefusal("b", multiple, "MODULE.bazel").Error(),
-		"is resolved by multiple_version_override () from registry https://example.com/r%C3%A9g\n")
+	loc := multiple.Location("MODULE.bazel")
+	assert.EqualError(t, overrideRefusal("b", multiple, "MODULE.bazel"),
+		"cannot update b: it is resolved by multiple_version_override () from registry https://example.com/r%C3%A9g\n"+
+			"note: the override is at "+loc+"; the module still comes from the registry; dependents move up to the nearest allowed version and a requirement above all of them fails resolution\n"+
+			"help: add the new version to `versions` in the multiple_version_override at "+loc+" and set the bazel_dep version yourself; bz does not edit overrides")
 }

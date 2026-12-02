@@ -124,7 +124,7 @@ func TestHTTPPublisher_StatusErrors(t *testing.T) {
 		location string
 		want     string // %s is the server URL
 	}{
-		{"username-only userinfo", 307, "https://ghp_TOKEN@other.example.com/x", "PUT %s/m/a.json: redirected (HTTP 307) to https://other.example.com/x" + redirectNote},
+		{"username-only userinfo", 307, "https://ghp_TOKEN@other.example.com/x", "PUT %s/m/a.json: redirected (HTTP 307) to https://xxxxx@other.example.com/x" + redirectNote},
 		{"fragment", 307, "https://other.example.com/x#TOKEN", "PUT %s/m/a.json: redirected (HTTP 307) to https://other.example.com/x" + redirectNote},
 		{"relative", 308, "/elsewhere/a.json?sig=TOKEN", "PUT %s/m/a.json: redirected (HTTP 308) to %[1]s/elsewhere/a.json" + redirectNote},
 		{"control characters", 307, "https://ex\u009bample.com/p\u202e", "PUT %s/m/a.json: redirected (HTTP 307) to https://ex%%C2%%9Bample.com/p%%E2%%80%%AE" + redirectNote},

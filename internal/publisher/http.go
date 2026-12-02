@@ -273,10 +273,10 @@ func (p *HTTPPublisher) joinURL(rel string) (*neturl.URL, error) {
 	return &u, nil
 }
 
-// displayURL renders u for messages without its userinfo: the base URL's
-// userinfo is sent as basic auth and must never appear, not even redacted.
+// displayURL renders u for messages: the base URL's userinfo is sent as basic
+// auth and appears only as the "xxxxx@" mask.
 func displayURL(u *neturl.URL) string {
-	return httpclient.DisplayURLWithoutUserinfo(u.String())
+	return httpclient.DisplayURL(u.String())
 }
 
 // addAuth adds authentication headers to a request.

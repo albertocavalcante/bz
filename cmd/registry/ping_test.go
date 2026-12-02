@@ -403,3 +403,17 @@ func TestPingCmd_URLWithoutScheme(t *testing.T) {
 	assert.Equal(t, server.URL, result.Registry)
 	_ = hostPort // Referenced to avoid unused variable
 }
+
+func TestPing_ShowsTheRegistryWithoutSecrets(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	base := server.URL
+	server.Close()
+	raw := strings.Replace(base, "http://", "http://user:pw@", 1) + "/rég"
+	masked := strings.Replace(base, "http://", "http://xxxxx@", 1) + "/r%C3%A9g"
+
+	result := ping(context.Background(), raw)
+
+	assert.Equal(t, masked, result.Registry)
+	assert.True(t, strings.HasPrefix(result.Error, `connection failed: Head "`+masked+`/bazel_registry.json": `), result.Error)
+	assert.NotContains(t, result.Error, "pw")
+}

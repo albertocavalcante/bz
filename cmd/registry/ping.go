@@ -12,6 +12,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 var (
@@ -112,7 +113,7 @@ const bazelRegistryJSON = "bazel_registry.json"
 // ping performs the actual health check
 func ping(ctx context.Context, registryURL string) pingResult {
 	result := pingResult{
-		Registry: registryURL,
+		Registry: httpclient.DisplayURL(registryURL),
 	}
 
 	// Create HTTP client with timeout
@@ -128,7 +129,7 @@ func ping(ctx context.Context, registryURL string) pingResult {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, checkURL, nil)
 	if err != nil {
 		result.Status = pingStatusError
-		result.Error = fmt.Sprintf("failed to create request: %v", err)
+		result.Error = fmt.Sprintf("failed to create request: %v", httpclient.RedactError(err))
 		return result
 	}
 
@@ -141,7 +142,7 @@ func ping(ctx context.Context, registryURL string) pingResult {
 
 	if err != nil {
 		result.Status = pingStatusError
-		result.Error = fmt.Sprintf("connection failed: %v", err)
+		result.Error = fmt.Sprintf("connection failed: %v", httpclient.RedactError(err))
 		return result
 	}
 
@@ -156,7 +157,7 @@ func ping(ctx context.Context, registryURL string) pingResult {
 
 		if err != nil {
 			result.Status = pingStatusError
-			result.Error = fmt.Sprintf("connection failed: %v", err)
+			result.Error = fmt.Sprintf("connection failed: %v", httpclient.RedactError(err))
 			return result
 		}
 	}
