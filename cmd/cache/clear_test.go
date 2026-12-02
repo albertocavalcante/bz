@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 )
 
@@ -26,13 +29,13 @@ func resetClearCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmdutil.AddFormatFlag(cmd, &clearFormat)
-	cmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
+	cmd.Flags().BoolVarP(&clearYes, "yes", "y", false, "Clear without asking for confirmation")
 	return cmd
 }
 
 func TestClearCmd_Help(t *testing.T) {
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
@@ -53,13 +56,13 @@ func TestClearCmd_EmptyCache(t *testing.T) {
 	require.NoError(t, os.MkdirAll(modulesDir, 0o755))
 
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force"})
+	cmd.SetArgs([]string{"--yes"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -80,13 +83,13 @@ func TestClearCmd_WithModules(t *testing.T) {
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "gazelle"))
 
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force"})
+	cmd.SetArgs([]string{"--yes"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -107,13 +110,13 @@ func TestClearCmd_JSONOutput(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "--format=json"})
+	cmd.SetArgs([]string{"--yes", "--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -131,13 +134,13 @@ func TestClearCmd_NonExistentCache(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "nonexistent")
 
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force"})
+	cmd.SetArgs([]string{"--yes"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -146,29 +149,52 @@ func TestClearCmd_NonExistentCache(t *testing.T) {
 	assert.Contains(t, output, "cleared")
 }
 
-func TestClearCmd_NoForce(t *testing.T) {
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+func TestClearCmd_ConfirmationPrompt(t *testing.T) {
+	const prompt = "This will clear 1 module (%s) from the cache.\nContinue? [y/N] "
+	tests := []struct {
+		name        string
+		stdin       string
+		wantStderr  string
+		wantErr     string
+		wantCleared bool
+	}{
+		{name: "yes-style stdin", stdin: "y\ny\ny\n", wantStderr: "PROMPT", wantCleared: true},
+		{name: "full word", stdin: "YES\n", wantStderr: "PROMPT", wantCleared: true},
+		{name: "answer without newline", stdin: "y", wantStderr: "PROMPT", wantCleared: true},
+		{name: "no", stdin: "n\n", wantStderr: "PROMPT" + "Aborted; nothing was cleared.\n", wantErr: "aborted"},
+		{name: "empty line", stdin: "\n", wantStderr: "PROMPT" + "Aborted; nothing was cleared.\n", wantErr: "aborted"},
+		{
+			name:       "empty stdin",
+			stdin:      "",
+			wantStderr: "PROMPT\n",
+			wantErr:    "refusing to clear 1 module (SIZE): no answer on stdin\nhelp: pass --yes to clear without a prompt",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cacheDir := t.TempDir()
+			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+			size := formatSize(calculateDirSize(filepath.Join(cacheDir, "modules", "rules_go")))
+			setCacheDir(t, cacheDir)
 
-	clearFormat = "text"
-	clearForce = false
-	cmd := resetClearCmd()
+			stdout, stderr, err := runClearCmdSplit(t, tt.stdin)
 
-	var stdout bytes.Buffer
-	var stdin bytes.Buffer
-	stdin.WriteString("n\n") // Simulate "no" input
-
-	cmd.SetOut(&stdout)
-	cmd.SetIn(&stdin)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{})
-
-	err := cmd.Execute()
-	// Without force and with "n" input, should abort
-	assert.NoError(t, err) // Command completes without error, just doesn't clear
-
-	// Verify cache was NOT cleared
-	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+			assert.Equal(t, strings.ReplaceAll(tt.wantStderr, "PROMPT", fmt.Sprintf(prompt, size)), stderr)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "Cleared 1 module ("+size+") from cache.\n"+cli.Success("Cache cleared.")+"\n", stdout)
+			} else {
+				require.Error(t, err)
+				assert.Contains(t, err.Error()+"\n", strings.ReplaceAll(tt.wantErr, "SIZE", size))
+				assert.Empty(t, stdout)
+			}
+			if tt.wantCleared {
+				assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+			} else {
+				assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+			}
+		})
+	}
 }
 
 func TestClearCmd_SpecificModule(t *testing.T) {
@@ -179,13 +205,13 @@ func TestClearCmd_SpecificModule(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "rules_go"})
+	cmd.SetArgs([]string{"--yes", "rules_go"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -211,12 +237,12 @@ func TestClearCmd_ModuleNotInTheCacheIsAnErrorAndClearsNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			clearFormat, clearForce = "text", false
+			clearFormat, clearYes = "text", false
 			cmd := resetClearCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
 			setCacheDir(t, cacheDir)
-			cmd.SetArgs(append([]string{"--force"}, tt.args...))
+			cmd.SetArgs(append([]string{"--yes"}, tt.args...))
 
 			err := cmd.Execute()
 
@@ -229,12 +255,12 @@ func TestClearCmd_ModuleNotInTheCacheIsAnErrorAndClearsNothing(t *testing.T) {
 
 func TestClearCmd_NamedModuleWithNoCacheAtAll(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "nonexistent")
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "rules_go"})
+	cmd.SetArgs([]string{"--yes", "rules_go"})
 
 	err := cmd.Execute()
 
@@ -247,12 +273,12 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "rules_go"})
+	cmd.SetArgs([]string{"--yes", "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 
@@ -264,12 +290,12 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 func TestClearCmd_ANameGivenTwiceIsClearedAndCountedOnce(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "rules_go", "rules_go"})
+	cmd.SetArgs([]string{"--yes", "rules_go", "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 
@@ -297,12 +323,12 @@ func TestClearCmd_AFailedRemovalIsAnErrorAndIsNotCounted(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "gazelle")
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force"})
+	cmd.SetArgs([]string{"--yes"})
 
 	err := cmd.Execute()
 
@@ -316,11 +342,11 @@ func TestClearCmd_EveryRemovalFailing(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "rules_go")
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "rules_go"})
+	cmd.SetArgs([]string{"--yes", "rules_go"})
 
 	require.EqualError(t, cmd.Execute(), "failed to clear 1 of 1 module\n  - \"rules_go\": permission denied\nnote: nothing was cleared")
 }
@@ -330,12 +356,12 @@ func TestClearCmd_AFailedRemovalInJSONModeIsReportedAndFails(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	failRemoval(t, "gazelle")
-	clearFormat, clearForce = "text", false
+	clearFormat, clearYes = "text", false
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--force", "--format=json"})
+	cmd.SetArgs([]string{"--yes", "--format=json"})
 
 	err := cmd.Execute()
 

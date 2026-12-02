@@ -39,7 +39,7 @@ Error: unexpected argument "false": "bz mod list" takes no arguments
 help: a bool flag takes a value only after "=", for example --offline=false
 ```
 
-The commands that take module names (`cache clear`, `cache download`, `mod update`) refuse the words `true` and `false` for the same reason, so `bz cache clear --force false` fails instead of clearing a module named `false`. `bz mod why` takes exactly one module name, and `bz cache download --all` takes no module names.
+The commands that take module names (`cache clear`, `cache download`, `mod update`) refuse the words `true` and `false` for the same reason, so `bz cache clear --yes false` fails instead of clearing a module named `false`. `bz mod why` takes exactly one module name, and `bz cache download --all` takes no module names.
 
 ## Command Categories
 
@@ -786,17 +786,19 @@ Clear the local module cache.
 
 ```bash
 bz cache clear                   # clear all (with confirmation)
-bz cache clear --force           # skip confirmation
+bz cache clear --yes             # skip confirmation
 bz cache clear rules_go          # clear specific module
-bz cache clear --force --format=json
+bz cache clear --yes --format=json
 ```
+
+Without `--yes`, the prompt goes to stderr and the answer is read from stdin whether or not it is a terminal, so `yes | bz cache clear` and `echo y | bz cache clear` work. Only `y` or `yes` clears; any other answer prints `Aborted; nothing was cleared.` and exits 1. When stdin has no answer at all (for example `< /dev/null`), bz refuses, deletes nothing and exits 1.
 
 A module you name that is not in the cache is an error and nothing is cleared (`cannot clear "nosuch": not in the cache at ...`), so a success message always means something was removed.
 
 | Flag | Description |
 |------|-------------|
-| `-f`, `--force` | Skip confirmation prompt |
-| `--format` | Output format: `text` (default) or `json`; `json` cannot prompt, so clearing needs `--force`. With `json`, modules that could not be removed are listed under `failed`, and the exit status is 1 |
+| `-y`, `--yes` | Clear without asking for confirmation |
+| `--format` | Output format: `text` (default) or `json`; With `json`, modules that could not be removed are listed under `failed`, and the exit status is 1 |
 
 ---
 

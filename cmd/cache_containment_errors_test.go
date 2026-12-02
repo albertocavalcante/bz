@@ -24,27 +24,21 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 	}{
 		{
 			name:         "clear parent directory",
-			args:         []string{"cache", "clear", "-f", ".."},
+			args:         []string{"cache", "clear", "-y", ".."},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "..": invalid module name ".."`},
 		},
 		{
 			name:         "clear traversal",
-			args:         []string{"cache", "clear", "-f", "../../victim"},
+			args:         []string{"cache", "clear", "-y", "../../victim"},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "../../victim": invalid module name`},
 		},
 		{
 			name:         "clear empty argument",
-			args:         []string{"cache", "clear", "-f", ""},
+			args:         []string{"cache", "clear", "-y", ""},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "": invalid module name ""`},
-		},
-		{
-			name:         "clear json without force",
-			args:         []string{"cache", "clear", "--format=json"},
-			wantErrLines: 1,
-			wantStderr:   []string{"Error: refusing to clear 1 module(s) without confirmation: pass --force with --format=json"},
 		},
 		{
 			name:         "download invalid argument",

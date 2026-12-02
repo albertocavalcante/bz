@@ -146,15 +146,22 @@ func TestDownloadCmd_RejectsInvalidArguments(t *testing.T) {
 
 func runClearCmd(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
+	stdout, _, err := runClearCmdSplit(t, stdin, args...)
+	return stdout, err
+}
+
+func runClearCmdSplit(t *testing.T, stdin string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	clearFormat = "text"
-	clearForce = false
+	clearYes = false
 	cmd := resetClearCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader(stdin))
 	cmd.SetArgs(args)
-	err := cmd.Execute()
-	return stdout.String(), err
+	err = cmd.Execute()
+	return out.String(), errOut.String(), err
 }
 
 func TestClearCmd_RejectsEscapingArguments(t *testing.T) {
@@ -166,32 +173,30 @@ func TestClearCmd_RejectsEscapingArguments(t *testing.T) {
 
 	for _, arg := range []string{"..", "../../victim", "", ".", "/abs", victim, "rules_go/1.0", `rules_go\..`, "Rules_go"} {
 		setCacheDir(t, cacheDir)
-		_, err := runClearCmd(t, "", "-f", arg)
+		_, err := runClearCmd(t, "", "-y", arg)
 		require.Error(t, err, "arg %q", arg)
 		assert.Contains(t, err.Error(), "refusing to clear", "arg %q", arg)
 	}
 	// Valid arguments in the same invocation do not run either.
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "-f", "rules_go", "..")
+	_, err := runClearCmd(t, "", "-y", "rules_go", "..")
 	require.Error(t, err)
 
 	assert.FileExists(t, filepath.Join(victim, "keep"))
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go", "1.0"))
 }
 
-func TestClearCmd_JSONRequiresForce(t *testing.T) {
+func TestClearCmd_JSONPromptGoesToStderr(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "1.0", 10)
-
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "y\n", "--format=json")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--force")
-	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 
-	setCacheDir(t, cacheDir)
-	_, err = runClearCmd(t, "", "--format=json", "--force", "rules_go")
+	stdout, stderr, err := runClearCmdSplit(t, "y\n", "--format=json")
 	require.NoError(t, err)
+	var result clearResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result), stdout)
+	assert.Equal(t, []string{"rules_go"}, result.Modules)
+	assert.Contains(t, stderr, "Continue? [y/N] ")
 	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 }
 
@@ -207,7 +212,7 @@ func TestClearCmd_SymlinkedModuleDoesNotFollow(t *testing.T) {
 	}
 
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "-f", "rules_go")
+	_, err := runClearCmd(t, "", "-y", "rules_go")
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(parent, "outside", "rules_go", "1.0", "MODULE.bazel"))
 	_, err = os.Lstat(filepath.Join(cacheDir, "modules", "rules_go"))
@@ -227,7 +232,7 @@ func TestClearCmd_AllSkipsNonModuleEntries(t *testing.T) {
 	})
 
 	setCacheDir(t, cacheDir)
-	out, err := runClearCmd(t, "", "--force", "--format=json")
+	out, err := runClearCmd(t, "", "--yes", "--format=json")
 	require.NoError(t, err, out)
 	var result clearResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result), out)
@@ -238,7 +243,7 @@ func TestClearCmd_AllSkipsNonModuleEntries(t *testing.T) {
 
 	createMockCacheEntry(t, cacheDir, "rules_go", "1.0", 10)
 	setCacheDir(t, cacheDir)
-	out, err = runClearCmd(t, "", "--force")
+	out, err = runClearCmd(t, "", "--yes")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "Skipping 3 entries")
 	assert.FileExists(t, filepath.Join(modules, ".git", "config"))
@@ -260,7 +265,7 @@ func TestClearCmd_RefusesHomeDirectory(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	for _, args := range [][]string{{"--force"}, {"--force", "rules_go"}} {
+	for _, args := range [][]string{{"--yes"}, {"--yes", "rules_go"}} {
 		setCacheDir(t, cacheDir)
 		_, err := runClearCmd(t, "", append([]string{}, args...)...)
 		require.Error(t, err, args)
@@ -273,7 +278,7 @@ func TestClearCmd_RefusesHomeDirectory(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(cacheDir, "modules")))
 	require.NoError(t, os.Symlink(parent, filepath.Join(cacheDir, "modules")))
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "--force")
+	_, err := runClearCmd(t, "", "--yes")
 	require.Error(t, err)
 	assert.DirExists(t, home)
 }
@@ -333,7 +338,7 @@ func TestClearCmd_RefusesCaseVariantHomeLink(t *testing.T) {
 	}
 
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "--force")
+	_, err := runClearCmd(t, "", "--yes")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "home directory")
 	assertHomeIntact(t, home)
@@ -353,7 +358,7 @@ func TestClearCmd_RefusesWithoutHome(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "rules_go", "1.0", 10)
 
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "--force")
+	_, err := runClearCmd(t, "", "--yes")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "set HOME")
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
@@ -375,7 +380,7 @@ func TestClearCmd_HomeFallbackStillGuards(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	setCacheDir(t, cacheDir)
-	_, err := runClearCmd(t, "", "--force")
+	_, err := runClearCmd(t, "", "--yes")
 	require.Error(t, err)
 	assertHomeIntact(t, home)
 }
@@ -392,7 +397,7 @@ func TestClearCmd_RefusesCacheDirAtHome(t *testing.T) {
 			writeFiles(t, parent, map[string]string{"modules/rules_go/keep": "x"})
 		}
 		setCacheDir(t, dir)
-		_, err := runClearCmd(t, "", "--force")
+		_, err := runClearCmd(t, "", "--yes")
 		require.Error(t, err, dir)
 		assert.Contains(t, err.Error(), "home directory", dir)
 	}

@@ -31,6 +31,8 @@ var removedFlags = map[removedFlag]string{
 	{"mod search", "-n"}:                     "use -L (--limit)",
 	{"mod why", "--all"}:                     "use --paths=all",
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
+	{"cache clear", "--force"}:               "use --yes (-y)",
+	{"cache clear", "-f"}:                    "use --yes (-y)",
 	{"cache clear", "--cache-dir"}:           cacheDirRemoved,
 	{"cache download", "--cache-dir"}:        cacheDirRemoved,
 	{"cache stats", "--cache-dir"}:           cacheDirRemoved,
