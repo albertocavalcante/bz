@@ -93,9 +93,9 @@ func TestAudit_QueriesUpstreamTags(t *testing.T) {
 	stdout, stderr, code := runCLI(t, "audit")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Module  Version      ID              Severity  Summary\n"+
-		"------  -------      --              --------  -------\n"+
-		"zlib    1.3.1.bcr.5  CVE-2026-22184  UNKNOWN   Example\n"+
+	assert.Equal(t, "Module  Version      ID              Severity  Summary  Fixed In\n"+
+		"------  -------      --              --------  -------  --------\n"+
+		"zlib    1.3.1.bcr.5  CVE-2026-22184  UNKNOWN   Example  -\n"+
 		"\n"+
 		"Queried 2 of 6 direct dependencies at their upstream GitHub tags:\n"+
 		"  - zlib@1.3.1.bcr.5: https://github.com/madler/zlib at v1.3.1\n"+
@@ -230,9 +230,9 @@ bazel_dep(name = "protobuf", version = "27.1")
 
 func TestAudit_ForcedEcosystemWithFindings(t *testing.T) {
 	const fixture = `{"vulns":[{"id":"GHSA-0000-0000-0000","summary":"Example advisory from a test fixture","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}]}`
-	const want = "Module    Version  ID                   Severity  Summary\n" +
-		"------    -------  --                   --------  -------\n" +
-		"rules_go  0.50.1   GHSA-0000-0000-0000  HIGH      Example advisory from a test fixture\n" +
+	const want = "Module    Version  ID                   Severity  Summary                               Fixed In\n" +
+		"------    -------  --                   --------  -------                               --------\n" +
+		"rules_go  0.50.1   GHSA-0000-0000-0000  HIGH      Example advisory from a test fixture  -\n" +
 		"\n" +
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n"
 	const wantErr = "Error: 1 vulnerability found\n"
@@ -310,27 +310,32 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	assert.Equal(t, 0, code)
 }
 
-func TestAudit_FixForModuleMatchedByTag(t *testing.T) {
+// A module matched by its GitHub tag has OSV records with commits, so there is
+// no registry version to suggest; the run stops before any lookup.
+func TestAudit_SuggestFixesNeedsEcosystem(t *testing.T) {
 	auditProject(t, upstreamProject)
-	upstreamRegistry(t)
-	osvRecorder(t, func(body string) string {
-		if strings.Contains(body, "madler/zlib") || strings.Contains(body, "abseil/abseil-cpp") {
-			return `{"vulns":[{"id":"CVE-2026-22184","summary":"Example"}]}`
-		}
-		return `{}`
-	})
+	requests := recordingRegistry(t, nil)
+	queries := osvRecorder(t, func(string) string { return `{}` })
 
-	stdout, _, code := runCLI(t, "audit", "--fix", "--format=json", "--allow-unchecked")
+	stdout, stderr, code := runCLI(t, "audit", "--suggest-fixes")
 
 	assert.Equal(t, 1, code)
-	var got AuditResult
-	require.NoError(t, json.Unmarshal([]byte(stdout), &got), stdout)
-	const why = "bz cannot suggest a version for a module matched by its GitHub tag yet: OSV's GIT records list commits and tags, not registry versions"
-	assert.Equal(t, []AuditFix{
-		{Module: "zlib", Version: "1.3.1.bcr.5", Problem: why},
-		{Module: "abseil-cpp", Version: "20240722.0",
-			Problem: why + "; to change it, edit the single_version_override at MODULE.bazel:11:1, which bz mod update leaves alone"},
-	}, got.Fixes)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: --suggest-fixes needs --ecosystem: bz suggests versions only for modules matched by name in an OSV ecosystem\n"+
+		"note: a module matched by its GitHub tag has OSV records with commits, not registry versions\n"+
+		"help: add --ecosystem=<name>, or drop --suggest-fixes\n", stderr)
+	assert.Empty(t, requests())
+	assert.Empty(t, queries())
+}
+
+func TestAudit_FixFlagIsGone(t *testing.T) {
+	stdout, stderr, code := runCLI(t, "audit", "--fix")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: unknown flag: --fix\n"+
+		"help: \"Fixed In\" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem\n"+
+		"Run 'bz audit --help' for usage.\n", stderr)
 }
 
 // The stderr note explains an exit status of 0, so a failing run has none.

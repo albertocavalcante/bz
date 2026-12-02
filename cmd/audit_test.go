@@ -35,7 +35,7 @@ func setupAuditTest(t *testing.T, moduleContent string) string {
 func resetAuditFlags() {
 	auditFormat = "text"
 	auditSeverity = ""
-	auditFix = false
+	auditSuggestFixes = false
 	// Mock-backed tests exercise reporting, which needs modules to be queryable.
 	auditEcosystem = "Go"
 	auditAllowUnchecked = false

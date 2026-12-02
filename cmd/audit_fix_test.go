@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -256,7 +260,7 @@ func auditRegistry(t *testing.T, module, metadata string) string {
 const fixRecord = `{"vulns":[{"id":"GHSA-aaaa-bbbb-cccc","summary":"Title with \u001b]8;;https://evil.example\u0007a link\u001b]8;;\u0007 and more words","affected":[{"package":{"name":"rules_go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.10.0"}]}]}]},` +
 	`{"id":"GHSA-dddd-eeee-ffff","summary":"Second issue","affected":[{"package":{"name":"rules_go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.9.1"}]}]}]}]}`
 
-func TestAudit_FixSuggestion(t *testing.T) {
+func TestAudit_SuggestFixes(t *testing.T) {
 	auditProject(t, `module(name = "app", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.9.0")
@@ -264,7 +268,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","0.9.1","0.10.0","0.11.0"]}`)
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--fix")
+	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--suggest-fixes")
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Error: 2 vulnerabilities found\n", stderr)
@@ -274,14 +278,14 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 		"rules_go  0.9.0    GHSA-dddd-eeee-ffff  UNKNOWN   Second issue                                                    0.9.1\n"+
 		"\n"+
 		"Suggested fixes:\n"+
-		"  rules_go 0.9.0 -> 0.10.0, the lowest registry version none of these vulnerabilities affect\n"+
+		"  rules_go 0.9.0 -> 0.10.0, the lowest registry version none of these vulnerabilities affect (matched by name in Go: check that rules_go is that project)\n"+
 		"    bz mod update rules_go@0.10.0\n"+
 		"    note: this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
 }
 
-func TestAudit_FixSuggestionJSON(t *testing.T) {
+func TestAudit_SuggestFixesJSON(t *testing.T) {
 	auditProject(t, `module(name = "app", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.9.0")
@@ -289,9 +293,14 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","0.9.1","0.10.0","0.11.0"]}`)
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--format=json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--suggest-fixes", "--format=json")
 
 	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, `"module": "rules_go",
+      "version": "0.9.0",
+      "match": "name",
+      "ecosystem": "Go",
+      "target": "0.10.0",`)
 	var got struct {
 		Vulnerabilities []AuditVuln `json:"vulnerabilities"`
 		Fixes           []AuditFix  `json:"fixes"`
@@ -301,11 +310,11 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	assert.Equal(t, "0.10.0", got.Vulnerabilities[0].Fixed)
 	assert.Equal(t, "0.9.1", got.Vulnerabilities[1].Fixed)
 	assert.Equal(t, "Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07 and more words", got.Vulnerabilities[0].Summary)
-	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
+	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Match: "name", Ecosystem: "Go", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
 		Note: "this audit read the registry set by BZ_REGISTRY; run the command with the same BZ_REGISTRY"}}, got.Fixes)
 }
 
-func TestAudit_FixSuggestionWithRegistryFlag(t *testing.T) {
+func TestAudit_SuggestFixesWithRegistryFlag(t *testing.T) {
 	auditProject(t, `module(name = "app", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.9.0")
@@ -314,18 +323,18 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	t.Setenv("BZ_REGISTRY", "")
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "--registry", reg, "audit", "--ecosystem=Go", "--fix", "--format=json")
+	stdout, _, code := runCLI(t, "--registry", reg, "audit", "--ecosystem=Go", "--suggest-fixes", "--format=json")
 
 	assert.Equal(t, 1, code)
 	var got struct {
 		Fixes []AuditFix `json:"fixes"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
-	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
+	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Match: "name", Ecosystem: "Go", Target: "0.10.0", Command: "bz mod update rules_go@0.10.0",
 		Note: "this audit read the registry set by --registry; run the command with the same --registry"}}, got.Fixes)
 }
 
-func TestAudit_FixSuggestionForPinnedModule(t *testing.T) {
+func TestAudit_SuggestFixesForPinnedModule(t *testing.T) {
 	auditProject(t, `module(name = "app", version = "1.0.0")
 
 bazel_dep(name = "rules_go", version = "0.8.0")
@@ -335,13 +344,87 @@ single_version_override(module_name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","0.9.1","0.10.0","0.11.0"]}`)
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--format=json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--suggest-fixes", "--format=json")
 
 	assert.Equal(t, 1, code)
 	var got struct {
 		Fixes []AuditFix `json:"fixes"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
-	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Target: "0.10.0",
+	assert.Equal(t, []AuditFix{{Module: "rules_go", Version: "0.9.0", Match: "name", Ecosystem: "Go", Target: "0.10.0",
 		Problem: "to move to it, edit the single_version_override at MODULE.bazel:5:1, which bz mod update leaves alone"}}, got.Fixes)
+}
+
+// recordingRegistry serves files from an HTTP registry, points BZ_REGISTRY at
+// it and returns the paths requested so far.
+func recordingRegistry(t *testing.T, files map[string]string) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		body, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("BZ_REGISTRY", srv.URL)
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(paths)
+	}
+}
+
+// The Fixed In column comes from the OSV records alone: a GIT-mode audit
+// reads only the registry files it needed before the column (metadata.json and
+// source.json), and an --ecosystem audit reads nothing from it.
+func TestAudit_FixedInNeedsNoRegistryMetadata(t *testing.T) {
+	t.Run("GIT", func(t *testing.T) {
+		auditProject(t, `module(name = "app", version = "1.0.0")
+
+bazel_dep(name = "zlib", version = "1.3.1")
+`)
+		requests := recordingRegistry(t, map[string]string{
+			"/modules/zlib/metadata.json":     `{"versions":["1.3.1"]}`,
+			"/modules/zlib/1.3.1/source.json": `{"url":"https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"}`,
+		})
+		osvServer(t, http.StatusOK, `{"vulns":[{"id":"CVE-2026-22184","summary":"Example"}]}`)
+
+		stdout, _, code := runCLI(t, "audit")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "Module  Version  ID              Severity  Summary  Fixed In\n"+
+			"------  -------  --              --------  -------  --------\n"+
+			"zlib    1.3.1    CVE-2026-22184  UNKNOWN   Example  -\n"+
+			"\n"+
+			"Queried 1 of 1 direct dependency at its upstream GitHub tag:\n"+
+			"  - zlib@1.3.1: https://github.com/madler/zlib at v1.3.1\n", stdout)
+		assert.Equal(t, []string{"/modules/zlib/metadata.json", "/modules/zlib/1.3.1/source.json"}, requests())
+	})
+
+	t.Run("ecosystem", func(t *testing.T) {
+		auditProject(t, `module(name = "app", version = "1.0.0")
+
+bazel_dep(name = "rules_go", version = "0.9.0")
+`)
+		requests := recordingRegistry(t, nil)
+		osvServer(t, http.StatusOK, fixRecord)
+
+		stdout, _, code := runCLI(t, "audit", "--ecosystem=Go")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "Module    Version  ID                   Severity  Summary                                                         Fixed In\n"+
+			"------    -------  --                   --------  -------                                                         --------\n"+
+			`rules_go  0.9.0    GHSA-aaaa-bbbb-cccc  UNKNOWN   Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07…  0.10.0`+"\n"+
+			"rules_go  0.9.0    GHSA-dddd-eeee-ffff  UNKNOWN   Second issue                                                    0.9.1\n"+
+			"\n"+
+			"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
+		assert.Empty(t, requests())
+	})
 }
