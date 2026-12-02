@@ -328,7 +328,7 @@ func offlineOverrideRegistry(command string, f *module.File) error {
 	err := cli.CheckOfflineAllowed(command)
 	if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
 		offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
-			ov.Module, displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+			ov.Module, httpclient.DisplayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
 		if strings.TrimSuffix(ov.Registry, "/") == registry.DefaultBCR {
 			offline.Description += " since bz's cache serves the default registry only when no override names it,"
 		}
@@ -417,7 +417,7 @@ func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir 
 	if ov, ok := remoteOverrideRegistry(f); ok {
 		// Offline mode refuses an override's registry, so it is no way out.
 		help = fmt.Sprintf("check that the registries are reachable, including %s, which the %s_override at %s names",
-			displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+			httpclient.DisplayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
 	}
 	return fmt.Errorf("cannot resolve the dependencies in %s: %s\nhelp: %s", modulePath, cause, help)
 }

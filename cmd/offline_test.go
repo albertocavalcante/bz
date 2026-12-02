@@ -260,7 +260,7 @@ func TestOfflineRefusesRemoteOverrideRegistry(t *testing.T) {
 		stdout, stderr, code := runCLI(t, append([]string{"--offline"}, tt.args...)...)
 		assert.Equal(t, 1, code, tt.command)
 		assert.Empty(t, stdout, tt.command)
-		assert.Equal(t, "Error: 'bz "+tt.command+"' requires network access to read module \"parent\" from https://registry.example/reg, "+
+		assert.Equal(t, "Error: 'bz "+tt.command+"' requires network access to read module \"parent\" from https://xxxxx@registry.example/reg, "+
 			"which the single_version_override at MODULE.bazel:3:1 names, and cannot run in offline mode\n"+
 			"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr, tt.command)
 	}
