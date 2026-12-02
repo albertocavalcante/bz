@@ -4,8 +4,8 @@ bz audit | --ecosystem-unverified | bool | false | Accept an --ecosystem name th
 bz audit | --format | text|json | text | Output format | 
 bz audit | --severity | string |  | Minimum severity to report (critical, high, medium, low) | 
 bz audit | --suggest-fixes | bool | false | Suggest the registry version that fixes each finding and the bz mod update command for it; needs --ecosystem (matches are by module name) and reads the registry | 
-bz cache clear | --force -f | bool | false | Skip confirmation prompt | 
 bz cache clear | --format | text|json | text | Output format | 
+bz cache clear | --yes -y | bool | false | Clear without asking for confirmation | 
 bz cache download | --all | bool | false | Download ALL modules from registry (warning: large) | 
 bz cache download | --format | text|json | text | Output format | 
 bz cache download | --registry | string |  | Registry URL to download from | 

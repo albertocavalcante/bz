@@ -21,7 +21,7 @@ import (
 
 var (
 	clearFormat string
-	clearForce  bool
+	clearYes    bool
 )
 
 var clearCmd = &cobra.Command{
@@ -33,11 +33,12 @@ var clearCmd = &cobra.Command{
 If no modules are specified, clears the entire cache.
 If modules are specified, only those modules are removed.
 
-Use --force to skip confirmation prompts.
+The prompt goes to stderr and the answer is read from stdin, so
+"yes | bz cache clear" works. Use --yes to clear without a prompt.
 
 Examples:
   bz cache clear                  # Clear entire cache (with confirmation)
-  bz cache clear --force          # Clear without confirmation
+  bz cache clear --yes            # Clear without confirmation
   bz cache clear rules_go         # Clear only rules_go from cache
   bz cache clear --format=json    # Output as JSON`,
 	RunE:          runClear,
@@ -47,7 +48,7 @@ Examples:
 
 func configureClearCmd() {
 	cmdutil.AddFormatFlag(clearCmd, &clearFormat)
-	clearCmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
+	clearCmd.Flags().BoolVarP(&clearYes, "yes", "y", false, "Clear without asking for confirmation")
 	Cmd.AddCommand(clearCmd)
 }
 
@@ -133,15 +134,10 @@ func runClear(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// The prompt is written to stdout, which --format=json keeps for the
-	// document, so JSON output never implies consent.
-	if !clearForce && clearFormat == cmdutil.FormatJSON {
-		return fmt.Errorf("refusing to clear %d module(s) without confirmation: pass --force with --format=json", len(modulesToClear))
-	}
-
-	// Confirm if not forced
-	if !clearForce && !confirmClear(out, in, len(modulesToClear), totalSize) {
-		return nil
+	if !clearYes {
+		if err := confirmClear(cmd.ErrOrStderr(), in, len(modulesToClear), totalSize); err != nil {
+			return err
+		}
 	}
 
 	// Deletes go through os.Root so that nothing outside modulesDir can be
@@ -412,22 +408,24 @@ func targetsSize(modulesDir string, names []string) (int64, error) {
 	return total, nil
 }
 
-// confirmClear prompts for confirmation. A read error (for example, stdin
-// closed) is treated as the user declining.
-func confirmClear(out io.Writer, in io.Reader, count int, size int64) bool {
-	fmt.Fprintf(out, "This will clear %d module(s) (%s) from the cache.\n", count, formatSize(size))
-	fmt.Fprint(out, "Continue? [y/N] ")
+// confirmClear asks on stderr, which leaves stdout for the result, and reads
+// the answer from stdin whether or not it is a terminal. No answer at all
+// (EOF) refuses, so a script that forgot --yes deletes nothing.
+func confirmClear(errw io.Writer, in io.Reader, count int, size int64) error {
+	what := fmt.Sprintf("%d module%s (%s)", count, plural(count, "", "s"), formatSize(size))
+	fmt.Fprintf(errw, "This will clear %s from the cache.\nContinue? [y/N] ", what)
 
 	response, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil {
-		return false
-	}
 	response = strings.TrimSpace(strings.ToLower(response))
-	if response != "y" && response != "yes" {
-		fmt.Fprintln(out, "Aborted.")
-		return false
+	if err != nil && response == "" {
+		fmt.Fprintln(errw)
+		return fmt.Errorf("refusing to clear %s: no answer on stdin\nhelp: pass --yes to clear without a prompt", what)
 	}
-	return true
+	if response != "y" && response != "yes" {
+		fmt.Fprintln(errw, "Aborted; nothing was cleared.")
+		return cmdutil.AlreadyReported(errors.New("aborted"))
+	}
+	return nil
 }
 
 // calculateDirSize calculates the total size of a directory.

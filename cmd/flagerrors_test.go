@@ -252,3 +252,15 @@ func TestCacheDirFlagIsRemoved(t *testing.T) {
 		})
 	}
 }
+
+// --yes (-y) replaces --force (-f) on cache clear.
+func TestCacheClearForceIsRemoved(t *testing.T) {
+	for spelled, want := range map[string]string{
+		"--force": "unknown flag: --force",
+		"-f":      "unknown shorthand flag: 'f' in -f",
+	} {
+		_, stderr, code := runCLI(t, "cache", "clear", spelled)
+		assert.Equal(t, 1, code, spelled)
+		assert.Equal(t, "Error: "+want+"\nhelp: use --yes (-y)\nRun 'bz cache clear --help' for usage.\n", stderr, spelled)
+	}
+}

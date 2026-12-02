@@ -62,14 +62,14 @@ func TestDownloadAllTakesNoModules(t *testing.T) {
 		"help: drop --all to download only these modules\n", stderr)
 }
 
-// "--force false" and "--offline false" leave "false" as an argument; the name-taking
+// "--yes false" and "--offline false" leave "false" as an argument; the name-taking
 // commands refuse it instead of treating it as a module and reporting success.
 func TestNameTakingCommandsRefuseTheWordsOfABoolValue(t *testing.T) {
 	for _, tt := range []struct {
 		args []string
 		path string
 	}{
-		{[]string{"cache", "clear", "--force", "false"}, "bz cache clear"},
+		{[]string{"cache", "clear", "--yes", "false"}, "bz cache clear"},
 		{[]string{"cache", "download", "--all", "true"}, "bz cache download"},
 		{[]string{"mod", "update", "--offline", "false"}, "bz mod update"},
 	} {
