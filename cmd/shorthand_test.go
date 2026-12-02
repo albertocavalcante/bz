@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 func TestRootVersionHasNoShorthand(t *testing.T) {
@@ -24,6 +26,41 @@ func TestRootVersionHasNoShorthand(t *testing.T) {
 	_, stderr, code = runCLI(t, "mod", "list", "-v")
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nRun 'bz mod list --help' for usage.\n", stderr)
+}
+
+// "bz -v mod sync" used to mean "bz mod sync --verbose". The hidden flag on the
+// root and on each group command keeps cobra from taking "-v" for a flag with a
+// value and swallowing the subcommand name at either level.
+func TestShortVInFrontOfASubcommand(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "bz.star"), []byte(`sync.workflow(
+    name = "mirror",
+    origin = registry.http("https://bcr.bazel.build"),
+    destination = registry.file("./out"),
+    modules = ["a"],
+)
+`), 0o644))
+	t.Chdir(dir)
+	registry := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"foo": {Versions: []string{"1.0.0"}}})
+
+	// A command without -v reports the plain error, naming that command.
+	_, stderr, code := runCLI(t, "-v", "mod", "list")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nRun 'bz mod list --help' for usage.\n", stderr)
+
+	// A group command stopped by it gets the hint too.
+	_, stderr, code = runCLI(t, "mod", "-v")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nhelp: use --version, or bz version\nRun 'bz mod --help' for usage.\n", stderr)
+
+	// Commands that define -v still receive it.
+	stdout, stderr, code := runCLI(t, "-v", "mod", "sync", "-l")
+	assert.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Available workflows:\n  mirror\n", stdout)
+
+	stdout, stderr, code = runCLI(t, "-v", "mod", "search", "foo", "--registry", registry)
+	assert.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "foo")
 }
 
 func TestDryRunShorthandOnEveryMutatingCommand(t *testing.T) {
