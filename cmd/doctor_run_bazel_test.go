@@ -183,3 +183,25 @@ func TestDoctor_RunBazelWithInvalidConfigIsSkipped(t *testing.T) {
 		doctorChecks(t, stdout)["bazel_runs"])
 	assert.NoFileExists(t, calls)
 }
+
+// Every path doctor prints has one form: from a symlinked working directory,
+// the workspace root is the resolved one.
+func TestDoctor_PathsAreSymlinkResolved(t *testing.T) {
+	configWorkspace(t, "", "")
+	target := resolved(t, t.TempDir())
+	require.NoError(t, os.WriteFile(filepath.Join(target, "MODULE.bazel"), []byte(`module(name = "test", version = "1.0.0")`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(target, ".bazelversion"), []byte("8.4.1\n"), 0o644))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("cannot create a symlink:", err)
+	}
+	t.Chdir(link)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	t.Setenv("BZ_OFFLINE", "1")
+
+	stdout, _, _ := runCLI(t, "doctor", "--format=json")
+
+	checks := doctorChecks(t, stdout)
+	assert.Equal(t, "MODULE.bazel found ("+filepath.Join(target, "MODULE.bazel")+")", checks["module_bazel"].Message)
+	assert.Equal(t, "Bazel 8.4.1 selected by "+filepath.Join(target, ".bazelversion"), checks["bazel_version"].Message)
+}

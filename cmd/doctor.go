@@ -331,9 +331,15 @@ func checkModuleBazel(out io.Writer) (DoctorCheck, string) {
 		check.Suggestion = "Run 'bz init' to create one"
 		return check, "."
 	}
+	// The root is symlink-resolved, as the config paths doctor prints are, so
+	// every path in the output has one form.
+	root := filepath.Dir(path)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
 	check.Status = statusPass
-	check.Message = "MODULE.bazel found (" + bzconfig.DisplayPath(path) + ")"
-	return check, filepath.Dir(path)
+	check.Message = "MODULE.bazel found (" + bzconfig.DisplayPath(filepath.Join(root, filepath.Base(path))) + ")"
+	return check, root
 }
 
 // checkBazelVersion reports the Bazel version Bazelisk selects when run in
