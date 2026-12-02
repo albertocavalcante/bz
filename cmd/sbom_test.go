@@ -1138,14 +1138,16 @@ bazel_dep(name = "lib", version = "1.0")
 		}
 	}
 	dropped := func(registry, modulePath string) string {
+		// go-bzlmod, not bz, writes this request URL, and it drops the userinfo.
+		unmasked := strings.Replace(registry, "xxxxx@", "", 1)
 		return "cannot resolve the dependencies in " + modulePath + `: build dependency graph: fetch lib@1.0: Get "` +
-			registry + `/modules/lib/1.0/MODULE.bazel": EOF` +
+			unmasked + `/modules/lib/1.0/MODULE.bazel": EOF` +
 			"\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
 	}
 	// Requests append their paths to the registry URL, so a query or fragment
 	// is refused before any request, without showing it.
 	refused := func(registry, _ string) string {
-		return `invalid registry in flag --registry: "` + strings.Replace(registry, "http://", "http://xxxxx@", 1) +
+		return `invalid registry in flag --registry: "` + registry +
 			`": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel` +
 			"\nhelp: want https://host[:port]/path, file:///abs/path or an absolute path"
 	}
@@ -1194,7 +1196,7 @@ bazel_dep(name = "lib", version = "1.0")
 			err := sbomCmd.RunE(sbomCmd, []string{})
 
 			require.Error(t, err)
-			assert.Equal(t, tt.want("http://"+host, filepath.Join(tmpDir, "MODULE.bazel")), err.Error())
+			assert.Equal(t, tt.want("http://xxxxx@"+host, filepath.Join(tmpDir, "MODULE.bazel")), err.Error())
 			assert.NotContains(t, err.Error(), "SECRET")
 		})
 	}
@@ -1374,7 +1376,7 @@ func TestSBOMCmd_OverrideRegistryRedaction(t *testing.T) {
 			name:    "module missing",
 			handler: http.NotFound,
 			want: func(registry, modulePath string) string {
-				return `module "lib@1.0" is not in registry ` + registry +
+				return `module "lib@1.0" is not in registry ` + strings.Replace(registry, "http://", "http://xxxxx@", 1) +
 					"\nhelp: check its version in " + modulePath + ", or in the module that requires it"
 			},
 		},

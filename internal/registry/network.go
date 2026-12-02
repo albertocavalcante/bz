@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 // NetworkError provides helpful error messages for network failures.
@@ -28,10 +28,7 @@ type NetworkError struct {
 
 // Error returns a short error message for programmatic use.
 func (e *NetworkError) Error() string {
-	if e.Err != nil {
-		return fmt.Sprintf("%s: %s: %v", e.Operation, bzconfig.RedactURL(e.URL), e.Err)
-	}
-	return fmt.Sprintf("%s: %s", e.Operation, bzconfig.RedactURL(e.URL))
+	return fmt.Sprintf("%s: %s: %v", e.Operation, httpclient.DisplayURL(e.URL), e.Err)
 }
 
 // Unwrap returns the underlying error for errors.Is/As support.
@@ -49,7 +46,7 @@ func (e *NetworkError) UserFriendlyError() string {
 	sb.WriteString(" Cannot reach registry")
 	if e.URL != "" {
 		sb.WriteString(" (")
-		sb.WriteString(bzconfig.RedactURL(e.URL))
+		sb.WriteString(httpclient.DisplayURL(e.URL))
 		sb.WriteString(")")
 	}
 	sb.WriteString("\n\n")

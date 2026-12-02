@@ -1060,3 +1060,26 @@ func TestChosenUpgrade_MatchesVersionsIgnoringBuildMetadata(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "1.1", latest)
 }
+
+// A registry URL in an update message is masked, and its query, fragment and
+// non-ASCII bytes are not printed raw.
+func TestUpdateMessages_ShowRegistriesThroughDisplayURL(t *testing.T) {
+	err := registryUpgradeError("rules_go", "https://user:pw@example.com/rég?token=abc#frag", errors.New("invalid version"))
+	assert.EqualError(t, err, "cannot update \"rules_go\": registry returned invalid version\n"+
+		"  registry: \"https://xxxxx@example.com/r%C3%A9g\"\n"+
+		"  note: nothing was written to MODULE.bazel\n"+
+		"  help: check the registry's metadata for \"rules_go\", or update the other modules by name: bz mod update <module>")
+
+	single := module.Override{Type: module.OverrideSingleVersion, Registry: "https://user:pw@example.com/rég?token=abc#frag"}
+	assert.EqualError(t, overrideRefusal("b", single, "MODULE.bazel"),
+		"cannot update b: it is fetched from its own registry https://xxxxx@example.com/r%C3%A9g by single_version_override\n"+
+			"note: the override is at "+single.Location("MODULE.bazel")+"; bz queries only its own registry, so it cannot tell what is newer there\n"+
+			"help: set the version in bazel_dep by hand; bz does not edit overrides")
+
+	multiple := module.Override{Type: module.OverrideMultipleVersion, Registry: "https://example.com/rég?token=abc#frag"}
+	loc := multiple.Location("MODULE.bazel")
+	assert.EqualError(t, overrideRefusal("b", multiple, "MODULE.bazel"),
+		"cannot update b: it is resolved by multiple_version_override () from registry https://example.com/r%C3%A9g\n"+
+			"note: the override is at "+loc+"; the module still comes from the registry; dependents move up to the nearest allowed version and a requirement above all of them fails resolution\n"+
+			"help: add the new version to `versions` in the multiple_version_override at "+loc+" and set the bazel_dep version yourself; bz does not edit overrides")
+}

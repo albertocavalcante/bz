@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
 // Well-known registry URLs.
@@ -72,7 +73,7 @@ func New(url string) (Registry, error) {
 		return NewFileRegistry(url), nil
 	}
 
-	return nil, fmt.Errorf("%w: unsupported URL format %q", ErrInvalidRegistry, bzconfig.RedactURL(url))
+	return nil, fmt.Errorf("%w: unsupported URL format %q", ErrInvalidRegistry, httpclient.DisplayURL(url))
 }
 
 // isWindowsAbsolutePath checks if a path is a Windows absolute path.
@@ -152,6 +153,8 @@ func fileURLProblem(u *url.URL) (problem, help string) {
 }
 
 func fileURLError(raw, problem, help string) error {
+	// RedactURL, not DisplayURL: the problem can be the query or fragment, and a
+	// file URL's query is not a secret, so the message must show it.
 	return fmt.Errorf("file URL %q: %s\nhelp: %s", bzconfig.RedactURL(raw), problem, help)
 }
 

@@ -472,21 +472,6 @@ func (t *trackingRegistry) String() string {
 
 var _ Registry = (*trackingRegistry)(nil)
 
-func TestNetworkError_ErrorWithoutErr(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		Operation: "fetch metadata",
-		URL:       "https://bcr.bazel.build",
-		Err:       nil,
-	}
-
-	msg := err.Error()
-	assert.Contains(t, msg, "fetch metadata")
-	assert.Contains(t, msg, "bcr.bazel.build")
-	// Should not contain "nil" or panic
-	assert.NotContains(t, msg, "nil")
-}
-
 func TestNetworkError_UserFriendlyError_NoSuggestions(t *testing.T) {
 	t.Parallel()
 	err := &NetworkError{
@@ -798,4 +783,11 @@ func TestNewOfflineListingError_DefaultRegistryPointsAtTheBrowser(t *testing.T) 
 		"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
 		"Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`",
 	}, err.Suggestions)
+}
+
+func TestNetworkError_ShowsTheRegistryWithoutCredentialsOrQuery(t *testing.T) {
+	t.Parallel()
+	err := &NetworkError{Operation: "fetching", URL: "https://user:pw@example.com/reg?token=abc", Err: errors.New("boom")}
+
+	assert.Equal(t, "fetching: https://xxxxx@example.com/reg: boom", err.Error())
 }

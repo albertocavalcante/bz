@@ -23,7 +23,6 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -329,14 +328,14 @@ func fileURL(path string) string {
 // credentials, query or fragment.
 func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir string) error {
 	modulePath := f.Path
-	shown := displayURL(registryURL)
+	shown := httpclient.DisplayURL(registryURL)
 	var regErr *gobzlmod.RegistryError
 	if errors.As(err, &regErr) && regErr.ModuleName != "" {
 		coordinate := regErr.ModuleName + "@" + regErr.Version
 		file := path.Base(regErr.URL)
 		// An override can name another registry; report the one that answered.
 		if base, _, found := strings.Cut(regErr.URL, "/"+registry.ModulesDir+"/"); found && base != resolverURL && cacheDir == "" {
-			shown = displayURL(base)
+			shown = httpclient.DisplayURL(base)
 		}
 		switch {
 		case regErr.StatusCode == http.StatusNotFound && cacheDir != "":
@@ -389,21 +388,6 @@ func registryURLHelp(f *module.File, url string) string {
 		}
 	}
 	return "fix the registry URL in --registry, BZ_REGISTRY or your bz configuration"
-}
-
-// displayURL returns a URL without credentials, query or fragment. A local
-// path or a string that does not parse loses everything from the first '?'
-// or '#' and any credentials.
-func displayURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		if i := strings.IndexAny(raw, "?#"); i >= 0 {
-			raw = raw[:i]
-		}
-		return bzconfig.RedactURL(raw)
-	}
-	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-	return u.String()
 }
 
 // withoutPath drops the file name from err; the caller names the path.

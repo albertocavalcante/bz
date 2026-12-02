@@ -403,3 +403,50 @@ func TestPingCmd_URLWithoutScheme(t *testing.T) {
 	assert.Equal(t, server.URL, result.Registry)
 	_ = hostPort // Referenced to avoid unused variable
 }
+
+func dropConnection(w http.ResponseWriter, _ *http.Request) {
+	if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+		_ = conn.Close()
+	}
+}
+
+// ping shows the registry and every error it prints through DisplayURL: the
+// password is masked, and the query, fragment and non-ASCII bytes are not
+// printed raw.
+func TestPing_ShowsTheRegistryWithoutSecrets(t *testing.T) {
+	t.Run("connection error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(dropConnection))
+		defer server.Close()
+		raw := strings.Replace(server.URL, "http://", "http://user:pw@", 1) + "/rég"
+		masked := strings.Replace(server.URL, "http://", "http://xxxxx@", 1) + "/r%C3%A9g"
+
+		result := ping(context.Background(), raw)
+
+		assert.Equal(t, masked, result.Registry)
+		assert.Equal(t, `connection failed: Head "`+masked+`/bazel_registry.json": EOF`, result.Error)
+	})
+
+	t.Run("the GET retry after 405", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			dropConnection(w, r)
+		}))
+		defer server.Close()
+		raw := strings.Replace(server.URL, "http://", "http://user:pw@", 1) + "/rég"
+		masked := strings.Replace(server.URL, "http://", "http://xxxxx@", 1) + "/r%C3%A9g"
+
+		result := ping(context.Background(), raw)
+
+		assert.Equal(t, `connection failed: Get "`+masked+`/bazel_registry.json": EOF`, result.Error)
+	})
+
+	t.Run("request that cannot be built", func(t *testing.T) {
+		result := ping(context.Background(), "http://user:pw@example.com/\x7f")
+
+		assert.Equal(t, "http://<redacted>", result.Registry)
+		assert.Equal(t, `failed to create request: parse "http://<redacted>": net/url: invalid control character in URL`, result.Error)
+	})
+}
