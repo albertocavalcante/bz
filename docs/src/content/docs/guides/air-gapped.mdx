@@ -304,7 +304,7 @@ registry = "file:///opt/bazel/registry"
 
 [commands]
 # Disable commands that require network
-disabled = ["registry ping"]  # Not applied yet: entries match command names such as "ping"
+disabled = ["registry ping", "cache download"]  # Full command paths
 ```
 
 bz only reads `/etc/bz/config.toml` if root owns it and it is not writable by

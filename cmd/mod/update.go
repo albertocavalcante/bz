@@ -12,7 +12,6 @@ import (
 	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -76,11 +75,6 @@ func (u updateInfo) inFile(root string) string {
 
 //nolint:gocyclo // CLI command handler with sequential steps
 func runUpdate(cmd *cobra.Command, args []string) error {
-	// Check if command is disabled
-	if err := cli.CheckCommandAllowed("update"); err != nil {
-		return err
-	}
-
 	modulePath, err := module.Find()
 	if err != nil {
 		return err

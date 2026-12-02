@@ -64,10 +64,6 @@ func configureSyncCmd() {
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("sync"); err != nil {
-		return err
-	}
-
 	// Load config
 	envPolicy, err := cli.StarlarkEnvPolicy()
 	if err != nil {

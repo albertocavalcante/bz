@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -38,10 +37,6 @@ func configureRmCmd() {
 }
 
 func runRm(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("rm"); err != nil {
-		return err
-	}
-
 	modulePath, err := module.Find()
 	if err != nil {
 		return err
