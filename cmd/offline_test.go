@@ -266,11 +266,37 @@ func TestOfflineRefusesRemoteOverrideRegistry(t *testing.T) {
 	}
 	assert.Zero(t, transport.requests.Load(), "offline resolution reached the override's registry")
 
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override("https://bcr.bazel.build")), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "mod", "graph")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "Error: 'bz mod graph' requires network access to read module \"parent\" from https://bcr.bazel.build, "+
+		"which the single_version_override at MODULE.bazel:3:1 names, since bz's cache serves the default registry only when no override names it, "+
+		"and cannot run in offline mode\nnote: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+	assert.Zero(t, transport.requests.Load())
+
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override((&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String())), 0o644))
 	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "app\n└── parent@1.0.0 [overridden (single_version_registry)]\n", stdout)
 	assert.Zero(t, transport.requests.Load())
+}
+
+// Online, an unreachable override registry is not blamed on the default
+// registry, and the help does not suggest offline mode, which refuses it.
+func TestUnreachableOverrideRegistryHelp(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte("module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"+
+		"single_version_override(module_name = \"parent\", registry = \"http://127.0.0.1:1/reg\")\n"), 0o644))
+
+	stdout, stderr, code := runCLI(t, "mod", "graph", "--registry", origin)
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "Error: cannot resolve the dependencies in ")
+	assert.True(t, strings.HasSuffix(stderr, "\nhelp: check that the registries are reachable, including http://127.0.0.1:1/reg, "+
+		"which the single_version_override at MODULE.bazel:3:1 names\n"), stderr)
 }
 
 func TestOfflineDefaultCacheReadback(t *testing.T) {

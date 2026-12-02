@@ -318,21 +318,36 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 // resolving would read the override's registry over the network. A file
 // registry is read as usual.
 func offlineOverrideRegistry(command string, f *module.File) error {
+	if offline, err := cli.EffectivelyOffline(); err != nil || !offline {
+		return err
+	}
+	ov, ok := remoteOverrideRegistry(f)
+	if !ok {
+		return nil
+	}
+	err := cli.CheckOfflineAllowed(command)
+	if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
+		offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
+			ov.Module, displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+		if strings.TrimSuffix(ov.Registry, "/") == registry.DefaultBCR {
+			offline.Description += " since bz's cache serves the default registry only when no override names it,"
+		}
+	}
+	return err
+}
+
+// remoteOverrideRegistry returns the first override in f that names a remote
+// registry.
+func remoteOverrideRegistry(f *module.File) (module.Override, bool) {
 	for _, ov := range f.ToSummary().Overrides {
 		if ov.Registry == "" {
 			continue
 		}
-		if reg, err := registry.New(ov.Registry); err != nil || reg.Type() == registry.TypeFile {
-			continue
+		if reg, err := registry.New(ov.Registry); err == nil && reg.Type() != registry.TypeFile {
+			return ov, true
 		}
-		err := cli.CheckOfflineAllowed(command)
-		if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
-			offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
-				ov.Module, displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
-		}
-		return err
 	}
-	return nil
+	return module.Override{}, false
 }
 
 // fileURL is the file:// URL the resolver reads path from. A UNC path
@@ -398,9 +413,13 @@ func resolveError(err error, f *module.File, registryURL, resolverURL, cacheDir 
 			"help: bz reads module files without evaluating Starlark; write the arguments of module(), bazel_dep() "+
 			"and override calls as literals, in calls at the top level of the file", modulePath, cause)
 	}
-	return fmt.Errorf("cannot resolve the dependencies in %s: %s\n"+
-		"help: check that the registry is reachable; offline, bz reads its cache instead (--offline)",
-		modulePath, cause)
+	help := "check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+	if ov, ok := remoteOverrideRegistry(f); ok {
+		// Offline mode refuses an override's registry, so it is no way out.
+		help = fmt.Sprintf("check that the registries are reachable, including %s, which the %s_override at %s names",
+			displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+	}
+	return fmt.Errorf("cannot resolve the dependencies in %s: %s\nhelp: %s", modulePath, cause, help)
 }
 
 // registryURLHelp says where to fix a registry URL the resolver refuses:

@@ -1369,7 +1369,8 @@ func TestSBOMCmd_OverrideRegistryRedaction(t *testing.T) {
 			handler: dropConnection,
 			want: func(registry, modulePath string) string {
 				return "cannot resolve the dependencies in " + modulePath + `: build dependency graph: fetch lib@1.0: Get "` + registry +
-					`/modules/lib/1.0/MODULE.bazel": EOF` + "\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+					`/modules/lib/1.0/MODULE.bazel": EOF` + "\nhelp: check that the registries are reachable, including " + registry +
+					", which the single_version_override at MODULE.bazel:4:1 names"
 			},
 		},
 		{
