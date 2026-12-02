@@ -182,7 +182,7 @@ func lookupFailureReport(failed []string, total int, asJSON, offline bool) strin
 	if offline {
 		return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
 			"note: offline mode never asks the registry, so %s may be outdated\n"+
-			"help: rerun without --offline, or with --prefer-offline (%s)\n",
+			"help: rerun without --offline to ask the registry (%s)\n",
 			len(failed), total, noun, strings.Join(failed, ", "), pluralThey(len(failed)), where)
 	}
 	return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+

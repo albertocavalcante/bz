@@ -405,5 +405,5 @@ func TestOutdatedCmd_OfflineSaysSoOnceAndHelpsAccordingly(t *testing.T) {
 	assert.NotContains(t, stdout.String(), "bcr.bazel.build")
 	assert.Equal(t, "Error: could not check 1 of 1 dependency: rules_go\n"+
 		"note: offline mode never asks the registry, so it may be outdated\n"+
-		"help: rerun without --offline, or with --prefer-offline (the table above shows each error)\n", stderr.String())
+		"help: rerun without --offline to ask the registry (the table above shows each error)\n", stderr.String())
 }
