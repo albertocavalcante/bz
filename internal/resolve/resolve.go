@@ -117,6 +117,9 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := offlineOverrideRegistry(opts.Command, f); err != nil {
+		return nil, err
+	}
 
 	client := registry.NewHTTPClient(opts.RedirectHelp)
 	resolveOpts := []gobzlmod.Option{
@@ -308,6 +311,28 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 			"help: run `bz cache download` while online, then retry", dir, registryURL, withoutPath(err))
 	}
 	return fileURL(dir), dir, nil
+}
+
+// offlineOverrideRegistry refuses, in offline mode, an override that names a
+// remote registry: bz's cache stands in only for the default registry, so
+// resolving would read the override's registry over the network. A file
+// registry is read as usual.
+func offlineOverrideRegistry(command string, f *module.File) error {
+	for _, ov := range f.ToSummary().Overrides {
+		if ov.Registry == "" {
+			continue
+		}
+		if reg, err := registry.New(ov.Registry); err != nil || reg.Type() == registry.TypeFile {
+			continue
+		}
+		err := cli.CheckOfflineAllowed(command)
+		if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
+			offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
+				ov.Module, displayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
+		}
+		return err
+	}
+	return nil
 }
 
 // fileURL is the file:// URL the resolver reads path from. A UNC path

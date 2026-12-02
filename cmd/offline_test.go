@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -225,6 +226,51 @@ func TestOfflineModGraphReadsCache(t *testing.T) {
 	assert.Equal(t, "Error: 'bz mod graph' requires network access and cannot run in offline mode\n"+
 		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
 	assert.Zero(t, transport.requests.Load(), "offline mod graph attempted HTTP")
+}
+
+// Offline, an override that names a remote registry is refused before any
+// request, naming the override and its registry, credentials hidden; one
+// that names a file registry is read as usual.
+func TestOfflineRefusesRemoteOverrideRegistry(t *testing.T) {
+	syncEnv(t)
+	t.Setenv("USE_BAZEL_VERSION", "")
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"parent": {Versions: []string{"1.0.0"}}})
+	project := "module(name = \"app\")\nbazel_dep(name = \"parent\", version = \"1.0.0\")\n"
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project), 0o644))
+	_, stderr, code := runCLI(t, "cache", "download", "--registry", origin)
+	require.Equal(t, 0, code, stderr)
+	transport := &offlineTestTransport{}
+	original := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	override := func(url string) string {
+		return project + "single_version_override(module_name = \"parent\", registry = \"" + url + "\")\n"
+	}
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override("https://user:secret@registry.example/reg")), 0o644))
+	for _, tt := range []struct {
+		command string
+		args    []string
+	}{
+		{"mod graph", []string{"mod", "graph"}},
+		{"mod why", []string{"mod", "why", "parent"}},
+		{"sbom", []string{"sbom"}},
+	} {
+		stdout, stderr, code := runCLI(t, append([]string{"--offline"}, tt.args...)...)
+		assert.Equal(t, 1, code, tt.command)
+		assert.Empty(t, stdout, tt.command)
+		assert.Equal(t, "Error: 'bz "+tt.command+"' requires network access to read module \"parent\" from https://registry.example/reg, "+
+			"which the single_version_override at MODULE.bazel:3:1 names, and cannot run in offline mode\n"+
+			"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr, tt.command)
+	}
+	assert.Zero(t, transport.requests.Load(), "offline resolution reached the override's registry")
+
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(override((&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String())), 0o644))
+	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "app\n└── parent@1.0.0 [overridden (single_version_registry)]\n", stdout)
+	assert.Zero(t, transport.requests.Load())
 }
 
 func TestOfflineDefaultCacheReadback(t *testing.T) {
