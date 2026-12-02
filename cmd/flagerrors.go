@@ -20,7 +20,9 @@ type removedFlag struct {
 
 // removedFlags holds the hint for each removed flag. Hints last until the
 // first release tag, then the entries are deleted.
-var removedFlags = map[removedFlag]string{}
+var removedFlags = map[removedFlag]string{
+	{"", "-v"}: "use --version, or bz version",
+}
 
 // removedGlobalFlag is a removed root persistent flag. It stays registered, hidden
 // and never read, so cobra's parser does not take the word after it for a

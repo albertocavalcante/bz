@@ -213,7 +213,7 @@ func configureRootCmd() {
 	rootCmd.PersistentFlags().StringVar(&cli.Global.Registry, "registry", "", "Override registry URL")
 
 	// Version flag as shorthand alias for 'bz version'
-	rootCmd.Flags().BoolVarP(&showVersion, "version", "v", false, "Print version information")
+	rootCmd.Flags().BoolVar(&showVersion, "version", false, "Print version information")
 
 	rootCmd.AddCommand(cache.Cmd)
 	rootCmd.AddCommand(mod.Cmd)

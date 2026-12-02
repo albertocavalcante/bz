@@ -47,7 +47,7 @@ Examples:
 func configureAddCmd() {
 	addCmd.Flags().BoolVar(&addDev, "dev", false, "Add as dev dependency")
 	addCmd.Flags().BoolVar(&addNoVerify, "no-verify", false, "Skip registry validation (for offline use)")
-	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "Show what would be added without modifying MODULE.bazel")
+	addCmd.Flags().BoolVarP(&addDryRun, "dry-run", "n", false, "Show what would be added without modifying MODULE.bazel")
 	Cmd.AddCommand(addCmd)
 }
 

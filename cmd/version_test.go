@@ -61,9 +61,9 @@ func TestVersionCmd_JSONOutputFormat(t *testing.T) {
 	assert.Contains(t, output, `"build_date"`)
 }
 
-func TestVersionCmd_ShortFlag(t *testing.T) {
-	// Test that -v flag works as an alias for the version command
-	// This tests the root command's -v flag, not the version subcommand
+func TestVersionCmd_RootVersionFlag(t *testing.T) {
+	// Test that the root --version flag works as an alias for the version command
+	// (it has no shorthand; -v is rejected with a hint).
 	versionJSON = false
 
 	// Test by directly checking flag parsing and run behavior
@@ -71,11 +71,11 @@ func TestVersionCmd_ShortFlag(t *testing.T) {
 	rootCmd.SetOut(&stdout)
 
 	// Parse the -v flag
-	err := rootCmd.Flags().Parse([]string{"-v"})
+	err := rootCmd.Flags().Parse([]string{"--version"})
 	require.NoError(t, err)
 
 	// Check that showVersion is now true
-	require.True(t, showVersion, "-v flag should set showVersion to true")
+	require.True(t, showVersion, "--version should set showVersion to true")
 
 	// Manually call the Run function to simulate execution
 	rootCmd.Run(rootCmd, []string{})

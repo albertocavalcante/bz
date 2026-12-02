@@ -20,7 +20,7 @@ bz init | --force | bool | false | Overwrite existing MODULE.bazel |
 bz init | --name | string |  | Module name (defaults to directory name) | 
 bz init | --version | string | 0.0.0 | Initial module version | 
 bz mod add | --dev | bool | false | Add as dev dependency | 
-bz mod add | --dry-run | bool | false | Show what would be added without modifying MODULE.bazel | 
+bz mod add | --dry-run -n | bool | false | Show what would be added without modifying MODULE.bazel | 
 bz mod add | --no-verify | bool | false | Skip registry validation (for offline use) | 
 bz mod graph | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod graph | --depth | int | 0 | Maximum depth to traverse (0 = unlimited) | 
@@ -38,7 +38,7 @@ bz mod licenses | --summary | bool | false | Show license summary only |
 bz mod list | --all -a | bool | false | Show all contents (extensions, overrides, etc.) | 
 bz mod list | --json | bool | false | Output as JSON | 
 bz mod outdated | --json | bool | false | Output as JSON | 
-bz mod rm | --dry-run | bool | false | Show what would be removed without making changes | 
+bz mod rm | --dry-run -n | bool | false | Show what would be removed without making changes | 
 bz mod search | --limit -n | int | 20 | Maximum number of results | 
 bz mod search | --verbose -v | bool | false | Show version info for each result | 
 bz mod stats | --json | bool | false | Output as JSON | 
@@ -48,7 +48,7 @@ bz mod sync | --list -l | bool | false | List available workflows |
 bz mod sync | --modules -m | stringSlice | [] | Override modules to sync (comma-separated) | 
 bz mod sync | --verbose -v | bool | false | Print detailed progress | 
 bz mod sync | --workflow -w | string |  | Workflow name to run (alternative to the positional argument) | 
-bz mod update | --dry-run | bool | false | Show what would be updated without making changes | 
+bz mod update | --dry-run -n | bool | false | Show what would be updated without making changes | 
 bz mod why | --all | bool | false | Show all paths, up to 100 (default: shortest paths only) | 
 bz mod why | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod why | --ignore-dev-dependency | bool | false | Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency | 
@@ -68,4 +68,4 @@ bz | --offline | bool | false | Disable all network access, use cache only (for 
 bz | --prefer-offline | bool | false | Prefer cached data, fallback to network if needed | 
 bz | --quiet -q | bool | false | removed | hidden
 bz | --registry | string |  | Override registry URL | 
-bz | --version -v | bool | false | Print version information | 
+bz | --version | bool | false | Print version information | 
