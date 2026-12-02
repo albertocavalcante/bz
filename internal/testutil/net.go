@@ -18,6 +18,9 @@ func RefusingURL(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	go func() {
+		// Close on any Accept error too, so connections are refused rather
+		// than left waiting on a port nothing accepts from.
+		defer func() { _ = l.Close() }()
 		for {
 			c, err := l.Accept()
 			if err != nil {
