@@ -2,6 +2,7 @@ package mod
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,25 +36,48 @@ func TestTruncateRunes(t *testing.T) {
 	}
 }
 
-func TestSearchCmd_CountsAllMatchesWhenLimited(t *testing.T) {
+func TestSearchCmd_Limit(t *testing.T) {
 	root := t.TempDir()
-	for _, m := range []string{"rules_a", "rules_b", "rules_c"} {
-		dir := filepath.Join(root, "modules", m)
+	for i := range 21 {
+		dir := filepath.Join(root, "modules", fmt.Sprintf("rules_%02d", i))
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"versions": ["1.0.0"]}`), 0o644))
 	}
-	oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
-	registryFlag, searchLimit, searchDetails = root, 2, false
-	defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+	names := func(n int) string {
+		var sb strings.Builder
+		for i := range n {
+			fmt.Fprintf(&sb, "  rules_%02d\n", i)
+		}
+		return sb.String()
+	}
+	const head = "Found 21 module(s) matching \"rules\":\n\n"
+	const details = "\nUse --details for versions and homepages, or 'bz mod info <module>'.\n"
+	note := func(n int) string {
+		return fmt.Sprintf("\nnote: showing %d of 21 results\nhelp: pass --limit=0 to list all\n", n)
+	}
+	tests := []struct {
+		name  string
+		limit int
+		want  string
+	}{
+		{"default", 20, head + names(20) + details + note(20)},
+		{"1", 1, head + names(1) + details + note(1)},
+		{"0 lists all", 0, head + names(21) + details},
+		{"exactly all", 21, head + names(21) + details},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oldRegistry, oldLimit, oldDetails := registryFlag, searchLimit, searchDetails
+			registryFlag, searchLimit, searchDetails = root, tt.limit, false
+			defer func() { registryFlag, searchLimit, searchDetails = oldRegistry, oldLimit, oldDetails }()
+			var out bytes.Buffer
+			searchCmd.SetOut(&out)
+			defer searchCmd.SetOut(os.Stdout)
 
-	var out bytes.Buffer
-	searchCmd.SetOut(&out)
-	defer searchCmd.SetOut(os.Stdout)
-
-	require.NoError(t, runSearch(searchCmd, []string{"rules"}))
-	assert.Equal(t, "Found 3 module(s) matching \"rules\":\n\n  rules_a\n  rules_b\n"+
-		"\nUse --details for versions and homepages, or 'bz mod info <module>'.\n"+
-		"\nShowing 2 of 3 results. Use -n to see more.\n", out.String())
+			require.NoError(t, runSearch(searchCmd, []string{"rules"}))
+			assert.Equal(t, tt.want, out.String())
+		})
+	}
 }
 
 func TestSearchCmd_DetailsShowsLatestStable(t *testing.T) {

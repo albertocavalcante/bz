@@ -36,7 +36,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "text"
-	whyAll = false
+	whyPathMode = PathsShortest
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -80,7 +80,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "text"
-	whyAll = false
+	whyPathMode = PathsShortest
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -130,7 +130,7 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "text"
-	whyAll = true // Show all paths
+	whyPathMode = PathsAll
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -168,7 +168,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "text"
-	whyAll = false
+	whyPathMode = PathsShortest
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -206,7 +206,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "json"
-	whyAll = false
+	whyPathMode = PathsShortest
 	defer func() { whyFormat = "text" }()
 
 	var buf bytes.Buffer
@@ -251,7 +251,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "json"
-	whyAll = false
+	whyPathMode = PathsShortest
 	defer func() { whyFormat = "text" }()
 
 	var buf bytes.Buffer
@@ -330,7 +330,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	whyFormat = "text"
-	whyAll = false
+	whyPathMode = PathsShortest
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -368,7 +368,7 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	t.Chdir(dir)
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	whyFormat, whyAll = "text", false
+	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
 	t.Cleanup(func() { registryFlag, whyFormat = oldRegistry, "text" })
 	var out bytes.Buffer
 	whyCmd.SetOut(&out)
@@ -392,7 +392,7 @@ func TestWhyCmd_SuggestsTransitiveModules(t *testing.T) {
 	t.Chdir(dir)
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	whyFormat, whyAll = "text", false
+	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
 	t.Cleanup(func() { registryFlag = oldRegistry })
 
 	err := whyCmd.RunE(whyCmd, []string{"protobu"})

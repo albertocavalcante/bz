@@ -293,14 +293,14 @@ The search needs a registry that can list its modules: a `modules/index.json` fi
 bz mod search rules_go --registry=https://mirror.example.com
 bz mod search python --registry=/path/to/registry
 bz mod search protobuf --details --registry=/path   # show latest versions and homepages
-bz mod search grpc -n 5 --registry=/path     # limit to 5 results
+bz mod search grpc -L 5 --registry=/path     # limit to 5 results
 bz mod search grpc --format=json --registry=/path
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--details` | Show the latest version (and homepage, when the registry has one) of each result, with one registry request per result |
-| `-n`, `--limit` | Maximum number of results (default: 20) |
+| `-L`, `--limit` | Maximum number of results; `0` lists all, with one registry request per result under `--details` (default: 20). `-n` was removed |
 | `--format` | Output format: `text` (default) or `json` |
 
 Matching is fuzzy on module names. Results are sorted exact match first, then prefix matches, then alphabetically. See [`bz mod search`](/bz/cli/mod-search/).
@@ -349,7 +349,7 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default, the tree `bazel mod graph` prints), `json`, `dot` (Graphviz) or `mermaid` |
-| `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
+| `--depth` | Maximum depth to show, counted along each path; `0` means no limit (default), a negative value is an error |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
 
@@ -461,14 +461,15 @@ graph [`bz mod graph`](#bz-mod-graph) shows: selected versions, overrides and
 
 ```bash
 bz mod why protobuf                # why is protobuf included?
-bz mod why protobuf --all          # also longer paths, up to 100
+bz mod why protobuf --paths=all    # also longer paths (as bazel mod all_paths)
 bz mod why protobuf --format=json
 bz mod why protobuf --dev-dependencies=exclude  # not through your dev_dependency modules
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--all` | Show all paths, up to 100 (default: shortest paths only) |
+| `--paths` | `shortest` (default) or `all`: which paths to list; `all` is as `bazel mod all_paths`. `--all` was removed |
+| `-L`, `--limit` | Maximum number of paths for each selected version; `0` lists all, which can take long on large graphs (default: 100). A cut list ends with a note naming each version and `help: pass --limit=0 to list all`, and `--format=json` sets `"truncated": true` |
 | `--format` | Output format: `text` (default) or `json` |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
