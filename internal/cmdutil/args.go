@@ -32,9 +32,28 @@ func ExactlyOne(noun, example string) cobra.PositionalArgs {
 	}
 }
 
+// Names accepts any number of names (noun is "module") but rejects the words
+// "true" and "false", which no real name uses and which a bool flag leaves
+// behind in "--force false": the command would otherwise treat the flag's value
+// as a name and report a success that never happened.
+func Names(noun string) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		for _, a := range args {
+			if isBoolWord(a) {
+				return unexpected(cmd, a, "takes "+noun+" names")
+			}
+		}
+		return nil
+	}
+}
+
+func isBoolWord(s string) bool {
+	return strings.EqualFold(s, "true") || strings.EqualFold(s, "false")
+}
+
 func unexpected(cmd *cobra.Command, arg, takes string) error {
 	help := fmt.Sprintf("run '%s --help' for usage", cmd.CommandPath())
-	if strings.EqualFold(arg, "true") || strings.EqualFold(arg, "false") {
+	if isBoolWord(arg) {
 		help = `a bool flag takes a value only after "=", for example --offline=false`
 	}
 	return fmt.Errorf("unexpected argument %q: %q %s\nhelp: %s", arg, cmd.CommandPath(), takes, help)

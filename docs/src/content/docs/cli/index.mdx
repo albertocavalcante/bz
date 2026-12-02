@@ -38,7 +38,7 @@ Error: unexpected argument "false": "bz mod list" takes no arguments
 help: a bool flag takes a value only after "=", for example --offline=false
 ```
 
-`bz mod why` takes exactly one module name, and `bz cache download --all` takes no module names.
+The commands that take module names (`cache clear`, `cache download`, `mod update`) refuse the words `true` and `false` for the same reason, so `bz cache clear --force false` fails instead of clearing a module named `false`. `bz mod why` takes exactly one module name, and `bz cache download --all` takes no module names.
 
 ## Command Categories
 

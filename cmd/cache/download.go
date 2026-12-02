@@ -32,7 +32,7 @@ var (
 
 var downloadCmd = &cobra.Command{
 	Use:   "download [modules...]",
-	Args:  cobra.ArbitraryArgs,
+	Args:  cmdutil.Names("module"),
 	Short: "Download modules to local cache",
 	Long: `Downloads modules and their transitive dependencies to the local cache.
 
@@ -79,7 +79,11 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	}
 
 	if downloadAll && len(args) > 0 {
-		return fmt.Errorf("--all downloads every module in the registry, so it takes no module arguments (got %s)\nhelp: drop --all to download only these modules", strings.Join(args, ", "))
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = fmt.Sprintf("%q", a)
+		}
+		return fmt.Errorf("--all downloads every module in the registry, so it takes no module arguments (got %s)\nhelp: drop --all to download only these modules", strings.Join(quoted, ", "))
 	}
 
 	ctx := cmdutil.CommandContext(cmd)

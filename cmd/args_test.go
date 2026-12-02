@@ -58,6 +58,28 @@ func TestDownloadAllTakesNoModules(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
-	assert.Equal(t, "Error: --all downloads every module in the registry, so it takes no module arguments (got rules_go, gazelle)\n"+
+	assert.Equal(t, "Error: --all downloads every module in the registry, so it takes no module arguments (got \"rules_go\", \"gazelle\")\n"+
 		"help: drop --all to download only these modules\n", stderr)
+}
+
+// "--force false" and "--offline false" leave "false" as an argument; the name-taking
+// commands refuse it instead of treating it as a module and reporting success.
+func TestNameTakingCommandsRefuseTheWordsOfABoolValue(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		path string
+	}{
+		{[]string{"cache", "clear", "--force", "false"}, "bz cache clear"},
+		{[]string{"cache", "download", "--all", "true"}, "bz cache download"},
+		{[]string{"mod", "update", "--offline", "false"}, "bz mod update"},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, tt.args...)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Equal(t, "Error: unexpected argument \""+tt.args[3]+"\": \""+tt.path+"\" takes module names\n"+
+				"help: a bool flag takes a value only after \"=\", for example --offline=false\n", stderr)
+		})
+	}
 }

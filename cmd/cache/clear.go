@@ -26,7 +26,7 @@ var (
 
 var clearCmd = &cobra.Command{
 	Use:   "clear [modules...]",
-	Args:  cobra.ArbitraryArgs,
+	Args:  cmdutil.Names("module"),
 	Short: "Clear the local module cache",
 	Long: `Clears the local module cache.
 
