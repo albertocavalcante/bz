@@ -30,8 +30,10 @@ type removedGlobalFlag struct {
 	name, shorthand, hint string
 }
 
-// removedGlobalFlags is empty until a global flag is removed.
-var removedGlobalFlags []removedGlobalFlag
+// removedGlobalFlags lists the removed root flags. Entries are deleted at the first release.
+var removedGlobalFlags = []removedGlobalFlag{
+	{name: "quiet", shorthand: "q", hint: "--quiet was removed; the spinner shows only on a terminal, and TERM=dumb turns it off there"},
+}
 
 // registerRemovedGlobalFlags adds the hidden flags to root.
 func registerRemovedGlobalFlags(root *cobra.Command, flags []removedGlobalFlag) {

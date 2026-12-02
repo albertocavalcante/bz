@@ -11,9 +11,6 @@ import (
 
 // Options holds global CLI options that affect output behavior.
 type Options struct {
-	// Quiet reduces output to only errors and essential information.
-	Quiet bool
-
 	// NoColor disables colored output.
 	NoColor bool
 
@@ -32,12 +29,6 @@ type Options struct {
 // Global holds the current CLI options.
 // This is set by the root command's PersistentPreRun.
 var Global Options
-
-// IsQuiet returns true if quiet mode is enabled.
-// Use this to skip non-essential informational output.
-func IsQuiet() bool {
-	return Global.Quiet
-}
 
 // IsColorEnabled returns true if colored output should be used.
 // It checks both the --no-color flag and environment variables.

@@ -69,38 +69,10 @@ func TestIsColorEnabled_FlagTakesPrecedence(t *testing.T) {
 
 func TestOptions_DefaultValues(t *testing.T) {
 	opts := Options{}
-	assert.False(t, opts.Quiet, "Quiet should be false by default")
 	assert.False(t, opts.NoColor, "NoColor should be false by default")
 	assert.False(t, opts.Offline, "Offline should be false by default")
 	assert.False(t, opts.PreferOffline, "PreferOffline should be false by default")
 	assert.Empty(t, opts.Registry, "Registry should be empty by default")
-}
-
-func TestIsQuiet(t *testing.T) {
-	tests := []struct {
-		name     string
-		quiet    bool
-		expected bool
-	}{
-		{
-			name:     "quiet disabled by default",
-			quiet:    false,
-			expected: false,
-		},
-		{
-			name:     "quiet enabled",
-			quiet:    true,
-			expected: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			Global = Options{Quiet: tt.quiet}
-			result := IsQuiet()
-			assert.Equal(t, tt.expected, result)
-		})
-	}
 }
 
 func TestConfigureLipgloss(t *testing.T) {

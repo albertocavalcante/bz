@@ -68,6 +68,12 @@ func (m spinnerModel) View() string {
 	return m.spinner.View() + " " + m.message
 }
 
+// spinnerEnabled reports whether to animate: only when the output is a terminal
+// and TERM does not say the terminal cannot animate.
+func spinnerEnabled(isTerminal bool, term string) bool {
+	return isTerminal && term != "dumb"
+}
+
 // WithSpinner runs a function while displaying a spinner with the given message.
 // The spinner is displayed on stderr to not interfere with command output.
 func WithSpinner(message string, fn func() error) error {
@@ -77,18 +83,9 @@ func WithSpinner(message string, fn func() error) error {
 // WithSpinnerWriter runs a function while displaying a spinner with the given message.
 // The spinner is written to the provided writer.
 func WithSpinnerWriter(w io.Writer, message string, fn func() error) error {
-	// In quiet mode, just run the function without spinner
-	if IsQuiet() {
-		return fn()
-	}
-
-	// Check if we're in a TTY - if not, just run without spinner
-	if f, ok := w.(*os.File); ok {
-		if !isTerminal(f) {
-			return fn()
-		}
-	} else {
-		// Not a file, just run without spinner
+	// The spinner shows only on a terminal, and not when TERM=dumb.
+	f, ok := w.(*os.File)
+	if !ok || !spinnerEnabled(isTerminal(f), os.Getenv("TERM")) {
 		return fn()
 	}
 

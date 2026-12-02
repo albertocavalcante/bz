@@ -14,28 +14,10 @@ func resetFlags() {
 	// Reset the global CLI options
 	cli.Global = cli.Options{}
 	// Reset the flags to their default values
-	rootCmd.PersistentFlags().Set("quiet", "false")
 	rootCmd.PersistentFlags().Set("no-color", "false")
 	rootCmd.PersistentFlags().Set("offline", "false")
 	rootCmd.PersistentFlags().Set("prefer-offline", "false")
 	rootCmd.PersistentFlags().Set("registry", "")
-}
-
-func TestRootCmd_QuietFlag(t *testing.T) {
-	resetFlags()
-
-	// Parse the flags directly
-	err := rootCmd.PersistentFlags().Parse([]string{"--quiet"})
-	assert.NoError(t, err)
-	assert.True(t, cli.Global.Quiet, "Quiet flag should be set")
-}
-
-func TestRootCmd_QuietFlagShort(t *testing.T) {
-	resetFlags()
-
-	err := rootCmd.PersistentFlags().Parse([]string{"-q"})
-	assert.NoError(t, err)
-	assert.True(t, cli.Global.Quiet, "Quiet flag should be set with -q")
 }
 
 func TestRootCmd_NoColorFlag(t *testing.T) {
@@ -59,9 +41,9 @@ func TestRootCmd_NoColorFlag(t *testing.T) {
 func TestRootCmd_BothFlags(t *testing.T) {
 	resetFlags()
 
-	err := rootCmd.PersistentFlags().Parse([]string{"-q", "--no-color"})
+	err := rootCmd.PersistentFlags().Parse([]string{"--offline", "--no-color"})
 	assert.NoError(t, err)
-	assert.True(t, cli.Global.Quiet, "Quiet flag should be set")
+	assert.True(t, cli.Global.Offline, "Offline flag should be set")
 	assert.True(t, cli.Global.NoColor, "NoColor flag should be set")
 }
 
@@ -69,7 +51,6 @@ func TestRootCmd_FlagsHaveCorrectDefaults(t *testing.T) {
 	resetFlags()
 
 	// Verify the default values
-	assert.False(t, cli.Global.Quiet, "Quiet should be false by default")
 	assert.False(t, cli.Global.NoColor, "NoColor should be false by default")
 }
 

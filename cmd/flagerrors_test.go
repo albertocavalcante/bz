@@ -177,3 +177,21 @@ func TestRealRootRejectsRemovedGlobalFlagsBeforeAndAfterTheSubcommand(t *testing
 		assert.Equal(t, "Error: unknown flag: --offline\nhelp: x\nRun 'bz mod list --help' for usage.\n", stderr, args)
 	}
 }
+
+func TestQuietWasRemoved(t *testing.T) {
+	const want = "Error: unknown flag: --quiet (-q)\n" +
+		"help: --quiet was removed; the spinner shows only on a terminal, and TERM=dumb turns it off there\n" +
+		"Run 'bz mod list --help' for usage.\n"
+	for _, args := range [][]string{
+		{"--quiet", "mod", "list"},
+		{"-q", "mod", "list"},
+		{"mod", "list", "--quiet"},
+		{"mod", "list", "-q"},
+	} {
+		stdout, stderr, code := runCLI(t, args...)
+
+		assert.Equal(t, 1, code, args)
+		assert.Empty(t, stdout, args)
+		assert.Equal(t, want, stderr, args)
+	}
+}
