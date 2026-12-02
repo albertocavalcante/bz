@@ -32,6 +32,7 @@ const (
 
 var graphCmd = &cobra.Command{
 	Use:   "graph",
+	Args:  cmdutil.NoArgs,
 	Short: "Display module dependency graph",
 	Long: `Display the dependency graph of your Bazel module.
 

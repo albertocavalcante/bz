@@ -32,6 +32,7 @@ var (
 
 var licensesCmd = &cobra.Command{
 	Use:   "licenses",
+	Args:  cmdutil.NoArgs,
 	Short: "Show license information for dependencies",
 	Long: `Display license information for all dependencies in MODULE.bazel.
 

@@ -140,12 +140,7 @@ func TestOnlyTheRootDefinesPersistentHooks(t *testing.T) {
 
 // noArgsAllowlist lists runnable leaf commands without an Args validator, which
 // therefore accept any arguments silently. The positional-arguments PR empties it.
-var noArgsAllowlist = map[string]bool{
-	"bz audit": true, "bz cache clear": true, "bz cache download": true, "bz cache verify": true,
-	"bz doctor": true, "bz init": true, "bz mod graph": true, "bz mod licenses": true,
-	"bz mod stats": true, "bz mod update": true, "bz mod why": true, "bz sbom": true,
-	"bz tui": true, "bz version": true,
-}
+var noArgsAllowlist = map[string]bool{}
 
 func TestEveryLeafCommandValidatesItsArguments(t *testing.T) {
 	Configure()

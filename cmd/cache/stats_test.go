@@ -164,5 +164,5 @@ func TestStatsCmd_RejectsArguments(t *testing.T) {
 
 	err := cmd.Execute()
 	require.Error(t, err)
-	assert.Equal(t, "bz cache stats takes no arguments, got \"/some/cache\"\nhelp: use --cache-dir to choose the cache directory", err.Error())
+	assert.Equal(t, "unexpected argument \"/some/cache\": \"stats\" takes no arguments\nhelp: run 'stats --help' for usage", err.Error())
 }

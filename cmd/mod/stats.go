@@ -20,6 +20,7 @@ var (
 
 var statsCmd = &cobra.Command{
 	Use:   "stats",
+	Args:  cmdutil.NoArgs,
 	Short: "Show dependency statistics",
 	Long: `Display statistics about module dependencies.
 

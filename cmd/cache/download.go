@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -31,6 +32,7 @@ var (
 
 var downloadCmd = &cobra.Command{
 	Use:   "download [modules...]",
+	Args:  cmdutil.Names("module"),
 	Short: "Download modules to local cache",
 	Long: `Downloads modules and their transitive dependencies to the local cache.
 
@@ -74,6 +76,14 @@ type downloadResult struct {
 func runDownload(cmd *cobra.Command, args []string) error {
 	if err := cli.CheckCommandAllowed("download"); err != nil {
 		return err
+	}
+
+	if downloadAll && len(args) > 0 {
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = fmt.Sprintf("%q", a)
+		}
+		return fmt.Errorf("--all downloads every module in the registry, so it takes no module arguments (got %s)\nhelp: drop --all to download only these modules", strings.Join(quoted, ", "))
 	}
 
 	ctx := cmdutil.CommandContext(cmd)

@@ -37,6 +37,7 @@ const (
 
 var sbomCmd = &cobra.Command{
 	Use:   "sbom",
+	Args:  cmdutil.NoArgs,
 	Short: "Generate Software Bill of Materials",
 	Long: `Generate a Software Bill of Materials (SBOM) for your Bazel module.
 

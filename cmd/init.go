@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/module"
 )
@@ -20,6 +21,7 @@ var (
 
 var initCmd = &cobra.Command{
 	Use:   "init",
+	Args:  cmdutil.NoArgs,
 	Short: "Initialize a new Bazel module project",
 	Long: `Initialize a new Bazel module by creating a MODULE.bazel file.
 

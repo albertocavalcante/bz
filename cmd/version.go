@@ -26,6 +26,7 @@ var versionJSON bool
 
 var versionCmd = &cobra.Command{
 	Use:   "version",
+	Args:  cmdutil.NoArgs,
 	Short: "Print version information",
 	Run: func(cmd *cobra.Command, args []string) {
 		out := cmd.OutOrStdout()

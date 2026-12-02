@@ -32,6 +32,7 @@ const whyPathLimit = 100
 
 var whyCmd = &cobra.Command{
 	Use:   "why <module>",
+	Args:  cmdutil.ExactlyOne("module", "bz mod why protobuf"),
 	Short: "Explain why a module is a dependency",
 	Long: `Show the dependency path(s) that bring a module into your project.
 
@@ -82,9 +83,6 @@ func runWhy(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if len(args) == 0 {
-		return fmt.Errorf("module name required")
-	}
 	target := args[0]
 
 	f, err := module.FindAndLoad()

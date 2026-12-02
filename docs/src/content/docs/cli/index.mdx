@@ -29,6 +29,17 @@ bz mod outdated --prefer-offline # cache first
 bz mod search --registry=https://my.registry rules_go
 ```
 
+### Arguments
+
+A command that takes no arguments rejects any it is given, before it reads configuration or does any work. A bool flag takes its value only after `=`: `--offline=false` turns it off, while `--offline false` leaves `false` as an argument, which is an error:
+
+```text
+Error: unexpected argument "false": "bz mod list" takes no arguments
+help: a bool flag takes a value only after "=", for example --offline=false
+```
+
+The commands that take module names (`cache clear`, `cache download`, `mod update`) refuse the words `true` and `false` for the same reason, so `bz cache clear --force false` fails instead of clearing a module named `false`. `bz mod why` takes exactly one module name, and `bz cache download --all` takes no module names.
+
 ## Command Categories
 
 <CardGrid>
