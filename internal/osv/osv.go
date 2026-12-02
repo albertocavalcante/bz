@@ -33,7 +33,8 @@ const (
 	// and 46 s, the largest answer that fits; Ubuntu's linux package is over
 	// 1.8 GB in more than 30 pages, which no limit here could hold. OSV caps
 	// a page at 32 MiB only over HTTP/1.1, and bz uses HTTP/2, so a single
-	// page may take the whole byte budget.
+	// page may take the whole byte budget. Peak memory is about twice the
+	// budget, since a page is read whole and then decoded.
 	maxPages      = 100
 	maxQueryTime  = 5 * time.Minute
 	maxQueryBytes = 256 << 20
