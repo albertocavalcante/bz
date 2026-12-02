@@ -10,7 +10,7 @@ import (
 // Environment variable names read by bz.
 const (
 	EnvOffline         = "BZ_OFFLINE"
-	EnvPreferOffline   = "BZ_PREFER_OFFLINE"
+	EnvPreferOffline   = "BZ_PREFER_OFFLINE" // no longer read; its presence draws a warning
 	EnvRegistry        = "BZ_REGISTRY"
 	EnvCacheDir        = "BZ_CACHE_DIR"
 	EnvDisableCommands = "BZ_DISABLE_COMMANDS"
@@ -18,13 +18,13 @@ const (
 
 // EnvLayer builds the environment layer.
 //
-// Booleans are parsed with [envutil.ParseBool]. An unrecognized value is
-// treated as false and reported in the returned error; the layer is usable
-// either way. Only a true value sets the mode: BZ_OFFLINE wins over
-// BZ_PREFER_OFFLINE, and a false or empty value leaves the mode to lower
-// layers. Empty (or all-space) BZ_REGISTRY and BZ_CACHE_DIR are unset. Any
-// non-empty BZ_DISABLE_COMMANDS replaces the list, so "," clears it.
-// BZ_CACHE_DIR gets "~" expansion against home.
+// BZ_OFFLINE is a tri-state boolean parsed with [envutil.ParseOptionalBool]:
+// a true value selects offline mode, a false value selects online mode (so it
+// can override a config file), and an empty or all-space value sets nothing. An
+// unrecognized value is reported in the returned error and treated as unset; the
+// layer is usable either way. Empty (or all-space) BZ_REGISTRY and BZ_CACHE_DIR
+// are unset. Any non-empty BZ_DISABLE_COMMANDS replaces the list, so "," clears
+// it. BZ_CACHE_DIR gets "~" expansion against home.
 func EnvLayer(lookup func(string) (string, bool), home string) (Layer, error) {
 	l := Layer{Kind: LayerEnv, KeyOrigins: map[Key]string{}}
 	get := func(name string) string {
@@ -33,23 +33,17 @@ func EnvLayer(lookup func(string) (string, bool), home string) (Layer, error) {
 	}
 
 	var errs []error
-	offline, err := envutil.ParseBool(get(EnvOffline))
+	offline, set, err := envutil.ParseOptionalBool(get(EnvOffline))
 	if err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", EnvOffline, err))
 	}
-	preferOffline, err := envutil.ParseBool(get(EnvPreferOffline))
-	if err != nil {
-		errs = append(errs, fmt.Errorf("%s: %w", EnvPreferOffline, err))
-	}
-	switch {
-	case offline:
-		m := NetworkModeOffline
+	if set {
+		m := NetworkModeOnline
+		if offline {
+			m = NetworkModeOffline
+		}
 		l.Settings.Mode = &m
 		l.KeyOrigins[KeyMode] = EnvOffline
-	case preferOffline:
-		m := NetworkModePreferOffline
-		l.Settings.Mode = &m
-		l.KeyOrigins[KeyMode] = EnvPreferOffline
 	}
 
 	if v := strings.TrimSpace(get(EnvRegistry)); v != "" {

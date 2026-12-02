@@ -41,21 +41,17 @@ func modeEnv(v string) map[string]string {
 	switch NetworkMode(v) {
 	case NetworkModeOffline:
 		return map[string]string{EnvOffline: "1"}
-	case NetworkModePreferOffline:
-		return map[string]string{EnvPreferOffline: "true"}
 	default:
-		return nil // the environment cannot select "online"
+		return map[string]string{EnvOffline: "0"}
 	}
 }
 
 func modeFlag(v string) (Layer, bool) {
 	switch NetworkMode(v) {
 	case NetworkModeOffline:
-		return FlagLayer(true, false, ""), true
-	case NetworkModePreferOffline:
-		return FlagLayer(false, true, ""), true
+		return FlagLayer(ptr(true), ""), true
 	default:
-		return Layer{}, false
+		return FlagLayer(ptr(false), ""), true
 	}
 }
 
@@ -64,7 +60,7 @@ const defaultTestCacheDir = "/home/u/.cache/bz"
 func settings() []setting {
 	return []setting{
 		{
-			key: KeyMode, low: "offline", high: "prefer-offline", def: "online",
+			key: KeyMode, low: "offline", high: "online", def: "online",
 			toml: func(v string) string { return fmt.Sprintf("[network]\nmode = %q\n", v) },
 			env:  modeEnv,
 			flag: modeFlag,
@@ -74,7 +70,7 @@ func settings() []setting {
 			key: KeyRegistry, low: "https://low.example", high: "/srv/registry", def: DefaultRegistry,
 			toml: func(v string) string { return fmt.Sprintf("[network]\nregistry = %q\n", v) },
 			env:  func(v string) map[string]string { return map[string]string{EnvRegistry: v} },
-			flag: func(v string) (Layer, bool) { return FlagLayer(false, false, v), true },
+			flag: func(v string) (Layer, bool) { return FlagLayer(nil, v), true },
 			get:  func(e *Effective) string { return e.Network.Registry },
 		},
 		{
@@ -217,30 +213,36 @@ func TestLoad_FlagModeBeatsConfigAndEnvMode(t *testing.T) {
 		wantOrigin string
 	}{
 		{
-			name:  "config offline, --prefer-offline",
+			name:  "config offline, --offline=false",
 			file:  "[network]\nmode = \"offline\"\n",
-			flags: FlagLayer(false, true, ""), want: NetworkModePreferOffline, wantOrigin: "--prefer-offline",
+			flags: FlagLayer(ptr(false), ""), want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
-			name:  "config prefer-offline, --offline",
-			file:  "[network]\nmode = \"prefer-offline\"\n",
-			flags: FlagLayer(true, false, ""), want: NetworkModeOffline, wantOrigin: "--offline",
+			name:  "config online, --offline",
+			file:  "[network]\nmode = \"online\"\n",
+			flags: FlagLayer(ptr(true), ""), want: NetworkModeOffline, wantOrigin: "--offline",
 		},
 		{
-			name: "BZ_OFFLINE, --prefer-offline",
-			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(false, true, ""),
-			want: NetworkModePreferOffline, wantOrigin: "--prefer-offline",
+			name: "BZ_OFFLINE=1, --offline=false",
+			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(ptr(false), ""),
+			want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
-			name: "BZ_OFFLINE wins over BZ_PREFER_OFFLINE",
-			vars: map[string]string{EnvOffline: "1", EnvPreferOffline: "1"}, flags: Layer{Kind: LayerFlag},
+			name: "BZ_OFFLINE=0 beats a project offline mode",
+			file: "[network]\nmode = \"offline\"\n",
+			vars: map[string]string{EnvOffline: "0"}, flags: Layer{Kind: LayerFlag},
+			want: NetworkModeOnline, wantOrigin: EnvOffline,
+		},
+		{
+			name: "BZ_OFFLINE empty or blank leaves the config in force",
+			file: "[network]\nmode = \"offline\"\n",
+			vars: map[string]string{EnvOffline: "  "}, flags: Layer{Kind: LayerFlag},
+			want: NetworkModeOffline, wantOrigin: projectFile,
+		},
+		{
+			name: "no flag leaves BZ_OFFLINE in force",
+			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(nil, ""),
 			want: NetworkModeOffline, wantOrigin: EnvOffline,
-		},
-		{
-			name:  "BZ_OFFLINE=0 leaves config offline in force",
-			file:  "[network]\nmode = \"offline\"\n",
-			vars:  map[string]string{EnvOffline: "0"},
-			flags: Layer{Kind: LayerFlag}, want: NetworkModeOffline, wantOrigin: projectFile,
 		},
 	}
 	for _, tt := range tests {
@@ -426,4 +428,71 @@ func TestMerge_EnvAllowComesFromTheUserLayer(t *testing.T) {
 	eff, err = Merge(Defaults("/cache"))
 	require.NoError(t, err)
 	assert.Empty(t, eff.Starlark.EnvAllow)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestFlagLayer_OfflineIsTriState(t *testing.T) {
+	assert.Nil(t, FlagLayer(nil, "").Settings.Mode, "an absent flag sets nothing")
+
+	on := FlagLayer(ptr(true), "")
+	require.NotNil(t, on.Settings.Mode)
+	assert.Equal(t, NetworkModeOffline, *on.Settings.Mode)
+	assert.Equal(t, "flag --offline", on.source(KeyMode).String())
+
+	off := FlagLayer(ptr(false), "")
+	require.NotNil(t, off.Settings.Mode)
+	assert.Equal(t, NetworkModeOnline, *off.Settings.Mode)
+	assert.Equal(t, "flag --offline=false", off.source(KeyMode).String())
+}
+
+func TestConfigMode_InvalidValueMessages(t *testing.T) {
+	load := func(mode string) error {
+		f := newFakeEnv()
+		f.files[projectFile] = "[network]\nmode = \"" + mode + "\"\n"
+		f.files["/work/proj/MODULE.bazel"] = ""
+		f.wd = "/work/proj"
+		_, _, err := Load(f.env(), Layer{})
+		return err
+	}
+	const tail = ` in project config ` + projectFile + ` (want "online" or "offline")`
+
+	assert.EqualError(t, load("prefer-offline"),
+		`invalid network mode "prefer-offline"`+tail+"\n"+
+			`help: prefer-offline was removed because it used the network exactly like "online"; write mode = "online"`)
+	assert.EqualError(t, load("Offline"), `invalid network mode "Offline"`+tail+"\n"+`help: did you mean "offline"?`)
+	assert.EqualError(t, load("onlin"), `invalid network mode "onlin"`+tail+"\n"+`help: did you mean "online"?`)
+	assert.EqualError(t, load("wifi"), `invalid network mode "wifi"`+tail)
+}
+
+func TestLoadLayers_WarnsOnceAboutRemovedPreferOffline(t *testing.T) {
+	f := newFakeEnv()
+	f.vars[EnvPreferOffline] = "1"
+	loaded, err := LoadLayers(f.env())
+	require.NoError(t, err)
+	const want = "BZ_PREFER_OFFLINE is no longer read (it behaved like online mode); unset it, or set BZ_OFFLINE=0 to force online"
+	assert.Equal(t, 1, strings.Count(strings.Join(loaded.Warnings, "\n"), want), loaded.Warnings)
+	eff, err := loaded.Resolve(Layer{})
+	require.NoError(t, err)
+	assert.Equal(t, NetworkModeOnline, eff.Network.Mode, "the variable must not change the mode")
+
+	quiet, err := LoadLayers(newFakeEnv().env())
+	require.NoError(t, err)
+	assert.Empty(t, quiet.Warnings)
+}
+
+// BZ_OFFLINE=0 is a real vote for online: it beats an offline system file.
+func TestLoad_EnvOfflineFalseBeatsSystemOffline(t *testing.T) {
+	f := newFakeEnv()
+	f.files[systemFile] = "[network]\nmode = \"offline\"\n"
+	f.vars[EnvOffline] = "0"
+	eff := mustLoad(t, f, Layer{})
+	assert.Equal(t, NetworkModeOnline, eff.Network.Mode)
+	assert.Equal(t, "environment BZ_OFFLINE", eff.Source(KeyMode).String())
+
+	delete(f.vars, EnvOffline)
+	assert.Equal(t, NetworkModeOffline, mustLoad(t, f, Layer{}).Network.Mode)
+
+	f.vars[EnvOffline] = "1"
+	assert.Equal(t, NetworkModeOnline, mustLoad(t, f, FlagLayer(ptr(false), "")).Network.Mode, "the flag beats the environment")
 }

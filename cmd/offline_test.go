@@ -367,8 +367,8 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	require.NoError(t, os.Remove(".bzconfig.toml"))
 	assert.Zero(t, transport.requests.Load())
-	// Prefer-offline must still contact the selected registry rather than mix origins.
-	_, _, code = runCLI(t, "--prefer-offline", "mod", "info", "parent")
+	// Forcing online must contact the selected registry rather than mix origins.
+	_, _, code = runCLI(t, "--offline=false", "mod", "info", "parent")
 	require.NotEqual(t, 0, code)
 	require.Positive(t, transport.requests.Load())
 	before := transport.requests.Load()
@@ -441,4 +441,49 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 		})
 	}
 	assert.Zero(t, transport.requests.Load())
+}
+
+// The removed flag and its hint are the same wherever it is written.
+func TestRun_RemovedPreferOfflineFlagHasAHint(t *testing.T) {
+	const want = "Error: unknown flag: --prefer-offline\n" +
+		"help: --prefer-offline was removed; pass --offline=false to allow the network when offline mode is set elsewhere\n" +
+		"Run 'bz mod list --help' for usage.\n"
+	for _, args := range [][]string{{"--prefer-offline", "mod", "list"}, {"mod", "list", "--prefer-offline"}} {
+		stdout, stderr, code := runCLI(t, args...)
+		assert.Equal(t, 1, code, args)
+		assert.Empty(t, stdout)
+		assert.Equal(t, want, stderr, args)
+	}
+}
+
+// Completion honours offline mode: neither the flag nor the variable lets it
+// reach the registry.
+func TestComplete_RespectsOfflineMode(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, nil)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"m\")\n"), 0o644))
+	t.Chdir(dir)
+	t.Setenv("BZ_REGISTRY", server.URL)
+
+	t.Run("control: online completion does reach the registry", func(t *testing.T) {
+		requests.Store(0)
+		runCLI(t, "__complete", "mod", "add", "rul")
+		assert.Positive(t, requests.Load())
+	})
+	t.Run("flag", func(t *testing.T) {
+		requests.Store(0)
+		runCLI(t, "__complete", "--offline", "mod", "add", "rul")
+		assert.Zero(t, requests.Load())
+	})
+	t.Run("environment", func(t *testing.T) {
+		requests.Store(0)
+		t.Setenv("BZ_OFFLINE", "1")
+		runCLI(t, "__complete", "mod", "add", "rul")
+		assert.Zero(t, requests.Load())
+	})
 }

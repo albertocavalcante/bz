@@ -165,7 +165,8 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 // so doctor can diagnose the problem that stops every other command.
 func checkConfig(out io.Writer) DoctorCheck {
 	check := DoctorCheck{Name: "config"}
-	if _, err := cli.Effective(); err != nil {
+	cfg, err := cli.Effective()
+	if err != nil {
 		check.Status = statusFail
 		msg, help, _ := strings.Cut(formatError(err), "\nhelp: ")
 		check.Message = "configuration: " + msg
@@ -176,7 +177,10 @@ func checkConfig(out io.Writer) DoctorCheck {
 		return check
 	}
 	check.Status = statusPass
-	check.Message = "Configuration loaded"
+	check.Message = "Configuration loaded; network mode " + string(cfg.Network.Mode)
+	if src := cfg.Source(bzconfig.KeyMode); src.Layer != bzconfig.LayerDefault {
+		check.Message += " (set by " + src.String() + ")"
+	}
 	if ignored := cli.IgnoredSystemConfig(); ignored != "" {
 		check.Message += fmt.Sprintf(" (%s is not read: bz reads no system config on Windows)", bzconfig.DisplayPath(ignored))
 		check.Suggestion = "move its settings to your user config " + bzconfig.DisplayPath(cli.UserConfigPath())

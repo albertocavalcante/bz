@@ -67,22 +67,17 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 	}
 
 	// Wrap with network-aware registry that respects CLI options
-	opts := &cli.Options{
-		Offline:       offline,
-		PreferOffline: mode == bzconfig.NetworkModePreferOffline,
-	}
-
 	// Cache entries have no origin metadata. Only use them for the implicit
 	// default registry in strict offline mode, never for an explicit registry.
 	var cache registry.Registry
-	if useOfflineCache && opts.Offline && !explicitRegistry {
+	if useOfflineCache && offline && !explicitRegistry {
 		dir, err := cachepath.Resolve("")
 		if err != nil {
 			return nil, err
 		}
 		cache = registry.NewCacheRegistry(dir)
 	}
-	return registry.NewNetworkAware(inner, cache, opts), nil
+	return registry.NewNetworkAware(inner, cache, offline), nil
 }
 
 // registryFlagSource names the flag in registry validation errors.

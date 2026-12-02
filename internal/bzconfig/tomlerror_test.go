@@ -76,10 +76,10 @@ func TestSeveralErrorsAreProblems(t *testing.T) {
 	assert.Len(t, p, 2)
 	assert.Equal(t, errors.Join(p...).Error(), err.Error())
 
-	vars := map[string]string{EnvOffline: "ture", EnvPreferOffline: "nah"}
+	vars := map[string]string{EnvOffline: "ture"}
 	_, err = EnvLayer(func(k string) (string, bool) { v, ok := vars[k]; return v, ok }, "/home/u")
 	require.ErrorAs(t, err, &p)
-	assert.Len(t, p, 2)
+	assert.Len(t, p, 1)
 }
 
 // TestSyntaxReason_OutOfRange: only a message that starts with a number

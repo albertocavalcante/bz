@@ -14,8 +14,7 @@ These flags are available for all commands:
 | Flag | Description |
 |------|-------------|
 | `--no-color` | Disable colored output (auto-detected when not a TTY) |
-| `--offline` | Disable all network access, use cache only |
-| `--prefer-offline` | Prefer cached data, fallback to network if needed |
+| `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
 | `--registry <url>` | Override the default registry URL |
 | `-h`, `--help` | Show help for any command |
 | `-v`, `--version` | Show version information (on root command) |
@@ -23,7 +22,7 @@ These flags are available for all commands:
 ```bash
 bz mod info rules_go --no-color  # no ANSI colors
 bz mod list --offline            # cache only
-bz mod outdated --prefer-offline # cache first
+bz mod outdated --offline=false  # online even if BZ_OFFLINE=1
 bz mod search --registry=https://my.registry rules_go
 ```
 
@@ -938,8 +937,7 @@ Commands that perform checks (`audit`, `cache verify`, `mod licenses --check`) r
 
 | Variable | Description |
 |----------|-------------|
-| `BZ_OFFLINE` | Enable offline mode (`1`, `true`, `yes` or `on`; `0`, `false`, `no`, `off` or empty turn it off; any other value is an error) |
-| `BZ_PREFER_OFFLINE` | Enable prefer-offline mode |
+| `BZ_OFFLINE` | `1`, `true`, `yes` or `on` selects offline mode; `0`, `false`, `no` or `off` forces online mode, overriding config files; empty is unset; any other value is an error |
 | `BZ_REGISTRY` | Default registry URL |
 | `BZ_CACHE_DIR` | Cache directory path |
 | `BZ_DISABLE_COMMANDS` | Disable specific commands (comma-separated) |

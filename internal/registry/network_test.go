@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -156,11 +155,9 @@ func TestNetworkAwareRegistry_OfflineMode_CacheHit(t *testing.T) {
 	})
 
 	inner := NewFailingRegistry(errors.New("network error"))
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	// Should succeed from cache even though network would fail
@@ -176,11 +173,9 @@ func TestNetworkAwareRegistry_OfflineMode_CacheMiss(t *testing.T) {
 
 	cache := NewMockCacheRegistry()
 	inner := NewFailingRegistry(errors.New("network error"))
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	// Should fail with helpful error
@@ -195,69 +190,6 @@ func TestNetworkAwareRegistry_OfflineMode_CacheMiss(t *testing.T) {
 
 	assert.Contains(t, netErr.Operation, "offline mode")
 	assert.Contains(t, netErr.Operation, "rules_go")
-}
-
-func TestNetworkAwareRegistry_PreferOffline_CacheHit(t *testing.T) {
-	t.Parallel(
-	// Setup: cache has the module
-	)
-
-	cache := NewMockCacheRegistry()
-	cache.SetMetadata("rules_go", &Metadata{
-		Versions: []string{"0.49.0", "0.50.0"},
-	})
-
-	// Inner registry has newer version but should not be called
-	callCount := 0
-	inner := &MockRegistry{
-		Modules: map[string]*Metadata{
-			"rules_go": {Versions: []string{"0.49.0", "0.50.0", "0.51.0"}},
-		},
-		TypeName: "http",
-	}
-	// Wrap to track calls
-	trackingInner := &trackingRegistry{
-		inner:     inner,
-		callCount: &callCount,
-	}
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(trackingInner, cache, opts)
-	ctx := context.Background()
-
-	// Should return cached version
-	meta, err := reg.GetMetadata(ctx, "rules_go")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"0.49.0", "0.50.0"}, meta.Versions)
-	assert.Equal(t, 0, callCount, "inner registry should not be called")
-}
-
-func TestNetworkAwareRegistry_PreferOffline_CacheMiss_FallsBackToNetwork(t *testing.T) {
-	t.Parallel(
-	// Setup: cache is empty
-	)
-
-	cache := NewMockCacheRegistry()
-
-	// Inner registry has the module
-	inner := NewMockRegistry(map[string]*Metadata{
-		"rules_go": {Versions: []string{"0.50.0"}},
-	})
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(inner, cache, opts)
-	ctx := context.Background()
-
-	// Should fall back to network and succeed
-	meta, err := reg.GetMetadata(ctx, "rules_go")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"0.50.0"}, meta.Versions)
 }
 
 func TestNetworkAwareRegistry_OnlineMode_UsesNetwork(t *testing.T) {
@@ -275,12 +207,9 @@ func TestNetworkAwareRegistry_OnlineMode_UsesNetwork(t *testing.T) {
 		"rules_go": {Versions: []string{"0.49.0", "0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		Offline:       false,
-		PreferOffline: false,
-	}
+	offline := false
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	// Should use network (default behavior)
@@ -296,11 +225,9 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_CacheHit(t *testing.T) 
 	cache.SetModuleBazel("rules_go", "0.50.0", []byte(`module(name = "rules_go", version = "0.50.0")`))
 
 	inner := NewFailingRegistry(errors.New("network error"))
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	content, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
@@ -312,11 +239,9 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_CacheMiss(t *testing.T)
 	t.Parallel()
 	cache := NewMockCacheRegistry()
 	inner := NewFailingRegistry(errors.New("network error"))
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	_, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
@@ -334,11 +259,9 @@ func TestNetworkAwareRegistry_ListModules_OfflineMode(t *testing.T) {
 	cache.SetMetadata("rules_python", &Metadata{Versions: []string{"0.31.0"}})
 
 	inner := NewFailingRegistry(errors.New("network error"))
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	modules, err := reg.ListModules(ctx)
@@ -352,9 +275,9 @@ func TestNetworkAwareRegistry_Type(t *testing.T) {
 	cache := NewMockCacheRegistry()
 	inner := NewMockRegistry(nil)
 	inner.TypeName = "https"
-	opts := &cli.Options{}
+	offline := false
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	assert.Equal(t, "https", reg.Type())
 }
 
@@ -362,9 +285,9 @@ func TestNetworkAwareRegistry_String(t *testing.T) {
 	t.Parallel()
 	cache := NewMockCacheRegistry()
 	inner := NewMockRegistry(nil)
-	opts := &cli.Options{}
+	offline := false
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	assert.Contains(t, reg.String(), "mock://")
 }
 
@@ -377,8 +300,8 @@ func TestNetworkError_SuggestionsForOfflineMode(t *testing.T) {
 	// Should suggest helpful options
 	assert.True(t, strings.Contains(msg, "cache") || strings.Contains(msg, "Cache"),
 		"should mention caching")
-	assert.True(t, strings.Contains(msg, "--prefer-offline") || strings.Contains(msg, "prefer-offline"),
-		"should suggest prefer-offline mode")
+	assert.NotContains(t, msg, "prefer-offline", "that mode was removed")
+	assert.Contains(t, msg, "bz --offline=false mod info rules_go")
 }
 
 func TestNetworkAwareRegistry_NilCache(t *testing.T) {
@@ -390,11 +313,7 @@ func TestNetworkAwareRegistry_NilCache(t *testing.T) {
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		PreferOffline: true, // Even with prefer-offline, should work
-	}
-
-	reg := NewNetworkAware(inner, nil, opts)
+	reg := NewNetworkAware(inner, nil, false)
 	ctx := context.Background()
 
 	meta, err := reg.GetMetadata(ctx, "rules_go")
@@ -402,15 +321,15 @@ func TestNetworkAwareRegistry_NilCache(t *testing.T) {
 	assert.Equal(t, []string{"0.50.0"}, meta.Versions)
 }
 
-func TestNetworkAwareRegistry_NilOptions(t *testing.T) {
+func TestNetworkAwareRegistry_Online_CacheNotConsulted(t *testing.T) {
 	t.Parallel()
 	cache := NewMockCacheRegistry()
 	inner := NewMockRegistry(map[string]*Metadata{
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	// Nil options should default to online mode
-	reg := NewNetworkAware(inner, cache, nil)
+	// Not offline: online mode
+	reg := NewNetworkAware(inner, cache, false)
 	ctx := context.Background()
 
 	meta, err := reg.GetMetadata(ctx, "rules_go")
@@ -449,58 +368,6 @@ func (t *trackingRegistry) String() string {
 
 var _ Registry = (*trackingRegistry)(nil)
 
-func TestNetworkAwareRegistry_GetModuleBazel_PreferOffline_CacheHit(t *testing.T) {
-	t.Parallel()
-	cache := NewMockCacheRegistry()
-	cache.SetModuleBazel("rules_go", "0.50.0", []byte(`module(name = "rules_go")`))
-
-	callCount := 0
-	inner := &MockRegistry{
-		Modules: map[string]*Metadata{
-			"rules_go": {Versions: []string{"0.50.0"}},
-		},
-		TypeName: "http",
-	}
-	trackingInner := &trackingRegistry{
-		inner:     inner,
-		callCount: &callCount,
-	}
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(trackingInner, cache, opts)
-	ctx := context.Background()
-
-	content, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
-	require.NoError(t, err)
-	assert.Contains(t, string(content), "rules_go")
-	assert.Equal(t, 0, callCount, "inner registry should not be called")
-}
-
-func TestNetworkAwareRegistry_GetModuleBazel_PreferOffline_CacheMiss(t *testing.T) {
-	t.Parallel()
-	cache := NewMockCacheRegistry()
-	// Cache is empty
-
-	inner := NewMockRegistry(map[string]*Metadata{
-		"rules_go": {Versions: []string{"0.50.0"}},
-	})
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(inner, cache, opts)
-	ctx := context.Background()
-
-	// Should fall back to network
-	content, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
-	require.NoError(t, err)
-	assert.Contains(t, string(content), "rules_go")
-}
-
 func TestNetworkAwareRegistry_GetModuleBazel_OnlineMode(t *testing.T) {
 	t.Parallel()
 	cache := NewMockCacheRegistry()
@@ -510,12 +377,9 @@ func TestNetworkAwareRegistry_GetModuleBazel_OnlineMode(t *testing.T) {
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		Offline:       false,
-		PreferOffline: false,
-	}
+	offline := false
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	// Should use network, not cache
@@ -531,11 +395,9 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_NilCache(t *testing.T) 
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, nil, opts)
+	reg := NewNetworkAware(inner, nil, offline)
 	ctx := context.Background()
 
 	_, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
@@ -544,59 +406,6 @@ func TestNetworkAwareRegistry_GetModuleBazel_OfflineMode_NilCache(t *testing.T) 
 	var netErr *NetworkError
 	require.True(t, errors.As(err, &netErr))
 	assert.Contains(t, netErr.Operation, "offline mode")
-}
-
-func TestNetworkAwareRegistry_ListModules_PreferOffline_CacheHit(t *testing.T) {
-	t.Parallel()
-	cache := NewMockCacheRegistry()
-	cache.SetMetadata("rules_go", &Metadata{Versions: []string{"0.50.0"}})
-
-	callCount := 0
-	inner := &MockRegistry{
-		Modules: map[string]*Metadata{
-			"rules_go": {Versions: []string{"0.50.0"}},
-			"gazelle":  {Versions: []string{"0.35.0"}},
-		},
-		TypeName: "http",
-	}
-	trackingInner := &trackingRegistry{
-		inner:     inner,
-		callCount: &callCount,
-	}
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(trackingInner, cache, opts)
-	ctx := context.Background()
-
-	modules, err := reg.ListModules(ctx)
-	require.NoError(t, err)
-	assert.Contains(t, modules, "rules_go")
-	assert.Equal(t, 0, callCount, "inner registry should not be called")
-}
-
-func TestNetworkAwareRegistry_ListModules_PreferOffline_CacheMiss(t *testing.T) {
-	t.Parallel()
-	cache := NewMockCacheRegistry()
-	// Cache is empty
-
-	inner := NewMockRegistry(map[string]*Metadata{
-		"rules_go": {Versions: []string{"0.50.0"}},
-	})
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	reg := NewNetworkAware(inner, cache, opts)
-	ctx := context.Background()
-
-	// Should fall back to network
-	modules, err := reg.ListModules(ctx)
-	require.NoError(t, err)
-	assert.Contains(t, modules, "rules_go")
 }
 
 func TestNetworkAwareRegistry_ListModules_OnlineMode(t *testing.T) {
@@ -608,12 +417,9 @@ func TestNetworkAwareRegistry_ListModules_OnlineMode(t *testing.T) {
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		Offline:       false,
-		PreferOffline: false,
-	}
+	offline := false
 
-	reg := NewNetworkAware(inner, cache, opts)
+	reg := NewNetworkAware(inner, cache, offline)
 	ctx := context.Background()
 
 	// Should use network, not cache
@@ -629,11 +435,9 @@ func TestNetworkAwareRegistry_ListModules_OfflineMode_NilCache(t *testing.T) {
 		"rules_go": {Versions: []string{"0.50.0"}},
 	})
 
-	opts := &cli.Options{
-		Offline: true,
-	}
+	offline := true
 
-	reg := NewNetworkAware(inner, nil, opts)
+	reg := NewNetworkAware(inner, nil, offline)
 	ctx := context.Background()
 
 	_, err := reg.ListModules(ctx)
@@ -655,47 +459,9 @@ func TestNewOfflineVersionMissError(t *testing.T) {
 	assert.NotEmpty(t, err.Suggestions)
 }
 
-func TestNetworkAwareRegistry_GetModuleBazel_PreferOffline_NilCache(t *testing.T) {
-	t.Parallel()
-	inner := NewMockRegistry(map[string]*Metadata{
-		"rules_go": {Versions: []string{"0.50.0"}},
-	})
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	// With nil cache, should fall through to network
-	reg := NewNetworkAware(inner, nil, opts)
-	ctx := context.Background()
-
-	content, err := reg.GetModuleBazel(ctx, "rules_go", "0.50.0")
-	require.NoError(t, err)
-	assert.Contains(t, string(content), "rules_go")
-}
-
-func TestNetworkAwareRegistry_ListModules_PreferOffline_NilCache(t *testing.T) {
-	t.Parallel()
-	inner := NewMockRegistry(map[string]*Metadata{
-		"rules_go": {Versions: []string{"0.50.0"}},
-	})
-
-	opts := &cli.Options{
-		PreferOffline: true,
-	}
-
-	// With nil cache, should fall through to network
-	reg := NewNetworkAware(inner, nil, opts)
-	ctx := context.Background()
-
-	modules, err := reg.ListModules(ctx)
-	require.NoError(t, err)
-	assert.Contains(t, modules, "rules_go")
-}
-
 func TestNetworkAwareRegistry_ListModules_OfflineWithoutCache(t *testing.T) {
 	t.Parallel()
-	reg := NewNetworkAware(NewMockRegistry(nil), nil, &cli.Options{Offline: true})
+	reg := NewNetworkAware(NewMockRegistry(nil), nil, true)
 
 	_, err := reg.ListModules(context.Background())
 
@@ -706,7 +472,7 @@ func TestNetworkAwareRegistry_ListModules_OfflineWithoutCache(t *testing.T) {
 	assert.Equal(t, "You are in offline mode and listing a registry's modules needs the network.", netErr.Operation)
 	assert.Equal(t, []string{
 		"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-		"rerun with --prefer-offline to allow the network",
+		"rerun with --offline=false to allow the network",
 	}, netErr.Suggestions)
 }
 
@@ -738,12 +504,12 @@ func TestNetworkError_Help(t *testing.T) {
 			"registry and suggestions",
 			&NetworkError{URL: "https://user:pw@example.com/reg?token=abc", Suggestions: []string{
 				"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-				"rerun with --prefer-offline to allow the network",
+				"rerun with --offline=false to allow the network",
 			}},
 			"  registry: https://xxxxx@example.com/reg\n" +
 				"  help: search a local registry:\n" +
 				"        bz --registry=/path/to/registry mod search <query>\n" +
-				"  help: rerun with --prefer-offline to allow the network\n",
+				"  help: rerun with --offline=false to allow the network\n",
 		},
 		{"no suggestions", &NetworkError{URL: "https://example.com"}, "  registry: https://example.com\n"},
 		{"no url", &NetworkError{Suggestions: []string{"Try again"}}, "  help: Try again\n"},

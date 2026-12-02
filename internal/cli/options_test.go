@@ -70,8 +70,7 @@ func TestIsColorEnabled_FlagTakesPrecedence(t *testing.T) {
 func TestOptions_DefaultValues(t *testing.T) {
 	opts := Options{}
 	assert.False(t, opts.NoColor, "NoColor should be false by default")
-	assert.False(t, opts.Offline, "Offline should be false by default")
-	assert.False(t, opts.PreferOffline, "PreferOffline should be false by default")
+	assert.Nil(t, opts.Offline, "Offline is unset by default")
 	assert.Empty(t, opts.Registry, "Registry should be empty by default")
 }
 
@@ -204,57 +203,6 @@ func TestGetRegistry(t *testing.T) {
 
 			result := GetRegistry()
 			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
-func TestValidateOfflineFlags(t *testing.T) {
-	tests := []struct {
-		name          string
-		offline       bool
-		preferOffline bool
-		expectError   bool
-	}{
-		{
-			name:          "both false - no error",
-			offline:       false,
-			preferOffline: false,
-			expectError:   false,
-		},
-		{
-			name:          "only offline - no error",
-			offline:       true,
-			preferOffline: false,
-			expectError:   false,
-		},
-		{
-			name:          "only prefer-offline - no error",
-			offline:       false,
-			preferOffline: true,
-			expectError:   false,
-		},
-		{
-			name:          "both set - error",
-			offline:       true,
-			preferOffline: true,
-			expectError:   true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			Global = Options{
-				Offline:       tt.offline,
-				PreferOffline: tt.preferOffline,
-			}
-
-			err := ValidateOfflineFlags()
-			if tt.expectError {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), "mutually exclusive")
-			} else {
-				assert.NoError(t, err)
-			}
 		})
 	}
 }

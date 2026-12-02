@@ -95,11 +95,12 @@ func TestResolverRegistryOffline(t *testing.T) {
 	t.Chdir(home)
 	for k, v := range map[string]string{
 		"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"),
-		"BZ_OFFLINE": "", "BZ_PREFER_OFFLINE": "", "BZ_REGISTRY": "",
+		"BZ_OFFLINE": "", "BZ_REGISTRY": "",
 	} {
 		t.Setenv(k, v)
 	}
-	cli.Global = cli.Options{Offline: true}
+	yes := true
+	cli.Global = cli.Options{Offline: &yes}
 	cli.ResetCachedConfig()
 	t.Cleanup(func() { cli.Global = cli.Options{}; cli.ResetCachedConfig() })
 	cacheDir := filepath.Join(home, ".cache", "bz")

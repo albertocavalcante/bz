@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 )
 
@@ -66,7 +65,7 @@ func NewOfflineCacheMissError(module, registryURL string) *NetworkError {
 		Suggestions: []string{
 			fmt.Sprintf("cache the module first (on a connected machine):\n       bz cache download %s", module),
 			fmt.Sprintf("use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
-			fmt.Sprintf("disable offline mode:\n       bz --prefer-offline mod info %s", module),
+			fmt.Sprintf("allow the network for this run:\n       bz --offline=false mod info %s", module),
 		},
 	}
 }
@@ -80,7 +79,7 @@ var ErrOfflineListing = errors.New("module listing needs the network")
 func NewOfflineListingError(registryURL string) *NetworkError {
 	// The default registry has no listing even online, so going online would
 	// only end in "cannot search".
-	online := "rerun with --prefer-offline to allow the network"
+	online := "rerun with --offline=false to allow the network"
 	if registryURL == DefaultBCR {
 		online = "browse https://registry.bazel.build to find a module, then use `bz mod info <module>`"
 	}
@@ -105,13 +104,13 @@ func NewOfflineVersionMissError(module, version, registryURL string) *NetworkErr
 		Suggestions: []string{
 			fmt.Sprintf("cache the module first (on a connected machine):\n       bz cache download %s@%s", module, version),
 			fmt.Sprintf("use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
-			fmt.Sprintf("disable offline mode:\n       bz --prefer-offline mod info %s", module),
+			fmt.Sprintf("allow the network for this run:\n       bz --offline=false mod info %s", module),
 		},
 	}
 }
 
 // NetworkAwareRegistry wraps a registry and respects network settings.
-// It provides different behaviors for offline, prefer-offline, and online modes.
+// It reads only the cache in offline mode and the network otherwise.
 type NetworkAwareRegistry struct {
 	// inner is the underlying network registry.
 	inner Registry
@@ -119,8 +118,8 @@ type NetworkAwareRegistry struct {
 	// cache is the local cache registry.
 	cache Registry
 
-	// opts contains the network mode settings.
-	opts *cli.Options
+	// offline reads only the cache and fails on a miss.
+	offline bool
 }
 
 // NewNetworkAware creates a network-aware registry that respects network settings.
@@ -128,41 +127,23 @@ type NetworkAwareRegistry struct {
 // Parameters:
 //   - inner: The underlying network registry (typically HTTP/HTTPS).
 //   - cache: A local cache registry (can be nil if no cache is available).
-//   - opts: CLI options containing network mode settings (can be nil for defaults).
-//
-// Network modes:
-//   - Offline: Cache only, returns helpful error if cache miss.
-//   - PreferOffline: Cache first, falls back to network on cache miss.
-//   - Online (default): Network first (existing behavior).
-func NewNetworkAware(inner, cache Registry, opts *cli.Options) *NetworkAwareRegistry {
+//   - offline: When true, only the cache is read and a miss is an error that says
+//     how to fetch the module. When false the network is used.
+func NewNetworkAware(inner, cache Registry, offline bool) *NetworkAwareRegistry {
 	return &NetworkAwareRegistry{
-		inner: inner,
-		cache: cache,
-		opts:  opts,
+		inner:   inner,
+		cache:   cache,
+		offline: offline,
 	}
-}
-
-// isOffline returns true if offline mode is enabled.
-func (r *NetworkAwareRegistry) isOffline() bool {
-	return r.opts != nil && r.opts.Offline
-}
-
-// isPreferOffline returns true if prefer-offline mode is enabled.
-func (r *NetworkAwareRegistry) isPreferOffline() bool {
-	return r.opts != nil && r.opts.PreferOffline
 }
 
 func withNetworkPolicy[T any](
 	r *NetworkAwareRegistry,
 	offline func() (T, error),
-	preferOffline func() (T, error),
 	online func() (T, error),
 ) (T, error) {
-	if r.isOffline() {
+	if r.offline {
 		return offline()
-	}
-	if r.isPreferOffline() {
-		return preferOffline()
 	}
 	return online()
 }
@@ -193,15 +174,6 @@ func (r *NetworkAwareRegistry) GetMetadata(ctx context.Context, module string) (
 			return meta, nil
 		},
 		func() (*Metadata, error) {
-			if r.cache != nil {
-				meta, err := r.cache.GetMetadata(ctx, module)
-				if err == nil {
-					return meta, nil
-				}
-			}
-			return r.inner.GetMetadata(ctx, module)
-		},
-		func() (*Metadata, error) {
 			return r.inner.GetMetadata(ctx, module)
 		},
 	)
@@ -225,15 +197,6 @@ func (r *NetworkAwareRegistry) GetModuleBazel(ctx context.Context, module, versi
 			return content, nil
 		},
 		func() ([]byte, error) {
-			if r.cache != nil {
-				content, err := r.cache.GetModuleBazel(ctx, module, version)
-				if err == nil {
-					return content, nil
-				}
-			}
-			return r.inner.GetModuleBazel(ctx, module, version)
-		},
-		func() ([]byte, error) {
 			return r.inner.GetModuleBazel(ctx, module, version)
 		},
 	)
@@ -248,15 +211,6 @@ func (r *NetworkAwareRegistry) ListModules(ctx context.Context) ([]string, error
 				return nil, NewOfflineListingError(r.inner.String())
 			}
 			return r.cache.ListModules(ctx)
-		},
-		func() ([]string, error) {
-			if r.cache != nil {
-				modules, err := r.cache.ListModules(ctx)
-				if err == nil && len(modules) > 0 {
-					return modules, nil
-				}
-			}
-			return r.inner.ListModules(ctx)
 		},
 		func() ([]string, error) {
 			return r.inner.ListModules(ctx)
@@ -292,20 +246,6 @@ func (r *NetworkAwareRegistry) GetSource(ctx context.Context, module, version st
 				return nil, NewOfflineVersionMissError(module, version, r.inner.String())
 			}
 			return data, nil
-		},
-		func() ([]byte, error) {
-			if r.cache != nil {
-				if sg := r.sourceGetter(r.cache); sg != nil {
-					data, err := sg.GetSource(ctx, module, version)
-					if err == nil {
-						return data, nil
-					}
-				}
-			}
-			if sg := r.sourceGetter(r.inner); sg != nil {
-				return sg.GetSource(ctx, module, version)
-			}
-			return nil, nil
 		},
 		func() ([]byte, error) {
 			if sg := r.sourceGetter(r.inner); sg != nil {
