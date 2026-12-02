@@ -164,6 +164,21 @@ disabled = ["audit", "sbom"]
 Disabled commands will return an error when invoked. This is useful for restricted environments where certain commands should not be available.
 </Aside>
 
+### `[starlark]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `env_allow` | array | `[]` | Environment variables a `bz.star` may read with `env()` |
+
+```toml
+[starlark]
+env_allow = ["REGISTRY_TOKEN", "GITHUB_TOKEN"]
+```
+
+<Aside type="caution">
+`env_allow` is read only from the user config (`~/.config/bz/config.toml`). A project config or system config that sets it is an error: a repository must not be able to choose which of your environment variables its own `bz.star` reads.
+</Aside>
+
 ---
 
 ## Environment Variables

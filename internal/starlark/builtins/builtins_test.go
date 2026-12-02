@@ -8,11 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+
+	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 )
 
 func TestAll(t *testing.T) {
 	t.Parallel()
-	all := All()
+	all := All(EnvPolicy{})
 
 	assert.Contains(t, all, "env")
 	assert.Contains(t, all, "print")
@@ -61,7 +63,7 @@ func TestEnv(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
 
-			globals := starlark.StringDict{"env": Env}
+			globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"BZ_TEST_VAR", "BZ_TEST_EMPTY", "BZ_NONEXISTENT"}})}
 
 			result, err := starlark.Eval(thread, "test.star", tt.code, globals)
 
@@ -199,7 +201,7 @@ func TestEnv_MissingNameArg(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": Env}
+	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{})}
 
 	_, err := starlark.Eval(thread, "test.star", `env()`, globals)
 	require.Error(t, err)
@@ -210,7 +212,7 @@ func TestEnv_WrongNameType(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": Env}
+	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{})}
 
 	_, err := starlark.Eval(thread, "test.star", `env(42)`, globals)
 	require.Error(t, err)
@@ -222,7 +224,7 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": Env}
+	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"BZ_VERY_UNLIKELY_SET_VAR_XYZ123"}})}
 
 	result, err := starlark.Eval(thread, "test.star", `env("BZ_VERY_UNLIKELY_SET_VAR_XYZ123", default=42)`, globals)
 	require.NoError(t, err)
@@ -232,19 +234,55 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	assert.Equal(t, int64(42), v)
 }
 
-func TestEnv_NoPrefixes_AllowsAll(t *testing.T) {
-	t.Setenv("ARBITRARY_VAR_FOR_TEST", "allowed")
-
+func TestEnv_DeniedByDefault(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
 	thread := &starlark.Thread{Name: "test"}
-	// No prefix restrictions
-	globals := starlark.StringDict{"env": Env}
 
-	result, err := starlark.Eval(thread, "test.star", `env("ARBITRARY_VAR_FOR_TEST")`, globals)
+	tests := []struct {
+		name   string
+		policy EnvPolicy
+		code   string
+		want   string
+	}{
+		{
+			name:   "nothing listed",
+			policy: EnvPolicy{ConfigFile: "/home/u/.config/bz/config.toml"},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add env_allow = [\"SECRET_TOKEN\"] under [starlark] in /home/u/.config/bz/config.toml",
+		},
+		{
+			name:   "another name listed",
+			policy: EnvPolicy{Allowed: []string{"OTHER"}, ConfigFile: "/c.toml"},
+			code:   `env("SECRET_TOKEN", default = "x")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add env_allow = [\"SECRET_TOKEN\"] under [starlark] in /c.toml",
+		},
+		{
+			name:   "no user config file",
+			policy: EnvPolicy{},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [\"SECRET_TOKEN\"] under [starlark]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			globals := starlark.StringDict{"env": NewEnv(tt.policy)}
+			_, err := starlark.Eval(thread, "test.star", tt.code, globals)
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want, bzstarlark.WrapError(err).Error())
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
+func TestEnv_AllowedNameIsRead(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
+	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"SECRET_TOKEN"}})}
+
+	result, err := starlark.Eval(&starlark.Thread{Name: "test"}, "test.star", `env("SECRET_TOKEN")`, globals)
+
 	require.NoError(t, err)
-
-	s, ok := starlark.AsString(result)
-	require.True(t, ok)
-	assert.Equal(t, "allowed", s)
+	assert.Equal(t, `"hunter2"`, result.String())
 }
 
 func TestFail_WithKwargsError(t *testing.T) {
@@ -352,7 +390,7 @@ func TestPrint_ReturnsNone(t *testing.T) {
 func TestAll_NoNilValues(t *testing.T) {
 	t.Parallel()
 
-	all := All()
+	all := All(EnvPolicy{})
 	for name, val := range all {
 		assert.NotNil(t, val, "builtin %q should not be nil", name)
 	}

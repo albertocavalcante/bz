@@ -69,9 +69,12 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 
 	// Load config
-	loader := config.NewLoader()
+	envPolicy, err := cli.StarlarkEnvPolicy()
+	if err != nil {
+		return err
+	}
+	loader := config.NewLoader().WithEnvPolicy(envPolicy)
 	var cfg *config.Config
-	var err error
 
 	if syncConfig != "" {
 		cfg, err = loader.Load(syncConfig)

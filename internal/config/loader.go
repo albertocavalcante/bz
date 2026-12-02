@@ -32,11 +32,21 @@ func userConfigPath() string {
 type Loader struct {
 	// workingDir is the directory to search for config files
 	workingDir string
+
+	// env says which environment variables env() may read; the zero value
+	// allows none.
+	env builtins.EnvPolicy
 }
 
 // NewLoader creates a new configuration loader.
 func NewLoader() *Loader {
 	return &Loader{}
+}
+
+// WithEnvPolicy sets which environment variables a bz.star may read.
+func (l *Loader) WithEnvPolicy(p builtins.EnvPolicy) *Loader {
+	l.env = p
+	return l
 }
 
 // Load loads and parses a bz.star file.
@@ -145,7 +155,7 @@ func (l *Loader) createInterpreter(trusted bool) *bzstarlark.Interpreter {
 	}
 
 	// Add all builtins (type assert from starlark.Value to *starlark.Builtin)
-	for name, builtin := range builtins.All() {
+	for name, builtin := range builtins.All(l.env) {
 		if b, ok := builtin.(*starlark.Builtin); ok {
 			opts = append(opts, bzstarlark.WithBuiltin(name, b))
 		}

@@ -2,6 +2,7 @@ package bzconfig
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -410,4 +411,42 @@ func TestLoad_TrustedConfigDirsWarningsAreReported(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0], `"/missing" does not exist`)
+}
+
+func TestParseFile_EnvAllowIsReadOnlyFromTheUserConfig(t *testing.T) {
+	t.Parallel()
+	const data = "[starlark]\nenv_allow = [\"REGISTRY_TOKEN\", \"GITHUB_TOKEN\"]\n"
+
+	layer, warnings, err := ParseFile(LayerUser, "/home/u/.config/bz/config.toml", []byte(data), "/home/u")
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	assert.Equal(t, []string{"REGISTRY_TOKEN", "GITHUB_TOKEN"}, *layer.Settings.EnvAllow)
+
+	for _, kind := range []LayerKind{LayerProject, LayerSystem} {
+		_, _, err = ParseFile(kind, "/work/proj/.bz.toml", []byte(data), "/home/u")
+		require.EqualError(t, err, kind.String()+" /work/proj/.bz.toml: [starlark] env_allow is only read from the user config\n"+
+			"help: remove it here and list the variables in your user config, which is outside any repository", kind.String())
+	}
+}
+
+func TestParseFile_EnvAllowRejectsOddNames(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"", "1ABC", "A-B", "A B", "A=B", "A\x1b"} {
+		_, _, err := ParseFile(LayerUser, "/c.toml", []byte("[starlark]\nenv_allow = ["+strconv.Quote(name)+"]\n"), "/home/u")
+		require.EqualError(t, err, "user config /c.toml: [starlark] env_allow entry "+strconv.Quote(name)+" is not an environment variable name\n"+
+			"help: use names such as \"REGISTRY_TOKEN\" (letters, digits and underscores, not starting with a digit)")
+	}
+}
+
+func TestMerge_EnvAllowComesFromTheUserLayer(t *testing.T) {
+	t.Parallel()
+	names := []string{"REGISTRY_TOKEN"}
+	eff, err := Merge(Defaults("/cache"), Layer{Kind: LayerUser, Origin: "/u.toml", Settings: Settings{EnvAllow: &names}})
+	require.NoError(t, err)
+	assert.Equal(t, names, eff.Starlark.EnvAllow)
+	assert.Equal(t, LayerUser, eff.Source(KeyEnvAllow).Layer)
+
+	eff, err = Merge(Defaults("/cache"))
+	require.NoError(t, err)
+	assert.Empty(t, eff.Starlark.EnvAllow)
 }

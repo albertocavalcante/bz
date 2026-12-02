@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/modsync"
 )
 
@@ -131,4 +132,38 @@ func TestSyncList_EscapesWorkflowTextFromTheConfig(t *testing.T) {
 	require.NoError(t, syncCmd.RunE(syncCmd, nil))
 
 	assert.Equal(t, "Available workflows:\n  w\\x1b[2J - d\\x1b]0;x\\x07\n", out.String())
+}
+
+func TestSync_EnvIsReadOnlyForNamesTheUserConfigAllows(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(cfg, []byte(`sync.workflow(
+    name = "w" + env("BZ_TEST_SUFFIX"),
+    origin = registry.http("https://bcr.bazel.build"),
+    destination = registry.file("./out"),
+    modules = ["a"],
+)
+`), 0o644))
+	t.Setenv("BZ_TEST_SUFFIX", "1")
+	syncList, syncConfig = true, cfg
+	var out bytes.Buffer
+	syncCmd.SetOut(&out)
+	t.Cleanup(func() {
+		syncCmd.SetOut(os.Stdout)
+		syncList, syncConfig = false, ""
+		cli.ResetCachedConfig()
+	})
+	userFile := cli.UserConfigPath()
+	require.NotEmpty(t, userFile)
+
+	cli.ResetCachedConfig()
+	err := syncCmd.RunE(syncCmd, nil)
+	require.EqualError(t, err, "loading config: executing config file: "+cfg+":2:21: env: reading \"BZ_TEST_SUFFIX\" is not allowed\n"+
+		"  help: a bz.star may only read variables listed in the user config; add env_allow = [\"BZ_TEST_SUFFIX\"] under [starlark] in "+userFile)
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(userFile), 0o700))
+	require.NoError(t, os.WriteFile(userFile, []byte("[starlark]\nenv_allow = [\"BZ_TEST_SUFFIX\"]\n"), 0o600))
+	t.Cleanup(func() { _ = os.Remove(userFile) })
+	cli.ResetCachedConfig()
+	require.NoError(t, syncCmd.RunE(syncCmd, nil))
+	assert.Equal(t, "Available workflows:\n  w1\n", out.String())
 }

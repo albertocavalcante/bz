@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/starlark/builtins"
 )
 
 // The file and environment layers are read once per process (the root
@@ -68,6 +69,16 @@ func UserConfigPath() string {
 	configMu.Lock()
 	defer configMu.Unlock()
 	return bzconfig.UserConfigPath(configEnv)
+}
+
+// StarlarkEnvPolicy returns which environment variables a bz.star may read:
+// the names listed in the user config, and that file's path for messages.
+func StarlarkEnvPolicy() (builtins.EnvPolicy, error) {
+	cfg, err := Effective()
+	if err != nil {
+		return builtins.EnvPolicy{}, err
+	}
+	return builtins.EnvPolicy{Allowed: cfg.Starlark.EnvAllow, ConfigFile: UserConfigPath()}, nil
 }
 
 func flagLayer() bzconfig.Layer {
