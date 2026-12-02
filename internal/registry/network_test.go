@@ -786,6 +786,16 @@ func TestNetworkAwareRegistry_ListModules_OfflineWithoutCache(t *testing.T) {
 	assert.Equal(t, "You are in offline mode and listing a registry's modules needs the network.", netErr.Operation)
 	assert.Equal(t, []string{
 		"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-		"Disable offline mode:\n       bz --prefer-offline mod search <query>",
+		"Rerun with --prefer-offline to allow the network",
 	}, netErr.Suggestions)
+}
+
+func TestNewOfflineListingError_DefaultRegistryPointsAtTheBrowser(t *testing.T) {
+	t.Parallel()
+	err := NewOfflineListingError(DefaultBCR)
+
+	assert.Equal(t, []string{
+		"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+		"Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`",
+	}, err.Suggestions)
 }

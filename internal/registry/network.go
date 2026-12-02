@@ -94,13 +94,19 @@ var ErrOfflineListing = errors.New("module listing needs the network")
 // NewOfflineListingError creates a NetworkError for listing a registry's
 // modules (bz mod search) in offline mode, where no cache holds a listing.
 func NewOfflineListingError(registryURL string) *NetworkError {
+	// The default registry has no listing even online, so going online would
+	// only end in "cannot search".
+	online := "Rerun with --prefer-offline to allow the network"
+	if registryURL == DefaultBCR {
+		online = "Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`"
+	}
 	return &NetworkError{
 		Operation: "You are in offline mode and listing a registry's modules needs the network.",
 		URL:       registryURL,
 		Err:       ErrOfflineListing,
 		Suggestions: []string{
 			"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-			"Disable offline mode:\n       bz --prefer-offline mod search <query>",
+			online,
 		},
 	}
 }
