@@ -126,6 +126,17 @@ func DisplayURL(raw string) string {
 	return asciiOnly(bzconfig.RedactURL(u.String()))
 }
 
+// DisplayURLWithoutUserinfo is DisplayURL for a URL whose userinfo is sent as
+// credentials (basic auth) and so must never be printed, not even redacted.
+// A string that does not parse is shown as DisplayURL shows it.
+func DisplayURLWithoutUserinfo(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		u.User = nil
+		raw = u.String()
+	}
+	return DisplayURL(raw)
+}
+
 func asciiOnly(s string) string {
 	var b strings.Builder
 	for i := range len(s) {

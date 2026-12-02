@@ -114,7 +114,7 @@ func TestListingNotSupported_HidesCredentialsAndEscapes(t *testing.T) {
 		"help: use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json"
 	tests := []struct{ name, registry, shown string }{
 		{"credentials", "https://user:s3cret@example.com/reg", "https://xxxxx@example.com/reg"},
-		{"control characters", "https://example.com/reg\x1b[2J", `https://example.com/reg\x1b[2J`},
+		{"control characters", "https://example.com/reg\x1b[2J", `https://example.com/reg%1B[2J`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

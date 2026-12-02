@@ -799,3 +799,10 @@ func TestNewOfflineListingError_DefaultRegistryPointsAtTheBrowser(t *testing.T) 
 		"Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`",
 	}, err.Suggestions)
 }
+
+func TestNetworkError_ShowsTheRegistryWithoutCredentialsOrQuery(t *testing.T) {
+	t.Parallel()
+	err := &NetworkError{Operation: "fetching", URL: "https://user:pw@example.com/reg?token=abc", Err: errors.New("boom")}
+
+	assert.Equal(t, "fetching: https://xxxxx@example.com/reg: boom", err.Error())
+}

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/coord"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 )
@@ -226,7 +225,7 @@ func (r *HTTPRegistry) fetchDirectoryListing(ctx context.Context, url string) ([
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("fetch %s: %w", bzconfig.RedactURL(url), httpclient.RedactError(err))
+		return nil, "", fmt.Errorf("fetch %s: %w", httpclient.DisplayURL(url), httpclient.RedactError(err))
 	}
 	defer resp.Body.Close()
 
@@ -234,7 +233,7 @@ func (r *HTTPRegistry) fetchDirectoryListing(ctx context.Context, url string) ([
 		return nil, "", ErrModuleNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, bzconfig.RedactURL(url))
+		return nil, "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, httpclient.DisplayURL(url))
 	}
 
 	body, err := readBody(resp.Body, maxDirectoryResponseBytes, "directory listing")
@@ -306,7 +305,7 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("fetch %s: %w", bzconfig.RedactURL(url), httpclient.RedactError(err))
+		return nil, fmt.Errorf("fetch %s: %w", httpclient.DisplayURL(url), httpclient.RedactError(err))
 	}
 	defer resp.Body.Close()
 
@@ -315,7 +314,7 @@ func (r *HTTPRegistry) fetch(ctx context.Context, url string) ([]byte, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, bzconfig.RedactURL(url))
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, httpclient.DisplayURL(url))
 	}
 
 	return readBody(resp.Body, maxFetchResponseBytes, "response")

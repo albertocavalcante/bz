@@ -125,3 +125,20 @@ func TestCheckRedirect_MessageShape(t *testing.T) {
 		t.Errorf("with Help: error = %v, want %q", full, want)
 	}
 }
+
+func TestDisplayURLWithoutUserinfo(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, in, want string }{
+		{"credentials dropped, not redacted", "https://ci:s3cret@example.com/reg?token=abc#f", "https://example.com/reg"},
+		{"no credentials", "https://example.com/reg", "https://example.com/reg"},
+		{"unparseable keeps DisplayURL's redaction", "https://ci:s3cret@exa mple.com/reg", "https://<redacted>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := DisplayURLWithoutUserinfo(tt.in); got != tt.want {
+				t.Errorf("DisplayURLWithoutUserinfo(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

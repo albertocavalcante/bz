@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/registry"
 	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
@@ -131,10 +131,10 @@ func truncateRunes(s string, limit int) string {
 // listingNotSupported explains why a registry cannot be searched. The Bazel
 // Central Registry serves neither of the listings bz can read.
 func listingNotSupported(reg registry.Registry) error {
-	shown := bzconfig.RedactURL(reg.String())
+	shown := httpclient.DisplayURL(reg.String())
 	if reg.Type() == registry.TypeFile {
 		return fmt.Errorf("cannot search %s: it has no modules directory\n"+
-			"help: point --registry at a registry root, the directory that contains %s/", display.Escape(shown), registry.ModulesDir)
+			"help: point --registry at a registry root, the directory that contains %s/", shown, registry.ModulesDir)
 	}
 	help := "use `bz mod info <module>` if you know the module name, or search a registry or mirror that provides modules/index.json"
 	if shown == registry.DefaultBCR {
@@ -142,5 +142,5 @@ func listingNotSupported(reg registry.Registry) error {
 	}
 	return fmt.Errorf("cannot search %s: it does not support module listing\n"+
 		"note: bz searches by listing a registry's modules, which needs %s or a web server directory listing (Apache or nginx autoindex)\n"+
-		"help: %s", display.Escape(shown), registry.ModulesIndexPath(), help)
+		"help: %s", shown, registry.ModulesIndexPath(), help)
 }
