@@ -23,6 +23,7 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
+	"github.com/albertocavalcante/bz/internal/bazelpin"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
@@ -43,7 +44,8 @@ type Options struct {
 	RedirectHelp string
 	IncludeDev   bool
 	// BazelVersion is the value of the command's BazelVersionFlag; empty
-	// falls back to USE_BAZEL_VERSION, then .bazelversion. BazelVersionFlag
+	// falls back to the version Bazelisk selects (USE_BAZEL_VERSION, then
+	// .bazeliskrc, then .bazelversion). BazelVersionFlag
 	// names that flag in notes and errors, and is empty for a command
 	// without one.
 	BazelVersion     string
@@ -199,29 +201,22 @@ func baseOptions(opts Options) (resolverURL, cacheDir string, resolveOpts []gobz
 }
 
 // bazelVersion picks the Bazel release whose MODULE.tools dependencies
-// (those of the built-in bazel_tools module) take part in selection, in
-// the order Bazelisk gives them: the caller's flag (flag, named flagName),
-// USE_BAZEL_VERSION, then the first line of .bazelversion in the workspace
-// (not .bazeliskrc). Without one they are left out; a version bz has no
-// MODULE.tools data for gives a note, or an error for the flag.
+// (those of the built-in bazel_tools module) take part in selection: the
+// caller's flag (flag, named flagName), else the version Bazelisk selects in
+// the workspace (bazelpin.Read), which unlike earlier releases includes
+// .bazeliskrc files. Without one they are left out; a version bz
+// has no MODULE.tools data for gives a note, or an error for the flag.
 func bazelVersion(flag, flagName, workspace string) (version, note string, err error) {
 	version, source := flag, flagName
 	if version == "" {
-		version, source = os.Getenv("USE_BAZEL_VERSION"), "USE_BAZEL_VERSION"
-	}
-	if version == "" {
-		data, err := os.ReadFile(filepath.Join(workspace, ".bazelversion"))
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", "", nil
-		}
+		pin, err := bazelpin.Read(workspace)
 		if err != nil {
-			return "", "", fmt.Errorf("read .bazelversion: %w", err)
+			return "", "", fmt.Errorf("read the Bazel version: %w", err)
 		}
-		line, _, _ := strings.Cut(string(data), "\n")
-		version, source = strings.TrimSpace(line), ".bazelversion"
-		if version == "" {
+		if pin.Version == "" {
 			return "", "", nil
 		}
+		version, source = pin.Version, pin.Source
 	}
 	switch closest := bazeltools.ClosestVersion(version); closest {
 	case version:
@@ -238,7 +233,7 @@ func bazelVersion(flag, flagName, workspace string) (version, note string, err e
 	if flag != "" {
 		return "", "", fmt.Errorf("%s\nhelp: pass a release such as %s", problem, latest)
 	}
-	help := "set USE_BAZEL_VERSION or .bazelversion to a release such as " + latest
+	help := "set USE_BAZEL_VERSION, the one in .bazeliskrc, or .bazelversion to a release such as " + latest
 	if flagName != "" {
 		help = "pass " + flagName + " with a release such as " + latest
 	}

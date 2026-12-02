@@ -22,8 +22,8 @@ import (
 
 func TestBazelVersion(t *testing.T) {
 	tests := []struct {
-		name, file, env, flag string
-		want, wantNote        string
+		name, file, rc, env, flag string
+		want, wantNote            string
 	}{
 		{name: "nothing set"},
 		{name: "empty .bazelversion", file: "\n"},
@@ -39,12 +39,20 @@ func TestBazelVersion(t *testing.T) {
 				"so bazel_tools' dependencies may differ from what Bazel selects\n",
 		},
 		{name: "environment", env: "8.4.0", file: "7.4.1\n", want: "8.4.0"},
+		{
+			name: ".bazeliskrc beats .bazelversion", rc: "USE_BAZEL_VERSION=9.9.9\n", file: "7.4.1\n", want: "9.9.9",
+			wantNote: `note: .bazeliskrc names Bazel "9.9.9"; bz has no MODULE.tools data for it and uses the data for 9.1.0, ` +
+				"so bazel_tools' dependencies may differ from what Bazel selects\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if tt.file != "" {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, ".bazelversion"), []byte(tt.file), 0o644))
+			}
+			if tt.rc != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".bazeliskrc"), []byte(tt.rc), 0o644))
 			}
 			t.Setenv("USE_BAZEL_VERSION", tt.env)
 
@@ -55,6 +63,27 @@ func TestBazelVersion(t *testing.T) {
 			assert.Equal(t, tt.wantNote, note)
 		})
 	}
+}
+
+// The home .bazeliskrc counts as for Bazelisk, which runs the release it
+// selects; and an unreadable file is an error naming it.
+func TestBazelVersionBazeliskrcLayers(t *testing.T) {
+	t.Setenv("USE_BAZEL_VERSION", "")
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".bazeliskrc"), []byte("USE_BAZEL_VERSION=8.4.0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".bazelversion"), []byte("7.4.1\n"), 0o644))
+
+	got, _, err := bazelVersion("", "--bazel-version", dir)
+	require.NoError(t, err)
+	assert.Equal(t, "8.4.0", got)
+
+	rc := filepath.Join(dir, ".bazeliskrc")
+	require.NoError(t, os.Mkdir(rc, 0o755))
+	_, _, err = bazelVersion("", "--bazel-version", dir)
+	require.ErrorContains(t, err, "read the Bazel version: ")
+	assert.ErrorContains(t, err, rc)
 }
 
 // A release with no MODULE.tools data: the help names the caller's flag, or
@@ -70,7 +99,7 @@ func TestBazelVersionUnknownRelease(t *testing.T) {
 	for flagName, help := range map[string]string{
 		"--bazel-version": "pass --bazel-version with a release such as " + latest,
 		"--release":       "pass --release with a release such as " + latest,
-		"":                "set USE_BAZEL_VERSION or .bazelversion to a release such as " + latest,
+		"":                "set USE_BAZEL_VERSION, the one in .bazeliskrc, or .bazelversion to a release such as " + latest,
 	} {
 		got, note, err := bazelVersion("", flagName, dir)
 		require.NoError(t, err)

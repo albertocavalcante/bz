@@ -309,8 +309,8 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 	assert.Equal(t, 1, code)
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
-	require.Len(t, result.Checks, 6)
-	assert.Equal(t, DoctorCheck{Name: "config", Status: statusFail, Message: "configuration: " + problem, Suggestion: help}, result.Checks[1])
+	require.Len(t, result.Checks, 7)
+	assert.Equal(t, DoctorCheck{Name: "config", Status: statusFail, Message: "configuration: " + problem, Suggestion: help}, result.Checks[0])
 
 	_, stderr, code = runCLI(t, "help")
 	assert.Equal(t, 0, code)
@@ -515,13 +515,13 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	assert.NotContains(t, stderr, "Warning:", "doctor reports it in its check, once")
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
-	require.Len(t, result.Checks, 6)
+	require.Len(t, result.Checks, 7)
 	assert.Equal(t, DoctorCheck{
 		Name: "config", Status: statusPass,
 		Message:    "Configuration loaded; network mode online (" + ignored + " is not read: bz reads no system config on Windows)",
 		Suggestion: "move its settings to your user config " + userFile,
-	}, result.Checks[1])
-	assert.Equal(t, statusPass, result.Checks[5].Status, result.Checks[5].Message)
+	}, result.Checks[0])
+	assert.Equal(t, statusPass, result.Checks[6].Status, result.Checks[6].Message)
 }
 
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one

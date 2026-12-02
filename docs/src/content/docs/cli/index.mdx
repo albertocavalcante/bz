@@ -351,7 +351,7 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 | `--format` | Output format: `text` (default, the tree `bazel mod graph` prints), `json`, `dot` (Graphviz) or `mermaid` |
 | `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
-| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
+| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
 
 Every module is shown at its selected version. When selection or an override
 chose a version other than the one a module's `bazel_dep` asks for, the edge
@@ -416,7 +416,7 @@ bz mod stats --dev-dependencies=exclude
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
-| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
+| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
 
 **Example output:**
 ```
@@ -434,7 +434,7 @@ your overrides, so each module counts once per selected version. Your module's
 `dev_dependency` modules take part, as in Bazel, unless
 `--dev-dependencies=exclude` is set. The modules Bazel's built-in
 `bazel_tools` requires take part only when bz knows the Bazel release
-(`--bazel-version`, `USE_BAZEL_VERSION` or `.bazelversion`). Both flags work as
+(`--bazel-version`, `USE_BAZEL_VERSION`, `.bazeliskrc` or `.bazelversion`). Both flags work as
 in `bz mod graph`, so with the same flags the figures describe the same graph.
 The direct and dev figures count declarations whatever `--dev-dependencies`
 says.
@@ -471,7 +471,7 @@ bz mod why protobuf --dev-dependencies=exclude  # not through your dev_dependenc
 | `--all` | Show all paths, up to 100 (default: shortest paths only) |
 | `--format` | Output format: `text` (default) or `json` |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
-| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
+| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
 
 **Example output:**
 ```
@@ -660,7 +660,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--include-transitive` | Include transitive dependencies (default: true) |
 | `--dev-dependencies` | `include` or `exclude` (default `exclude`): whether your module's `dev_dependency` modules are listed. An SBOM lists what ships, so unlike `bz mod graph` it leaves them out by default; listed dev modules are not marked as such |
 | `--allow-yanked-versions` | Yanked versions to allow, as comma-separated `<module name>@<version>` or `all`; repeatable. Maps to Bazel's `--allow_yanked_versions`; `BZLMOD_ALLOW_YANKED_VERSIONS` is read too (default: none) |
-| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
+| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
 | `--registry` | Registry URL |
 
 **Supported formats:**
@@ -688,7 +688,7 @@ Without arguments, the command resolves your `MODULE.bazel` the way
 resolution reads from the registry: each version discovery visits, not only
 the selected ones, with your overrides applied, your `dev_dependency` modules,
 and the modules Bazel's built-in `bazel_tools` requires when bz knows the Bazel
-release (`USE_BAZEL_VERSION` or `.bazelversion`). That is what offline
+release (`USE_BAZEL_VERSION`, `.bazeliskrc` or `.bazelversion`). That is what offline
 `bz mod graph`, `bz mod why` and `bz sbom` read from the cache. A module that an
 override takes from elsewhere (`git_override`, `archive_override`,
 `local_path_override`, or an override that names its own `registry`) is not
@@ -809,19 +809,31 @@ Check Bazel/bzlmod setup and diagnose common issues.
 
 ```bash
 bz doctor
+bz doctor --run-bazel
 bz doctor --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
+| `--run-bazel` | Also run `bazel --version` (see below). Only on the command line; an error in offline mode |
 
-**Checks performed:**
-- Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the last line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazelisk still downloads and runs the release that `.bazelversion` and `.bazeliskrc` select, and Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless.
-- bz configuration: the config files and `BZ_*` variables load without errors
-- MODULE.bazel, searched upward from the current directory like the other commands. Its directory is the workspace root for the next two checks.
-- `.bazelversion` in the workspace root. A missing or empty file is a warning: Bazelisk then uses the latest release.
-- Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Each `--config` is expanded in place, and so is the host's config when `--enable_platform_specific_config` is set; other config-scoped lines and other commands' lines do not count. The message names the deciding file and line, and the `--config` that pulled it in. Reading stops after 100,000 options or 10,000 imports, and expansion after 100,000 options. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a config the workspace files do not define (by `--config` or for the host platform) after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
+By default doctor does not run Bazel: it reads files and the environment, and pings the registry. Running `bazel` runs the Bazel this checkout selects, which Bazelisk may download from a host the checkout's `.bazeliskrc` names, so it happens only with `--run-bazel`. No environment variable or config file can turn it on, so a repository cannot opt you in. In offline mode, from any source, `--run-bazel` is an error that names what set offline mode:
+
+```
+Error: --run-bazel cannot be used in offline mode
+note: offline mode is set by environment BZ_OFFLINE; running bazel lets Bazelisk download the release this checkout selects
+help: pass --offline=false for this run if network access is allowed (doctor then also pings the registry), or drop --run-bazel
+```
+
+**Checks performed** (the JSON `name` of each is in parentheses):
+- bz configuration (`config`): the config files and `BZ_*` variables load without errors, and the network mode with what set it.
+- `bazel` in `PATH` (`bazel_installed`), located but not run.
+- MODULE.bazel (`module_bazel`), searched upward from the current directory like the other commands. Its directory is the workspace root for the checks that follow.
+- The Bazel version Bazelisk selects (`bazel_version`), in Bazelisk's order: `USE_BAZEL_VERSION`, then `USE_BAZEL_VERSION` in the nearest `.bazeliskrc` found walking up from the workspace, then in `~/.bazeliskrc`, then the first line of the nearest `.bazelversion`. The message gives the file that decided. A missing pin is a warning, since Bazelisk then uses the latest release. So is a `.bazeliskrc` that sets `BAZELISK_BASE_URL` or `BAZELISK_FORMAT_URL`, a download host that file chose.
+- `bazel --version` (`bazel_runs`), only with `--run-bazel`; otherwise the check is `skipped`. A failure shows the last line of the output, such as Bazelisk rejecting the selected version. When the workspace pins a plain release such as `8.4.1` and `bazel` reports another, the check warns. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless. When the configuration does not load, the network mode is unknown and the check is skipped.
+
+- Bzlmod status for builds, from the workspace `.bazelrc` and the files it imports, read as Bazel reads them: comments, quotes, continued lines, `import` and `try-import`, and `always`, `common` and `build` options in that order. `--enable_bzlmod`, `--noenable_bzlmod`, `--enable_bzlmod=<bool>` and the older `--experimental_enable_bzlmod` count. Each `--config` is expanded in place, and so is the host's config when `--enable_platform_specific_config` is set; other config-scoped lines and other commands' lines do not count. The message names the deciding file and line, and the `--config` that pulled it in. Reading stops after 100,000 options or 10,000 imports, and expansion after 100,000 options. It uses the version `bazel --version` reported, else the pinned one. Bazel 9 ignores the flag, so Bzlmod is always on there. When nothing sets it, Bazel 7 and 8 have it on and older versions off. An unknown Bazel version, a config the workspace files do not define (by `--config` or for the host platform) after the deciding option, or a version-conditional import makes the status unknown rather than enabled. User and system rc files, `BAZELRC` and `--bazelrc` files are not read.
 - Registry connectivity (skipped in offline mode or when the configuration is invalid)
 
 Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--format=json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
@@ -830,10 +842,11 @@ Warnings (`!`) do not count as issues; the command exits with code 1 only when a
 ```
 Checking Bazel setup...
 
-✓ Bazel installed (7.4.1)
-✓ Configuration loaded
+✓ Configuration loaded; network mode online
+✓ Bazel found at /usr/local/bin/bazel (not run; pass --run-bazel to check that it starts)
 ✓ MODULE.bazel found (/home/me/project/MODULE.bazel)
-✓ .bazelversion found (7.4.1)
+✓ Bazel 7.4.1 selected by .bazelversion
+⊘ bazel --version not run; pass --run-bazel
 ✓ Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)
 ✓ Registry reachable (bcr.bazel.build)
 
