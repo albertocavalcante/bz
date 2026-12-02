@@ -53,8 +53,7 @@ func TestIsColorEnabled(t *testing.T) {
 func TestOptions_DefaultValues(t *testing.T) {
 	opts := Options{}
 	assert.Empty(t, opts.Color, "Color should be empty (auto) by default")
-	assert.False(t, opts.Offline, "Offline should be false by default")
-	assert.False(t, opts.PreferOffline, "PreferOffline should be false by default")
+	assert.Nil(t, opts.Offline, "Offline is unset by default")
 	assert.Empty(t, opts.Registry, "Registry should be empty by default")
 }
 

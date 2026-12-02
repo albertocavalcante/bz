@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
 // NetworkMode defines how bz handles network access.
@@ -20,8 +21,6 @@ type NetworkMode string
 const (
 	// NetworkModeOnline is the default mode: network-first.
 	NetworkModeOnline NetworkMode = "online"
-	// NetworkModePreferOffline is cache-first, fallback to network.
-	NetworkModePreferOffline NetworkMode = "prefer-offline"
 	// NetworkModeOffline is cache-only, fail if not cached.
 	NetworkModeOffline NetworkMode = "offline"
 )
@@ -29,7 +28,7 @@ const (
 // Valid reports whether m is one of the known network modes.
 func (m NetworkMode) Valid() bool {
 	switch m {
-	case NetworkModeOnline, NetworkModePreferOffline, NetworkModeOffline:
+	case NetworkModeOnline, NetworkModeOffline:
 		return true
 	default:
 		return false
@@ -223,12 +222,37 @@ func joinProblems(errs []error) error {
 	return p
 }
 
+// modeHelp is the help line for an invalid network mode: the removed
+// prefer-offline value, or a near miss.
+func modeHelp(got NetworkMode) string {
+	const removed = "prefer-offline"
+	if string(got) == removed {
+		return "\nhelp: prefer-offline was removed because it used the network exactly like \"online\"; write mode = \"online\""
+	}
+	best, bestDist := "", 3
+	for _, m := range []NetworkMode{NetworkModeOnline, NetworkModeOffline} {
+		if strings.EqualFold(string(got), string(m)) {
+			return fmt.Sprintf("\nhelp: did you mean %q?", m)
+		}
+		switch d := editdist.Distance(strings.ToLower(string(got)), string(m)); {
+		case d < bestDist:
+			best, bestDist = string(m), d
+		case d == bestDist:
+			best = "" // equally close to both: no honest suggestion
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return fmt.Sprintf("\nhelp: did you mean %q?", best)
+}
+
 func (e *Effective) apply(l Layer) []error {
 	var errs []error
 	s := l.Settings
 	if s.Mode != nil && !s.Mode.Valid() {
-		errs = append(errs, fmt.Errorf("invalid network mode %q in %s (want %q, %q or %q)",
-			*s.Mode, l.source(KeyMode), NetworkModeOnline, NetworkModePreferOffline, NetworkModeOffline))
+		errs = append(errs, fmt.Errorf("invalid network mode %q in %s (want %q or %q)%s",
+			*s.Mode, l.source(KeyMode), NetworkModeOnline, NetworkModeOffline, modeHelp(*s.Mode)))
 	} else if s.Mode != nil {
 		e.Network.Mode = *s.Mode
 		e.sources[KeyMode] = l.source(KeyMode)
@@ -387,19 +411,17 @@ func isWindowsDrivePath(p string) bool {
 }
 
 // FlagLayer builds the command-line flag layer from the global flags.
-// Only flags that are set contribute; --offline and --prefer-offline are
-// mutually exclusive and validated by the caller.
-func FlagLayer(offline, preferOffline bool, registry string) Layer {
+// offline is nil when --offline was not given; --offline=false forces online.
+func FlagLayer(offline *bool, registry string) Layer {
 	l := Layer{Kind: LayerFlag, KeyOrigins: map[Key]string{}}
-	switch {
-	case offline:
-		m := NetworkModeOffline
+	if offline != nil {
+		m := NetworkModeOnline
+		l.KeyOrigins[KeyMode] = "--offline=false"
+		if *offline {
+			m = NetworkModeOffline
+			l.KeyOrigins[KeyMode] = "--offline"
+		}
 		l.Settings.Mode = &m
-		l.KeyOrigins[KeyMode] = "--offline"
-	case preferOffline:
-		m := NetworkModePreferOffline
-		l.Settings.Mode = &m
-		l.KeyOrigins[KeyMode] = "--prefer-offline"
 	}
 	if registry != "" {
 		l.Settings.Registry = &registry

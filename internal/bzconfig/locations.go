@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Project configuration file names, searched in each directory. ".bz.toml"
@@ -522,6 +523,9 @@ func LoadLayers(e Environment) (*Loaded, error) {
 		return out, err
 	}
 	out.Layers = append(out.Layers, envLayer)
+	if v, _ := lookup(EnvPreferOffline); strings.TrimSpace(v) != "" {
+		out.Warnings = append(out.Warnings, EnvPreferOffline+" is no longer read (it behaved like online mode); unset it, or set "+EnvOffline+"=0 to force online")
+	}
 	return out, nil
 }
 

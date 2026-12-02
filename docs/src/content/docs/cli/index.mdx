@@ -14,8 +14,7 @@ These flags are available for all commands:
 | Flag | Description |
 |------|-------------|
 | `--color auto\|always\|never` | When to color output. `auto` (the default) colors a terminal unless `NO_COLOR` is set; the flag overrides `NO_COLOR`. Machine output (`--json`, `--format=dot`, SBOMs and so on) is never colored |
-| `--offline` | Disable all network access, use cache only |
-| `--prefer-offline` | Prefer cached data, fallback to network if needed |
+| `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
 | `--registry <url>` | Override the default registry URL |
 | `-h`, `--help` | Show help for any command |
 | `-v`, `--version` | Show version information (on root command) |
@@ -23,7 +22,7 @@ These flags are available for all commands:
 ```bash
 bz mod info rules_go --color=never  # no ANSI colors
 bz mod list --offline            # cache only
-bz mod outdated --prefer-offline # cache first
+bz mod outdated --offline=false  # online even if BZ_OFFLINE=1
 bz mod search --registry=https://my.registry rules_go
 ```
 
@@ -688,8 +687,15 @@ without a version that no override supplies, fails the command before anything
 is written, as it fails Bazel's resolution. Resolving needs the registry, so
 this mode does not run offline.
 
-With module arguments, each module and the versions its dependencies declare
-are downloaded through the registry.
+With module arguments, the command resolves each named module as a project
+that depends on it alone would, and caches every module file those
+resolutions read from the registry, so modules that need different
+compatibility levels of a dependency are all cached. Their own overrides and
+`dev_dependency` modules do not apply, as Bazel ignores them in modules other
+than the root, and
+`bazel_tools`' modules are not included. A module named without a version is
+taken at its newest version that is not yanked. A module the registry cannot
+serve fails the command before anything is written.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
 JSON output. A `source.json` that is missing is skipped; any other
@@ -931,8 +937,7 @@ Commands that perform checks (`audit`, `cache verify`, `mod licenses --check`) r
 
 | Variable | Description |
 |----------|-------------|
-| `BZ_OFFLINE` | Enable offline mode (`1`, `true`, `yes` or `on`; `0`, `false`, `no`, `off` or empty turn it off; any other value is an error) |
-| `BZ_PREFER_OFFLINE` | Enable prefer-offline mode |
+| `BZ_OFFLINE` | `1`, `true`, `yes` or `on` selects offline mode; `0`, `false`, `no` or `off` forces online mode, overriding config files; empty is unset; any other value is an error |
 | `BZ_REGISTRY` | Default registry URL |
 | `BZ_CACHE_DIR` | Cache directory path |
 | `BZ_DISABLE_COMMANDS` | Disable specific commands (comma-separated) |

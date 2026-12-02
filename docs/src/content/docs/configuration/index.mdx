@@ -17,7 +17,7 @@ Most users only need TOML configuration for basic settings:
 ```toml
 # ~/.config/bz/config.toml
 [network]
-mode = "prefer-offline"           # Use cache when available
+mode = "online"                   # or "offline" for air-gapped machines
 
 [cache]
 dir = "~/.cache/bz"
@@ -60,7 +60,7 @@ Unknown keys produce a warning on stderr. A malformed file, invalid value or unt
 
 ```toml
 [network]
-mode = "prefer-offline"
+mode = "online"
 registry = "https://bcr.bazel.build"
 
 [cache]
@@ -74,8 +74,7 @@ disabled = []
 
 | Variable | Description |
 |----------|-------------|
-| `BZ_OFFLINE` | Enable offline mode |
-| `BZ_PREFER_OFFLINE` | Enable prefer-offline mode |
+| `BZ_OFFLINE` | `1` selects offline mode, `0` forces online mode |
 | `BZ_REGISTRY` | Override registry URL |
 | `BZ_CACHE_DIR` | Override cache directory |
 | `BZ_DISABLE_COMMANDS` | Disable commands (comma-separated) |

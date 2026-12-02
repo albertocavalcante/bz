@@ -2,7 +2,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/charmbracelet/lipgloss"
@@ -14,13 +13,9 @@ type Options struct {
 	// Color is --color: "auto", "always" or "never" ("" means auto).
 	Color string
 
-	// Offline enables strict offline mode - no network access, use cache only.
-	// Useful for air-gapped environments.
-	Offline bool
-
-	// PreferOffline prefers cached data but falls back to network if needed.
-	// This is a cache-first strategy.
-	PreferOffline bool
+	// Offline is --offline: nil when the flag was not given, otherwise true
+	// (--offline) or false (--offline=false, which forces online).
+	Offline *bool
 
 	// Registry overrides the default registry URL.
 	Registry string
@@ -89,13 +84,4 @@ func GetRegistry() string {
 		return val
 	}
 	return ""
-}
-
-// ValidateOfflineFlags checks that --offline and --prefer-offline are not both set.
-// Returns an error if both flags are set simultaneously.
-func ValidateOfflineFlags() error {
-	if Global.Offline && Global.PreferOffline {
-		return fmt.Errorf("--offline and --prefer-offline are mutually exclusive")
-	}
-	return nil
 }

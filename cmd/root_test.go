@@ -4,17 +4,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 )
+
+// resetOfflineFlag puts --offline back to unset: pflag cannot "unset" a
+// flag, so the OptionalBool is reset through its own value.
+func resetOfflineFlag() {
+	cli.Global.Offline = nil
+	rootCmd.PersistentFlags().Lookup("offline").Changed = false
+}
 
 func resetFlags() {
 	// Reset the global CLI options
 	cli.Global = cli.Options{}
 	// Reset the flags to their default values
 	rootCmd.PersistentFlags().Set("color", "auto")
-	rootCmd.PersistentFlags().Set("offline", "false")
-	rootCmd.PersistentFlags().Set("prefer-offline", "false")
+	resetOfflineFlag()
 	rootCmd.PersistentFlags().Set("registry", "")
 }
 
@@ -31,7 +38,8 @@ func TestRootCmd_BothFlags(t *testing.T) {
 
 	err := rootCmd.PersistentFlags().Parse([]string{"--offline", "--color=always"})
 	assert.NoError(t, err)
-	assert.True(t, cli.Global.Offline, "Offline flag should be set")
+	require.NotNil(t, cli.Global.Offline)
+	assert.True(t, *cli.Global.Offline, "Offline flag should be set")
 	assert.Equal(t, "always", cli.Global.Color)
 }
 

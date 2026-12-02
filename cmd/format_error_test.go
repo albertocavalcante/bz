@@ -33,7 +33,7 @@ func TestPrintError_Lists(t *testing.T) {
 				"  registry: https://example.com/reg\n" +
 				"  help: search a local registry:\n" +
 				"        bz --registry=/path/to/registry mod search <query>\n" +
-				"  help: rerun with --prefer-offline to allow the network\n",
+				"  help: rerun with --offline=false to allow the network\n",
 		},
 		{
 			"offline error with text after it keeps that text",
@@ -44,8 +44,8 @@ func TestPrintError_Lists(t *testing.T) {
 				"        bz cache download rules_go\n" +
 				"  help: use a local registry:\n" +
 				"        bz --registry=file:///path/to/registry mod info rules_go\n" +
-				"  help: disable offline mode:\n" +
-				"        bz --prefer-offline mod info rules_go\n",
+				"  help: allow the network for this run:\n" +
+				"        bz --offline=false mod info rules_go\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

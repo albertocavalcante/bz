@@ -314,9 +314,11 @@ func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "credentialed URL that is unreachable",
-			value:   "https://user:" + secret + "@127.0.0.1:1/",
-			wantErr: "1 of 1 module(s) failed to download",
+			// The cause after the URL is OS text.
+			name:  "credentialed URL that is unreachable",
+			value: "https://user:" + secret + "@127.0.0.1:1/",
+			wantErr: "cannot resolve the dependencies in the requested module rules_go@0.50.1: build dependency graph: " +
+				`fetch rules_go@0.50.1: Get "https://127.0.0.1:1/modules/rules_go/0.50.1/MODULE.bazel": `,
 		},
 		{
 			name:    "unparsable credentialed value",
@@ -345,13 +347,14 @@ func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 			if err != nil {
 				shown += err.Error()
 			}
-			require.EqualError(t, err, tt.wantErr)
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tt.wantErr), err.Error())
 			assert.NotContains(t, shown, secret)
 		})
 	}
 }
 
-func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
+func TestDownloadCmd_TransportFailureRedactsCredentials(t *testing.T) {
 	const secret = "S3CR3T"
 	registryURL, err := url.Parse(testutil.RefusingURL(t))
 	require.NoError(t, err)
@@ -368,15 +371,13 @@ func TestDownloadCmd_JSONTransportFailureRedactsCredentials(t *testing.T) {
 	})
 
 	cmd.SetErr(&bytes.Buffer{})
-	require.Error(t, cmd.Execute())
-	var result downloadResult
-	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
-	assert.Equal(t, 1, result.Failed)
-	require.Len(t, result.Errors, 1)
+	err = cmd.Execute()
+	require.Error(t, err)
+	assert.Empty(t, out.String(), "resolution fails before any JSON is written")
 	// A connection failure, not an HTTP status; the cause after the URL is OS text.
-	metadata := "http://xxxxx@" + registryURL.Host + "/modules/rules_go/metadata.json"
-	assert.True(t, strings.HasPrefix(result.Errors[0], "rules_go@0.50.1: get metadata: fetch "+metadata+`: Get "`+metadata+`": `), result.Errors[0])
-	assert.NotContains(t, result.Errors[0], secret)
+	assert.True(t, strings.HasPrefix(err.Error(), "cannot resolve the dependencies in the requested module rules_go@0.50.1: "+
+		`build dependency graph: fetch rules_go@0.50.1: Get "http://`+registryURL.Host+"/modules/rules_go/0.50.1/MODULE.bazel\": "), err.Error())
+	assert.NotContains(t, err.Error(), secret)
 }
 
 func TestDownloadCmd_EmptyWorkspace(t *testing.T) {
@@ -422,9 +423,18 @@ func quoteJSON(t *testing.T, s string) string {
 	return string(b)
 }
 
+// A file download reads after resolution, here metadata.json, fails per
+// module: the command lists it and reports the count once.
 func TestDownloadCmd_FailureExitsNonZero(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/MODULE.bazel"):
+			_, _ = w.Write([]byte(`module(name = "rules_go", version = "0.50.1")`))
+		case strings.HasSuffix(r.URL.Path, "/source.json"):
+			_, _ = w.Write([]byte(`{"url": "https://example.com/rules_go.tar.gz"}`))
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
 	}))
 	t.Cleanup(srv.Close)
 
@@ -488,6 +498,8 @@ func TestDownloadCmd_AllReportsMetadataFailures(t *testing.T) {
 	assert.Contains(t, got.Errors[0], "rules_go: get metadata:")
 }
 
+// A source.json the registry fails to serve fails resolution, which reads
+// it for each selected module, before anything is written.
 func TestDownloadCmd_SourceJSONErrorFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -504,17 +516,16 @@ func TestDownloadCmd_SourceJSONErrorFails(t *testing.T) {
 	downloadAll = false
 	downloadFormat = "text"
 	cmd := resetDownloadCmd()
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetErr(&stderr)
+	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"--registry=" + srv.URL, "--cache-dir=" + t.TempDir(), "--format=json", "rules_go@0.50.1"})
 
-	require.Error(t, cmd.Execute())
-	var got downloadResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
-	assert.Equal(t, 1, got.Failed)
-	require.Len(t, got.Errors, 1)
-	assert.Contains(t, got.Errors[0], "rules_go@0.50.1: get source.json:")
+	err := cmd.Execute()
+
+	require.EqualError(t, err, "registry "+srv.URL+` answered HTTP 500 for source.json of module "rules_go@0.50.1"`+
+		"\nhelp: check the registry URL and your access to it")
+	assert.Empty(t, stdout.String())
 }
 
 func TestDownloadCmd_BareNameResolvesLatestVersion(t *testing.T) {
@@ -756,4 +767,88 @@ func TestDownloadCmd_BuildMetadataVersionUsesTheNormalizedDirectory(t *testing.T
 	require.NoError(t, cmd.Execute(), stdout.String())
 	assert.FileExists(t, filepath.Join(cacheDir, "modules", "a", "1.1.0", "MODULE.bazel"))
 	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "a", "1.1.0+previous"))
+}
+
+// Named modules resolve as a project's dependencies do: their own overrides
+// and dev dependencies do not apply, and every version discovery reads is
+// downloaded, including two versions of one module asked for together.
+func TestDownloadCmd_RequestedModulesResolveAsDependencies(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"m":       {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"dep@1.0"}}, DevDeps: map[string][]string{"1.0": {"devonly@1.0"}}},
+		"dep":     {Versions: []string{"1.0", "2.0"}},
+		"devonly": {Versions: []string{"1.0"}},
+		"pair":    {Versions: []string{"1.0", "2.0"}},
+	})
+	moduleFile := filepath.Join(registryDir, "modules", "m", "1.0", "MODULE.bazel")
+	content, err := os.ReadFile(moduleFile)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(moduleFile, append(content, []byte("single_version_override(module_name = \"dep\", version = \"2.0\")\n")...), 0o644))
+	downloadAll, downloadFormat = false, "text"
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--format=json", "m@1.0", "pair@1.0", "pair@2.0"})
+
+	require.NoError(t, cmd.Execute())
+
+	var got downloadResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+	assert.Equal(t, []string{"dep@1.0", "m@1.0", "pair@1.0", "pair@2.0"}, got.Modules)
+}
+
+// A named module the registry cannot serve fails the command before
+// anything is written, naming the requested modules.
+func TestDownloadCmd_MissingRequestedModuleFails(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"a": {Versions: []string{"1.0"}}})
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	downloadAll, downloadFormat = false, "text"
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "a@1.0", "x@9.9"})
+
+	err := cmd.Execute()
+
+	require.EqualError(t, err, `module "x@9.9" is not in registry `+registryDir+"\n"+
+		"help: check its version in the requested module x@9.9, or in the module that requires it")
+	assert.Empty(t, stdout.String())
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules"))
+}
+
+// Each named module resolves on its own, as in a project that depends on it
+// alone: two versions at different compatibility levels, or two modules
+// whose dependencies need different levels, are all cached, where one
+// resolution would fail selection; a module both read is downloaded once.
+func TestDownloadCmd_RequestedModulesResolveOnTheirOwn(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"cl":     {Versions: []string{"1.0", "2.0"}},
+		"a":      {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@1.0"}}},
+		"b":      {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"c@2.0"}}},
+		"c":      {Versions: []string{"1.0", "2.0"}},
+		"s1":     {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"shared@1.0"}}},
+		"s2":     {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"shared@1.0"}}},
+		"shared": {Versions: []string{"1.0"}},
+	})
+	for _, m := range []struct{ name, version, level string }{{"cl", "1.0", "1"}, {"cl", "2.0", "2"}, {"c", "1.0", "1"}, {"c", "2.0", "2"}} {
+		require.NoError(t, os.WriteFile(filepath.Join(registryDir, "modules", m.name, m.version, "MODULE.bazel"),
+			[]byte(`module(name = "`+m.name+`", version = "`+m.version+`", compatibility_level = `+m.level+`)`+"\n"), 0o644))
+	}
+	run := func(args ...string) downloadResult {
+		downloadAll, downloadFormat = false, "text"
+		cmd := resetDownloadCmd()
+		var stdout bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--format=json"}, args...))
+		require.NoError(t, cmd.Execute())
+		var got downloadResult
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+		return got
+	}
+
+	assert.Equal(t, []string{"cl@1.0", "cl@2.0"}, run("cl@1.0", "cl@2.0").Modules)
+	assert.Equal(t, []string{"a@1.0", "b@1.0", "c@1.0", "c@2.0"}, run("a@1.0", "b@1.0").Modules)
+	// A module both resolutions read is downloaded once.
+	shared := run("s1@1.0", "s2@1.0")
+	assert.Equal(t, []string{"s1@1.0", "s2@1.0", "shared@1.0"}, shared.Modules)
+	assert.Equal(t, 3, shared.Downloaded)
 }

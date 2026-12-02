@@ -90,7 +90,7 @@ bz reads configuration from TOML files and environment variables:
 
 ```toml
 [network]
-mode = "prefer-offline"
+mode = "online"
 registry = "https://bcr.bazel.build"
 
 [cache]

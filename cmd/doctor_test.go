@@ -1167,7 +1167,7 @@ func TestDoctorCmd_OfflineJSON_UsesPinnedVersion(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
 	assert.Equal(t, DoctorResult{Checks: []DoctorCheck{
 		{Name: "bazel_installed", Status: statusSkipped, Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
-		{Name: "config", Status: statusPass, Message: "Configuration loaded"},
+		{Name: "config", Status: statusPass, Message: "Configuration loaded; network mode offline (set by environment BZ_OFFLINE)"},
 		{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"},
 		{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"},
 		{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"},
