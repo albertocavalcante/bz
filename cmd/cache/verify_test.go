@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -26,13 +27,13 @@ func resetVerifyCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.Flags().BoolVar(&verifyJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(cmd, &verifyFormat)
 	cmd.Flags().StringVar(&verifyCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
 func TestVerifyCmd_Help(t *testing.T) {
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
@@ -63,7 +64,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	// Change to project directory
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
@@ -96,7 +97,7 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	// Change to project directory
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
@@ -129,12 +130,12 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	// Change to project directory
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -166,12 +167,12 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	// Change to project directory
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	err := cmd.Execute()
 	assert.Error(t, err)
@@ -199,11 +200,11 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	require.NoError(t, os.WriteFile(modulePath, []byte("bazel_dep("), 0o644))
 
 	t.Chdir(projectDir)
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	err := cmd.Execute()
 	require.Error(t, err)
@@ -253,11 +254,11 @@ bazel_dep(name = "a", version = "1.0.0")
 	writeCachedModule("dev", "1.0.0", `module(name = "dev", version = "1.0.0")`)
 
 	t.Chdir(projectDir)
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
@@ -282,7 +283,7 @@ func TestVerifyCmd_NoMODULEBazel(t *testing.T) {
 
 	cacheDir := t.TempDir()
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 
 	var stdout bytes.Buffer
@@ -304,7 +305,7 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -318,7 +319,7 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 	cmd = resetVerifyCmd()
 	stdout.Reset()
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
@@ -395,7 +396,7 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
 			t.Chdir(projectDir)
 
-			verifyJSON = false
+			verifyFormat = "text"
 			cmd := resetVerifyCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
@@ -427,11 +428,11 @@ bazel_dep(name = "ghost", version = "")
 `), 0o644))
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
@@ -467,7 +468,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 			require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")`), 0o644))
 			tt.mutate(t, filepath.Join(cacheDir, "modules", "rules_go", "0.50.1"))
 			t.Chdir(projectDir)
-			verifyJSON = false
+			verifyFormat = "text"
 			cmd := resetVerifyCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
@@ -492,11 +493,11 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "source.json"), []byte("<html>"), 0o644))
 	t.Chdir(projectDir)
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	require.Error(t, cmd.Execute())
 
@@ -520,7 +521,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "metadata.json"), []byte(`{"versions": ["0.50.1"]}`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "source.json"), []byte(`{}`), 0o644))
 	t.Chdir(projectDir)
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -548,11 +549,11 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	createMockCacheEntry(t, cacheDir, "forked", "1.0.0", 100)
 	t.Chdir(projectDir)
 
-	verifyJSON = false
+	verifyFormat = "text"
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))

@@ -10,7 +10,7 @@ import (
 )
 
 func TestVersionCmd_PlainOutput(t *testing.T) {
-	versionJSON = false
+	versionFormat = "text"
 
 	var stdout bytes.Buffer
 	versionCmd.SetOut(&stdout)
@@ -23,8 +23,8 @@ func TestVersionCmd_PlainOutput(t *testing.T) {
 }
 
 func TestVersionCmd_JSONOutput(t *testing.T) {
-	versionJSON = true
-	defer func() { versionJSON = false }()
+	versionFormat = "json"
+	defer func() { versionFormat = "text" }()
 
 	var stdout bytes.Buffer
 	versionCmd.SetOut(&stdout)
@@ -45,8 +45,8 @@ func TestVersionCmd_JSONOutput(t *testing.T) {
 }
 
 func TestVersionCmd_JSONOutputFormat(t *testing.T) {
-	versionJSON = true
-	defer func() { versionJSON = false }()
+	versionFormat = "json"
+	defer func() { versionFormat = "text" }()
 
 	var stdout bytes.Buffer
 	versionCmd.SetOut(&stdout)
@@ -64,7 +64,7 @@ func TestVersionCmd_JSONOutputFormat(t *testing.T) {
 func TestVersionCmd_ShortFlag(t *testing.T) {
 	// Test that -v flag works as an alias for the version command
 	// This tests the root command's -v flag, not the version subcommand
-	versionJSON = false
+	versionFormat = "text"
 
 	// Test by directly checking flag parsing and run behavior
 	var stdout bytes.Buffer

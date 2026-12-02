@@ -503,7 +503,7 @@ Scan dependencies for security vulnerabilities using the [OSV](https://osv.dev/)
 
 ```bash
 bz audit                         # query each module's upstream GitHub repository at its tag
-bz audit --json                  # output as JSON
+bz audit --format=json           # output as JSON
 bz audit --severity=high         # only high/critical vulnerabilities
 bz audit --fix                   # suggest registry versions that fix the findings
 bz audit --ecosystem=Go          # query every module as a Go package named after the module
@@ -512,7 +512,7 @@ bz audit --allow-unchecked       # do not fail on unmatchable modules
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--severity` | Minimum severity to report: `critical`, `high`, `medium`, `low` |
 | `--fix` | Add a `Fixed In` column and suggest, per module, the lowest registry version none of the findings affect (reads the registry) |
 | `--ecosystem` | OSV ecosystem to query for every module, using the module name as the package name; validated against OSV's list as of 2026-11-24 (e.g., `Go`, `PyPI`, `crates.io`, `npm`, `Maven`) |
@@ -538,7 +538,7 @@ Suggested fixes:
 Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
 
-Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
+Text from OSV (IDs, summaries, error responses), the registry and `MODULE.bazel` is printed with control and invisible formatting characters escaped, for example `\x1b` and `\u202e`, so it cannot change the terminal. `--format=json` keeps the original text and writes those characters as JSON escapes; invalid UTF-8 bytes become U+FFFD there, while the text output shows them as `\xff`.
 
 The command returns a non-zero exit code if vulnerabilities are found, a lookup fails, or a direct dependency is unmatchable (see above).
 
@@ -647,7 +647,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 
 | Flag | Description |
 |------|-------------|
-| `--format` | Output format: `spdx` (default), `cyclonedx` |
+| `--format` | SBOM format: `spdx` (SPDX 2.3 JSON, the default) or `cyclonedx` (CycloneDX 1.4 JSON) |
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
 | `--include-dev` | Include the root module's `dev_dependency` modules (default: false: an SBOM describes what ships, so unlike `bz mod graph` it leaves them out) |
@@ -680,7 +680,7 @@ release (`USE_BAZEL_VERSION` or `.bazelversion`). That is what offline
 `bz mod graph`, `bz mod why` and `bz sbom` read from the cache. A module that an
 override takes from elsewhere (`git_override`, `archive_override`,
 `local_path_override`, or an override that names its own `registry`) is not
-cached; it is listed as skipped, in `overridden` (`"name (kind)"`) in `--json`,
+cached; it is listed as skipped, in `overridden` (`"name (kind)"`) with `--format=json`,
 and counted neither as a download nor as a failure. If nothing is left to
 download the command prints `Nothing to download: ...` instead of "No
 dependencies found". A module the registry cannot serve, or a `bazel_dep`
@@ -692,8 +692,8 @@ With module arguments, each module and the versions its dependencies declare
 are downloaded through the registry.
 If any module fails, including a registry metadata failure under `--all`, the
 command lists it, reports the count on stderr, and exits 1 in both text and
-`--json` modes. A `source.json` that is missing is skipped; any other
-`source.json` error fails the module. In `--json` output `modules` is `[]`,
+JSON output. A `source.json` that is missing is skipped; any other
+`source.json` error fails the module. In JSON output `modules` is `[]`,
 never `null`, when nothing was downloaded.
 
 ```bash
@@ -706,7 +706,7 @@ bz cache download --all              # cache ALL modules (large!)
 | Flag | Description |
 |------|-------------|
 | `--all` | Download ALL modules from registry (warning: very large) |
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--registry` | Registry URL to download from |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
@@ -716,13 +716,13 @@ Show statistics about the local module cache.
 
 ```bash
 bz cache stats
-bz cache stats --json
+bz cache stats --format=json
 bz cache stats --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
@@ -740,13 +740,13 @@ Check that cached `MODULE.bazel` files are readable and parseable across exact d
 
 ```bash
 bz cache verify
-bz cache verify --json
+bz cache verify --format=json
 bz cache verify --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
@@ -760,7 +760,7 @@ Verifying cache for MODULE.bazel dependencies...
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
-A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--json` reports skipped modules in `skipped` and `skipped_modules`.
+A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`.
 
 Returns non-zero exit code if cache is incomplete.
 
@@ -772,7 +772,7 @@ Clear the local module cache.
 bz cache clear                   # clear all (with confirmation)
 bz cache clear --force           # skip confirmation
 bz cache clear rules_go          # clear specific module
-bz cache clear --json
+bz cache clear --force --format=json
 ```
 
 A module you name that is not in the cache is an error and nothing is cleared (`cannot clear "nosuch": not in the cache at ...`), so a success message always means something was removed.
@@ -780,7 +780,7 @@ A module you name that is not in the cache is an error and nothing is cleared (`
 | Flag | Description |
 |------|-------------|
 | `-f`, `--force` | Skip confirmation prompt |
-| `--json` | Output as JSON. Modules that could not be removed are listed under `failed`, and the exit status is 1 |
+| `--format` | Output format: `text` (default) or `json`; `json` cannot prompt, so clearing needs `--force`. With `json`, modules that could not be removed are listed under `failed`, and the exit status is 1 |
 | `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 ---
@@ -831,14 +831,14 @@ Test registry connectivity.
 ```bash
 bz registry ping                       # check default BCR
 bz registry ping https://my.registry   # check specific registry
-bz registry ping --json
+bz registry ping --format=json
 ```
 
 The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check appends `/bazel_registry.json` to it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 ### `bz tui`
 
@@ -898,12 +898,12 @@ Print version information.
 
 ```bash
 bz version
-bz version --json
+bz version --format=json
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--json` | Output as JSON |
+| `--format` | Output format: `text` (default) or `json` |
 
 **JSON output:**
 ```json

@@ -89,7 +89,10 @@ Examples:
 const allowYankedFlag = "allow-yanked-versions"
 
 func configureSBOMCmd() {
-	sbomCmd.Flags().StringVar(&sbomFormat, "format", sbomFormatSPDX, "Output format (spdx, cyclonedx)")
+	format := cmdutil.NewEnum(&sbomFormat, sbomFormatSPDX, sbomFormatSPDX, sbomFormatCycloneDX).
+		WithHints(map[string]string{"json": "both formats are JSON documents"})
+	cobra.CheckErr(cmdutil.AddEnum(sbomCmd, sbomCmd.Flags(), format, "format", "",
+		"SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON)"))
 	sbomCmd.Flags().StringVar(&sbomOutput, "output", "", "Output file path (default: stdout)")
 	sbomCmd.Flags().BoolVar(&sbomIncludeTransitive, "include-transitive", true, "Include transitive dependencies")
 	sbomCmd.Flags().BoolVar(&sbomIncludeDev, "include-dev", false, "Include the root module's dev_dependency modules")
@@ -114,12 +117,6 @@ func resolvedSBOMRegistryURL() string {
 func runSBOM(cmd *cobra.Command, args []string) error {
 	if err := cli.CheckCommandAllowed("sbom"); err != nil {
 		return err
-	}
-
-	// Validate format
-	format := strings.ToLower(sbomFormat)
-	if format != sbomFormatSPDX && format != sbomFormatCycloneDX {
-		return fmt.Errorf("unknown format: %s (valid formats: spdx, cyclonedx)", sbomFormat)
 	}
 
 	created, fixedTime, err := sbom.ParseSourceDateEpoch(os.Getenv("SOURCE_DATE_EPOCH"))
@@ -157,7 +154,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	meta := sbom.Meta{Created: created, ToolVersion: buildInfo().Version}
 
 	var doc any
-	switch format {
+	switch sbomFormat {
 	case sbomFormatSPDX:
 		if !fixedTime {
 			meta.Created = time.Now() // SPDX 2.3 requires creationInfo.created

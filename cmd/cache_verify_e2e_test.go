@@ -28,7 +28,7 @@ bazel_dep(name = "parent", version = "1.0.0")
 	stdout, stderr, code := runCLI(t, "cache", "download", "--registry="+registryDir, "--cache-dir="+cacheDir)
 	require.Equalf(t, 0, code, "stdout=%s\nstderr=%s", stdout, stderr)
 
-	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--json")
+	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s\nstderr=%s", stdout, stderr)
 	var complete struct {
 		Complete      bool     `json:"complete"`
@@ -40,7 +40,7 @@ bazel_dep(name = "parent", version = "1.0.0")
 
 	require.NoError(t, os.Remove(filepath.Join(cacheDir, "modules", "child", "2.0.0", "MODULE.bazel")))
 
-	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--json")
+	stdout, stderr, code = runCLI(t, "cache", "verify", "--cache-dir="+cacheDir, "--format=json")
 	require.Equalf(t, 1, code, "stdout=%s\nstderr=%s", stdout, stderr)
 	var incomplete struct {
 		Complete       bool     `json:"complete"`

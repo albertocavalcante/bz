@@ -26,7 +26,7 @@ func TestPingCmd_DefaultRegistry(t *testing.T) {
 	old := defaultRegistryURL
 	defaultRegistryURL = server.URL
 	t.Cleanup(func() { defaultRegistryURL = old })
-	pingJSON = false
+	pingFormat = "text"
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
 
@@ -47,7 +47,7 @@ func TestPingCmd_HealthyRegistry(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = false
+	pingFormat = "text"
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -72,7 +72,7 @@ func TestPingCmd_HealthyRegistryWithForbidden(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = false
+	pingFormat = "text"
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -90,7 +90,7 @@ func TestPingCmd_UnhealthyRegistry(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = false
+	pingFormat = "text"
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -109,7 +109,7 @@ func TestPingCmd_UnhealthyRegistry(t *testing.T) {
 func TestPingCmd_UnreachableRegistry(t *testing.T) {
 	serverURL := testutil.RefusingURL(t)
 
-	pingJSON = false
+	pingFormat = "text"
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -133,8 +133,8 @@ func TestPingCmd_JSONOutput(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = true
-	defer func() { pingJSON = false }()
+	pingFormat = "json"
+	defer func() { pingFormat = "text" }()
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -159,8 +159,8 @@ func TestPingCmd_JSONOutputError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = true
-	defer func() { pingJSON = false }()
+	pingFormat = "json"
+	defer func() { pingFormat = "text" }()
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -187,8 +187,8 @@ func TestPingCmd_MeasuresResponseTime(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = true
-	defer func() { pingJSON = false }()
+	pingFormat = "json"
+	defer func() { pingFormat = "text" }()
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -221,7 +221,7 @@ func TestPingCmd_HeadNotSupported(t *testing.T) {
 	}))
 	defer server.Close()
 
-	pingJSON = false
+	pingFormat = "text"
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -417,8 +417,8 @@ func TestPingCmd_URLWithoutScheme(t *testing.T) {
 	// Extract host:port from server URL (remove http://)
 	hostPort := strings.TrimPrefix(server.URL, "http://")
 
-	pingJSON = true
-	defer func() { pingJSON = false }()
+	pingFormat = "json"
+	defer func() { pingFormat = "text" }()
 
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
@@ -489,7 +489,7 @@ func TestPingCmd_RefusesAQueryBeforeAnyRequest(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
 	defer server.Close()
-	pingJSON = false
+	pingFormat = "text"
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
 

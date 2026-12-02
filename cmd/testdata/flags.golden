@@ -2,19 +2,19 @@ bz audit | --allow-unchecked | bool | false | Do not fail on unmatchable modules
 bz audit | --ecosystem | string |  | OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven) | 
 bz audit | --ecosystem-unverified | bool | false | Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing) | 
 bz audit | --fix | bool | false | Suggest registry versions that fix the vulnerabilities (reads the registry) | 
-bz audit | --json | bool | false | Output as JSON | 
+bz audit | --format | text|json | text | Output format | 
 bz audit | --severity | string |  | Minimum severity to report (critical, high, medium, low) | 
 bz cache clear | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
 bz cache clear | --force -f | bool | false | Skip confirmation prompt | 
-bz cache clear | --json | bool | false | Output as JSON | 
+bz cache clear | --format | text|json | text | Output format | 
 bz cache download | --all | bool | false | Download ALL modules from registry (warning: large) | 
 bz cache download | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache download | --json | bool | false | Output as JSON | 
+bz cache download | --format | text|json | text | Output format | 
 bz cache download | --registry | string |  | Registry URL to download from | 
 bz cache stats | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache stats | --json | bool | false | Output as JSON | 
+bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
-bz cache verify | --json | bool | false | Output as JSON | 
+bz cache verify | --format | text|json | text | Output format | 
 bz doctor | --json | bool | false | Output as JSON | 
 bz init | --force | bool | false | Overwrite existing MODULE.bazel | 
 bz init | --name | string |  | Module name (defaults to directory name) | 
@@ -54,15 +54,15 @@ bz mod why | --bazel-version | string |  | Bazel release whose built-in module d
 bz mod why | --format | text|json | text | Output format | 
 bz mod why | --ignore-dev-dependency | bool | false | Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency | 
 bz mod | --registry | string |  | Registry URL (https://, http://, file://, or /path) | 
-bz registry ping | --json | bool | false | Output as JSON | 
+bz registry ping | --format | text|json | text | Output format | 
 bz sbom | --allow-yanked-versions | stringArray | [] | Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none) | 
 bz sbom | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
-bz sbom | --format | string | spdx | Output format (spdx, cyclonedx) | 
+bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON) | 
 bz sbom | --include-dev | bool | false | Include the root module's dev_dependency modules | 
 bz sbom | --include-transitive | bool | true | Include transitive dependencies | 
 bz sbom | --output | string |  | Output file path (default: stdout) | 
 bz tui | --headless | bool | false | Run in headless (non-interactive) mode | 
-bz version | --json | bool | false | Output as JSON | 
+bz version | --format | text|json | text | Output format | 
 bz | --no-color | bool | false | Disable colored output | 
 bz | --offline | bool | false | Disable all network access, use cache only (for air-gapped environments) | 
 bz | --prefer-offline | bool | false | Prefer cached data, fallback to network if needed | 

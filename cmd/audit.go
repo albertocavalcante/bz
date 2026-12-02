@@ -20,7 +20,7 @@ import (
 )
 
 var (
-	auditJSON       bool
+	auditFormat     string
 	auditSeverity   string
 	auditFix        bool
 	auditEcosystem  string
@@ -70,7 +70,7 @@ version that none of the reported vulnerabilities affect, compared in Bazel
 version order; only advisories with SEMVER ranges of introduced and fixed
 events can be compared. Each suggestion comes with the command that applies
 it, "bz mod update <module>@<target>", or says why there is none.
---json includes the same suggestions under "fixes".
+--format=json includes the same suggestions under "fixes".
 
 Exit status is non-zero when vulnerabilities are found, when any lookup fails,
 or when any module is unmatchable. --allow-unchecked accepts unmatchable
@@ -78,7 +78,7 @@ modules; failed lookups and vulnerabilities still fail the run.
 
 Examples:
   bz audit                        # Query each module's upstream repository at its tag
-  bz audit --json                 # Output as JSON
+  bz audit --format=json          # Output as JSON
   bz audit --severity=high        # Only show high/critical vulnerabilities
   bz audit --allow-unchecked      # Do not fail on unmatchable modules
   bz audit --fix                  # Suggest registry versions that fix the findings
@@ -89,7 +89,7 @@ Examples:
 }
 
 func configureAuditCmd() {
-	auditCmd.Flags().BoolVar(&auditJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(auditCmd, &auditFormat)
 	auditCmd.Flags().StringVar(&auditSeverity, "severity", "", "Minimum severity to report (critical, high, medium, low)")
 	auditCmd.Flags().BoolVar(&auditFix, "fix", false, "Suggest registry versions that fix the vulnerabilities (reads the registry)")
 	auditCmd.Flags().StringVar(&auditEcosystem, "ecosystem", "", "OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven)")
@@ -221,7 +221,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
 	if len(f.Deps) == 0 {
-		if auditJSON {
+		if auditFormat == cmdutil.FormatJSON {
 			return printAuditJSON(out, nil, nil, nil, AuditSummary{Scope: auditScope})
 		}
 		fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
@@ -268,7 +268,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if auditJSON {
+	if auditFormat == cmdutil.FormatJSON {
 		if err := printAuditJSON(out, allVulns, modules, fixes, summary); err != nil {
 			return err
 		}

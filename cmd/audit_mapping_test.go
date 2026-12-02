@@ -117,7 +117,7 @@ func TestAudit_QueriesUpstreamTagsJSON(t *testing.T) {
 	upstreamRegistry(t)
 	osvRecorder(t, func(string) string { return `{}` })
 
-	stdout, stderr, code := runCLI(t, "audit", "--json", "--allow-unchecked")
+	stdout, stderr, code := runCLI(t, "audit", "--format=json", "--allow-unchecked")
 
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "note: OSV knows only the repositories and tags its records name; exit status 0 does not mean the modules are free of vulnerabilities\n", stderr)
@@ -151,7 +151,7 @@ func TestAudit_ForcedEcosystemNeverClaimsClean(t *testing.T) {
 		{"threshold", []string{"audit", "--ecosystem=Go", "--severity=high"},
 			"Queried 3 of 3 direct dependencies as Go packages named after the module.\n" +
 				"No OSV records at or above HIGH found under these names in Go; this does not show the modules are free of vulnerabilities.\n"},
-		{"json", []string{"audit", "--json", "--ecosystem=Go"}, `{
+		{"json", []string{"audit", "--format=json", "--ecosystem=Go"}, `{
   "total": 3,
   "vulnerable": 0,
   "vulnerabilities": [],
@@ -320,7 +320,7 @@ func TestAudit_FixForModuleMatchedByTag(t *testing.T) {
 		return `{}`
 	})
 
-	stdout, _, code := runCLI(t, "audit", "--fix", "--json", "--allow-unchecked")
+	stdout, _, code := runCLI(t, "audit", "--fix", "--format=json", "--allow-unchecked")
 
 	assert.Equal(t, 1, code)
 	var got AuditResult
@@ -364,7 +364,7 @@ multiple_version_override(module_name = "rules_cc", versions = ["0.0.9"])
 	upstreamRegistry(t)
 	queries := osvRecorder(t, func(string) string { return `{}` })
 
-	stdout, _, code := runCLI(t, "audit", "--json", "--allow-unchecked")
+	stdout, _, code := runCLI(t, "audit", "--format=json", "--allow-unchecked")
 
 	assert.Equal(t, 0, code)
 	var got AuditResult

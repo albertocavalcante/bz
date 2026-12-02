@@ -26,7 +26,7 @@ import (
 
 var (
 	downloadAll      bool
-	downloadJSON     bool
+	downloadFormat   string
 	downloadRegistry string
 	downloadCacheDir string
 )
@@ -59,7 +59,7 @@ Examples:
 
 func configureDownloadCmd() {
 	downloadCmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
-	downloadCmd.Flags().BoolVar(&downloadJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(downloadCmd, &downloadFormat)
 	downloadCmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
 	downloadCmd.Flags().StringVar(&downloadCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(downloadCmd)
@@ -136,7 +136,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to list modules from registry: %w", err)
 		}
 
-		if !downloadJSON {
+		if downloadFormat != cmdutil.FormatJSON {
 			fmt.Fprintf(out, "Downloading ALL %d modules from registry (this may take a while)...\n\n", len(modules))
 		}
 
@@ -218,13 +218,13 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			}
 			seen[name] = true
 			overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(ov))
 			}
 		}
 
 		if len(modulesToDownload) == 0 {
-			if downloadJSON {
+			if downloadFormat == cmdutil.FormatJSON {
 				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir, Overridden: overridden})
 			}
 			if len(overridden) > 0 {
@@ -256,19 +256,19 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			result.Failed++
 			label := mv.label()
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", label, err))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "  %s %s: %v\n", errorIcon(), label, err)
 			}
 		} else {
 			result.Downloaded++
 			result.Modules = append(result.Modules, fmt.Sprintf("%s@%s", mv.name, mv.version))
-			if !downloadJSON {
+			if downloadFormat != cmdutil.FormatJSON {
 				fmt.Fprintf(out, "  %s Downloaded %s@%s\n", successIcon(), mv.name, mv.version)
 			}
 		}
 	}
 
-	if downloadJSON {
+	if downloadFormat == cmdutil.FormatJSON {
 		if err := printDownloadJSON(out, result); err != nil {
 			return err
 		}

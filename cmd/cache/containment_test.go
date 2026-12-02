@@ -61,7 +61,7 @@ func setupHostileCacheRegistry(t *testing.T, parent string) string {
 func runDownloadCmd(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	downloadAll = false
-	downloadJSON = false
+	downloadFormat = "text"
 	downloadRegistry = ""
 	downloadCacheDir = ""
 	cmd := resetDownloadCmd()
@@ -81,12 +81,12 @@ func TestDownloadCmd_AllHostileRegistryStaysInCache(t *testing.T) {
 	cacheDir := filepath.Join(box, "cache")
 
 	downloadAll = false
-	downloadJSON = false
+	downloadFormat = "text"
 	cmd := resetDownloadCmd()
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"--all", "--json", "--registry=" + reg, "--cache-dir=" + cacheDir})
+	cmd.SetArgs([]string{"--all", "--format=json", "--registry=" + reg, "--cache-dir=" + cacheDir})
 	require.Error(t, cmd.Execute())
 	out := stdout.String()
 
@@ -145,7 +145,7 @@ func TestDownloadCmd_RejectsInvalidArguments(t *testing.T) {
 
 func runClearCmd(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
-	clearJSON = false
+	clearFormat = "text"
 	clearForce = false
 	clearCacheDir = ""
 	cmd := resetClearCmd()
@@ -181,12 +181,12 @@ func TestClearCmd_JSONRequiresForce(t *testing.T) {
 	cacheDir := t.TempDir()
 	createMockCacheEntry(t, cacheDir, "rules_go", "1.0", 10)
 
-	_, err := runClearCmd(t, "y\n", "--cache-dir="+cacheDir, "--json")
+	_, err := runClearCmd(t, "y\n", "--cache-dir="+cacheDir, "--format=json")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--force")
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 
-	_, err = runClearCmd(t, "", "--cache-dir="+cacheDir, "--json", "--force", "rules_go")
+	_, err = runClearCmd(t, "", "--cache-dir="+cacheDir, "--format=json", "--force", "rules_go")
 	require.NoError(t, err)
 	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 }
@@ -221,7 +221,7 @@ func TestClearCmd_AllSkipsNonModuleEntries(t *testing.T) {
 		"has space/keep":    "x",
 	})
 
-	out, err := runClearCmd(t, "", "--cache-dir="+cacheDir, "--force", "--json")
+	out, err := runClearCmd(t, "", "--cache-dir="+cacheDir, "--force", "--format=json")
 	require.NoError(t, err, out)
 	var result clearResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result), out)
