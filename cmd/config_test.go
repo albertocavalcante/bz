@@ -118,12 +118,12 @@ func TestRun_InvalidConfigValueIsAnError(t *testing.T) {
 // command instead of silently dropping the rest of the configuration
 // (here, the disabled list).
 func TestRun_ConfigLoadErrorFailsClosed(t *testing.T) {
-	configWorkspace(t, "[network]\ntimeout = \"30\"\n\n[commands]\ndisabled = [\"audit\"]\n", "")
+	configWorkspace(t, "[network]\nregistry = \"foo\"\n\n[commands]\ndisabled = [\"audit\"]\n", "")
 
 	stdout, stderr, code := runCLI(t, "audit")
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, `invalid network timeout "30"`)
+	assert.Contains(t, stderr, `invalid registry in project config`)
 	assert.Contains(t, stderr, ".bz.toml")
 	assert.Equal(t, 1, countErrorLines(stderr), "stderr: %s", stderr)
 
@@ -507,7 +507,7 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one
 // indented item per problem.
 func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
-	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\ntimeout = \"30\"\n", "")
+	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\n[cache]\ndir = \"\"\n", "")
 	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
 		ws = resolved
 	}
@@ -518,7 +518,7 @@ func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
 	assert.Equal(t, "Error: 3 problems:\n"+
 		`  - invalid network mode "ofline" in `+src+` (want "online", "prefer-offline" or "offline")`+"\n"+
 		`  - invalid registry in `+src+`: "foo": want an https://, http:// or file:// URL or an absolute path`+"\n"+
-		`  - invalid network timeout "30" in `+src+` (want a positive Go duration such as "30s")`+"\n", stderr)
+		`  - empty cache dir in `+src+"\n", stderr)
 }
 
 func TestRun_FlagLayerApplies(t *testing.T) {

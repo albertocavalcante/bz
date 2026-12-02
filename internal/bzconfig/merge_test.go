@@ -48,21 +48,20 @@ func TestMerge_LowerLayerSurvivesUnrelatedHigherLayer(t *testing.T) {
 func TestMerge_HigherLayerSetsValueBackToDefault(t *testing.T) {
 	const lowPath, highPath = "/low/.bzconfig.toml", "/high/.bzconfig.toml"
 	low := parse(t, LayerProject, lowPath,
-		"[network]\nmode = \"offline\"\nregistry = \"https://mirror.example\"\ntimeout = \"5s\"\n"+
+		"[network]\nmode = \"offline\"\nregistry = \"https://mirror.example\"\n"+
 			"[cache]\ndir = \"/custom\"\n[commands]\ndisabled = [\"audit\"]\n")
 	high := parse(t, LayerProject, highPath,
-		"[network]\nmode = \"online\"\nregistry = \"https://bcr.bazel.build\"\ntimeout = \"30s\"\n"+
+		"[network]\nmode = \"online\"\nregistry = \"https://bcr.bazel.build\"\n"+
 			"[cache]\ndir = \"/default/cache\"\n[commands]\ndisabled = []\n")
 
 	eff, err := Merge(Defaults("/default/cache"), low, high)
 	require.NoError(t, err)
 	assert.Equal(t, NetworkModeOnline, eff.Network.Mode)
 	assert.Equal(t, DefaultRegistry, eff.Network.Registry)
-	assert.Equal(t, DefaultTimeout, eff.Network.Timeout)
 	assert.Equal(t, "/default/cache", eff.Cache.Dir)
 	assert.Empty(t, eff.Commands.Disabled)
 	want := Source{Layer: LayerProject, Origin: highPath}
-	for _, k := range []Key{KeyMode, KeyRegistry, KeyTimeout, KeyCacheDir, KeyDisabled} {
+	for _, k := range []Key{KeyMode, KeyRegistry, KeyCacheDir, KeyDisabled} {
 		assert.Equal(t, want, eff.Source(k), "%s", k)
 	}
 }
@@ -97,13 +96,6 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 			check: func(t *testing.T, e *Effective) { assert.Equal(t, NetworkModeOnline, e.Network.Mode) },
 		},
 		{
-			name: "timeout", data: "[network]\ntimeout = \"thirty\"\n",
-			want:  `invalid network timeout "thirty" in project config /p/.bzconfig.toml`,
-			check: func(t *testing.T, e *Effective) { assert.Equal(t, DefaultTimeout, e.Network.Timeout) },
-		},
-		{name: "timeout without unit", data: "[network]\ntimeout = \"30\"\n", want: `"30"`},
-		{name: "zero timeout", data: "[network]\ntimeout = \"0s\"\n", want: `"0s"`},
-		{
 			name: "empty registry", data: "[network]\nregistry = \"\"\n", want: "invalid registry in project config /p/.bzconfig.toml: empty registry URL",
 			check: func(t *testing.T, e *Effective) { assert.Equal(t, DefaultRegistry, e.Network.Registry) },
 		},
@@ -131,12 +123,9 @@ func TestParseFile_CompleteFileDecodesEveryField(t *testing.T) {
 [network]
 mode = "prefer-offline"
 registry = "https://internal-registry.example.com"
-fallback_registries = ["https://bcr.bazel.build"]
-timeout = "60s"
 
 [cache]
 dir = "/custom/cache/path"
-ttl = "24h"
 
 [commands]
 disabled = ["audit", "search"]
@@ -145,10 +134,7 @@ disabled = ["audit", "search"]
 	require.NoError(t, err)
 	assert.Equal(t, NetworkModePreferOffline, eff.Network.Mode)
 	assert.Equal(t, "https://internal-registry.example.com", eff.Network.Registry)
-	assert.Equal(t, []string{"https://bcr.bazel.build"}, eff.Network.FallbackRegistries)
-	assert.Equal(t, "60s", eff.Network.Timeout)
 	assert.Equal(t, "/custom/cache/path", eff.Cache.Dir)
-	assert.Equal(t, "24h", eff.Cache.TTL)
 	assert.Equal(t, []string{"audit", "search"}, eff.Commands.Disabled)
 }
 

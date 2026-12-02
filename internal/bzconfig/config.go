@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/albertocavalcante/bz/internal/display"
 )
@@ -40,8 +39,6 @@ func (m NetworkMode) Valid() bool {
 // Default values for configuration.
 const (
 	DefaultRegistry = "https://bcr.bazel.build"
-	DefaultTimeout  = "30s"
-	DefaultTTL      = ""
 )
 
 // Config is a fully resolved configuration: every field holds its effective
@@ -61,19 +58,13 @@ type StarlarkConfig struct {
 
 // NetworkConfig contains network-related settings.
 type NetworkConfig struct {
-	Mode               NetworkMode
-	Registry           string
-	FallbackRegistries []string
-	// Timeout is the request timeout as written in configuration
-	// (Go duration syntax); TimeoutDuration is its parsed value.
-	Timeout         string
-	TimeoutDuration time.Duration
+	Mode     NetworkMode
+	Registry string
 }
 
 // CacheConfig contains cache-related settings.
 type CacheConfig struct {
 	Dir string
-	TTL string
 }
 
 // CommandsConfig contains command-related settings.
@@ -86,14 +77,11 @@ type Key string
 
 // Setting keys.
 const (
-	KeyMode               Key = "network.mode"
-	KeyRegistry           Key = "network.registry"
-	KeyFallbackRegistries Key = "network.fallback_registries"
-	KeyTimeout            Key = "network.timeout"
-	KeyCacheDir           Key = "cache.dir"
-	KeyCacheTTL           Key = "cache.ttl"
-	KeyDisabled           Key = "commands.disabled"
-	KeyEnvAllow           Key = "starlark.env_allow"
+	KeyMode     Key = "network.mode"
+	KeyRegistry Key = "network.registry"
+	KeyCacheDir Key = "cache.dir"
+	KeyDisabled Key = "commands.disabled"
+	KeyEnvAllow Key = "starlark.env_allow"
 )
 
 // LayerKind identifies a configuration layer. Higher values take precedence.
@@ -148,14 +136,11 @@ func (s Source) String() string {
 // Settings holds the values one layer sets explicitly. A nil field means the
 // layer does not mention that setting.
 type Settings struct {
-	Mode               *NetworkMode
-	Registry           *string
-	FallbackRegistries *[]string
-	Timeout            *string
-	CacheDir           *string
-	CacheTTL           *string
-	Disabled           *[]string
-	EnvAllow           *[]string
+	Mode     *NetworkMode
+	Registry *string
+	CacheDir *string
+	Disabled *[]string
+	EnvAllow *[]string
 }
 
 // Layer is one configuration source.
@@ -193,15 +178,9 @@ func (e *Effective) Source(key Key) Source {
 // Defaults returns the built-in defaults. cacheDir is the platform default
 // cache directory (see [DefaultCacheDir]).
 func Defaults(cacheDir string) Config {
-	timeout, _ := time.ParseDuration(DefaultTimeout)
 	return Config{
-		Network: NetworkConfig{
-			Mode:            NetworkModeOnline,
-			Registry:        DefaultRegistry,
-			Timeout:         DefaultTimeout,
-			TimeoutDuration: timeout,
-		},
-		Cache: CacheConfig{Dir: cacheDir, TTL: DefaultTTL},
+		Network: NetworkConfig{Mode: NetworkModeOnline, Registry: DefaultRegistry},
+		Cache:   CacheConfig{Dir: cacheDir},
 	}
 }
 
@@ -213,7 +192,6 @@ func Defaults(cacheDir string) Config {
 // error as fatal, tolerant callers may ignore it.
 func Merge(defaults Config, layers ...Layer) (*Effective, error) {
 	eff := &Effective{Config: defaults, sources: map[Key]Source{}}
-	eff.Network.FallbackRegistries = slices.Clone(defaults.Network.FallbackRegistries)
 	eff.Commands.Disabled = slices.Clone(defaults.Commands.Disabled)
 
 	errs := make([]error, 0, len(layers))
@@ -263,48 +241,11 @@ func (e *Effective) apply(l Layer) []error {
 			e.sources[KeyRegistry] = l.source(KeyRegistry)
 		}
 	}
-	if s.FallbackRegistries != nil {
-		var bad []error
-		regs := make([]string, 0, len(*s.FallbackRegistries))
-		for _, r := range *s.FallbackRegistries {
-			reg, err := checkRegistryURL(r)
-			if err != nil {
-				bad = append(bad, fmt.Errorf("invalid fallback_registries entry in %s: %w", l.source(KeyFallbackRegistries), err))
-			}
-			regs = append(regs, reg)
-		}
-		if len(bad) > 0 {
-			errs = append(errs, bad...)
-		} else {
-			e.Network.FallbackRegistries = regs
-			e.sources[KeyFallbackRegistries] = l.source(KeyFallbackRegistries)
-		}
-	}
-	if s.Timeout != nil {
-		d, err := time.ParseDuration(*s.Timeout)
-		if err != nil || d <= 0 {
-			errs = append(errs, fmt.Errorf("invalid network timeout %q in %s (want a positive Go duration such as \"30s\")",
-				*s.Timeout, l.source(KeyTimeout)))
-		} else {
-			e.Network.Timeout = *s.Timeout
-			e.Network.TimeoutDuration = d
-			e.sources[KeyTimeout] = l.source(KeyTimeout)
-		}
-	}
 	if s.CacheDir != nil && strings.TrimSpace(*s.CacheDir) == "" {
 		errs = append(errs, fmt.Errorf("empty cache dir in %s", l.source(KeyCacheDir)))
 	} else if s.CacheDir != nil {
 		e.Cache.Dir = *s.CacheDir
 		e.sources[KeyCacheDir] = l.source(KeyCacheDir)
-	}
-	if s.CacheTTL != nil {
-		if d, err := time.ParseDuration(*s.CacheTTL); *s.CacheTTL != "" && (err != nil || d < 0) {
-			errs = append(errs, fmt.Errorf("invalid cache ttl %q in %s (want a Go duration such as \"24h\", or \"\" for no expiry)",
-				*s.CacheTTL, l.source(KeyCacheTTL)))
-		} else {
-			e.Cache.TTL = *s.CacheTTL
-			e.sources[KeyCacheTTL] = l.source(KeyCacheTTL)
-		}
 	}
 	if s.Disabled != nil {
 		e.Commands.Disabled = slices.Clone(*s.Disabled)

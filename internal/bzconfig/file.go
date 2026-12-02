@@ -16,14 +16,11 @@ import (
 // The want tag is the fixed text shown when a value has the wrong type.
 type fileSchema struct {
 	Network struct {
-		Mode               *string   `toml:"mode" want:"a string such as \"online\""`
-		Registry           *string   `toml:"registry" want:"a string such as \"https://bcr.bazel.build\""`
-		FallbackRegistries *[]string `toml:"fallback_registries" want:"an array of strings such as [\"https://bcr.bazel.build\"]"`
-		Timeout            *string   `toml:"timeout" want:"a string such as \"30s\""`
+		Mode     *string `toml:"mode" want:"a string such as \"online\""`
+		Registry *string `toml:"registry" want:"a string such as \"https://bcr.bazel.build\""`
 	} `toml:"network" want:"a table such as [network]"`
 	Cache struct {
 		Dir *string `toml:"dir" want:"a string such as \"~/.cache/bz\""`
-		TTL *string `toml:"ttl" want:"a string such as \"24h\""`
 	} `toml:"cache" want:"a table such as [cache]"`
 	Commands struct {
 		Disabled *[]string `toml:"disabled" want:"an array of strings such as [\"audit\"]"`
@@ -55,8 +52,6 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []
 		l.Settings.Mode = &m
 	}
 	l.Settings.Registry = s.Network.Registry
-	l.Settings.FallbackRegistries = s.Network.FallbackRegistries
-	l.Settings.Timeout = s.Network.Timeout
 	if s.Cache.Dir != nil {
 		dir := ExpandHome(*s.Cache.Dir, home)
 		if strings.TrimSpace(dir) != "" && !filepath.IsAbs(dir) {
@@ -64,7 +59,6 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []
 		}
 		l.Settings.CacheDir = &dir
 	}
-	l.Settings.CacheTTL = s.Cache.TTL
 	if s.Commands.Disabled != nil {
 		list := make([]string, 0, len(*s.Commands.Disabled))
 		for _, d := range *s.Commands.Disabled {
@@ -120,6 +114,9 @@ const (
 	maxUnknownWarnings = 10 // unknown keys reported per file
 )
 
+// removedKeys were documented but never applied.
+var removedKeys = map[string]bool{"network.timeout": true, "network.fallback_registries": true, "cache.ttl": true}
+
 // schemaKeys lists every table and dotted key fileSchema accepts.
 var schemaKeys = func() []string {
 	var keys []string
@@ -164,7 +161,9 @@ func unknownKeyWarnings(kind LayerKind, path string, undecoded []toml.Key) []str
 			break
 		}
 		msg := fmt.Sprintf("%s %s: unknown key %q ignored", kind, DisplayPath(path), truncateKey(key))
-		if known := suggestKey(key); known != "" {
+		if removedKeys[key] {
+			msg += fmt.Sprintf("\nhelp: %s was removed and never had an effect; delete it", key)
+		} else if known := suggestKey(key); known != "" {
 			msg += fmt.Sprintf("\nhelp: did you mean %q?", known)
 		}
 		warnings = append(warnings, msg)

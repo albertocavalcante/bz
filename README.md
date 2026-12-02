@@ -92,11 +92,9 @@ bz reads configuration from TOML files and environment variables:
 [network]
 mode = "prefer-offline"
 registry = "https://bcr.bazel.build"
-timeout = "30s"
 
 [cache]
 dir = "~/.cache/bz"
-ttl = "24h"
 ```
 
 See the [Configuration Guide](https://albertocavalcante.github.io/bz/configuration/) for environment variables, precedence rules, and Starlark-based config.
