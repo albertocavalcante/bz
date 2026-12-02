@@ -30,34 +30,41 @@ type Options struct {
 // This is set by the root command's PersistentPreRun.
 var Global Options
 
+// The values of --color.
+const (
+	colorAuto   = "auto"
+	colorAlways = "always"
+	colorNever  = "never"
+)
+
 // ColorMode resolves how output is colored from --color and NO_COLOR
 // (https://no-color.org/): the flag wins; otherwise a non-empty NO_COLOR means
-// "never"; an empty NO_COLOR counts as unset. "auto" leaves the decision to
+// colorNever; an empty NO_COLOR counts as unset. colorAuto leaves the decision to
 // terminal detection.
 func ColorMode(flag, noColor string) string {
 	switch {
-	case flag == "always" || flag == "never":
+	case flag == colorAlways || flag == colorNever:
 		return flag
 	case noColor != "":
-		return "never"
+		return colorNever
 	default:
-		return "auto"
+		return colorAuto
 	}
 }
 
 // IsColorEnabled returns false when output must not be colored.
 func IsColorEnabled() bool {
-	return ColorMode(Global.Color, os.Getenv("NO_COLOR")) != "never"
+	return ColorMode(Global.Color, os.Getenv("NO_COLOR")) != colorNever
 }
 
 // ConfigureLipgloss sets up lipgloss based on color settings. Call it after
-// parsing flags. "always" colors even when output is not a terminal, so it is
+// parsing flags. colorAlways colors even when output is not a terminal, so it is
 // for a human piping to a pager, not for machine output (which never uses styles).
 func ConfigureLipgloss() {
 	switch ColorMode(Global.Color, os.Getenv("NO_COLOR")) {
-	case "never":
+	case colorNever:
 		lipgloss.SetColorProfile(termenv.Ascii)
-	case "always":
+	case colorAlways:
 		lipgloss.SetColorProfile(termenv.ANSI256)
 	}
 }
