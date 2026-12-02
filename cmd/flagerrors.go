@@ -61,6 +61,40 @@ func checkRemovedGlobalFlags(cmd *cobra.Command, flags []removedGlobalFlag) erro
 	return nil
 }
 
+// removedRootShorthand is a hidden flag that keeps "-v" parseable on the root
+// and on every command that has subcommands. Without it cobra, which looks ahead
+// for the subcommand before it parses flags, takes an unknown "-v" to have a
+// value and swallows the next word: "bz -v mod list" would end in unknown
+// command "list", and "bz -v mod sync" would never reach sync's --verbose. It is
+// local, so a command without subcommands does not inherit it and "-v" still
+// means --verbose where one defines it.
+const removedRootShorthand = "short-version-removed"
+
+// addRemovedRootShorthand registers the hidden flag on c and on every command
+// below it that has subcommands.
+func addRemovedRootShorthand(c *cobra.Command) {
+	if !c.HasSubCommands() {
+		return
+	}
+	c.Flags().BoolP(removedRootShorthand, "v", false, "removed")
+	_ = c.Flags().MarkHidden(removedRootShorthand)
+	for _, child := range c.Commands() {
+		addRemovedRootShorthand(child)
+	}
+}
+
+// checkRemovedRootShorthand fails when "bz -v" ran the root command.
+func checkRemovedRootShorthand(cmd *cobra.Command) error {
+	if f := cmd.Flags().Lookup(removedRootShorthand); f != nil && f.Changed {
+		help := ""
+		if !cmd.HasParent() {
+			help = "help: use --version, or bz version\n" // "bz mod -v" never meant the version
+		}
+		return fmt.Errorf("unknown shorthand flag: 'v' in -v\n%s%s", help, usageHint(cmd))
+	}
+	return nil
+}
+
 func usageHint(c *cobra.Command) string {
 	return fmt.Sprintf("Run '%s --help' for usage.", c.CommandPath())
 }

@@ -286,6 +286,10 @@ func checkDocCommand(root *cobra.Command, c docCommand) string {
 		default:
 			continue
 		}
+		if f.Name == removedRootShorthand {
+			// The hidden flag only keeps "-v" parseable; no doc may use it.
+			return fmt.Sprintf("%s: %s has no flag %s (in: bz %s)", c.where, cmd.CommandPath(), strings.SplitN(word, "=", 2)[0], strings.Join(c.args, " "))
+		}
 		for _, r := range removedGlobalFlags {
 			if f.Name == r.name {
 				return fmt.Sprintf("%s: %s uses the removed flag --%s (in: bz %s)", c.where, cmd.CommandPath(), r.name, strings.Join(c.args, " "))
@@ -381,11 +385,15 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 	group := &cobra.Command{Use: "group"}
 	group.AddCommand(&cobra.Command{Use: "leaf", Run: func(*cobra.Command, []string) {}})
 	root.AddCommand(group)
+	addRemovedRootShorthand(root) // as the real tree has it: -v parses but is not a flag
 
 	tests := []struct {
 		args []string
 		want string
 	}{
+		{[]string{"-v"}, "bz has no flag -v"},
+		{[]string{"group", "-v"}, "bz group has no flag -v"},
+		{[]string{"--short-version-removed"}, "bz has no flag --short-version-removed"},
 		{[]string{"list"}, ""},
 		{[]string{"list", "--format=json", "-a"}, ""},
 		{[]string{"list", "--format", "json"}, ""},
