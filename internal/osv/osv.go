@@ -25,14 +25,15 @@ const DefaultAPIURL = "https://api.osv.dev/v1/query"
 
 // HTTP client limits.
 const (
-	requestTimeout   = 30 * time.Second
-	maxResponseBytes = 32 << 20
+	requestTimeout = 30 * time.Second
 	// maxErrorBodyShown bounds the part of an error response put in a message.
 	maxErrorBodyShown = 512
 	// One query, across all its pages, is bounded in pages, time and bytes.
 	// Measured on 2026-12-01: Debian:12 linux@6.1.38-1 is 65 MB in 6 pages
 	// and 46 s, the largest answer that fits; Ubuntu's linux package is over
-	// 1.8 GB in more than 30 pages, which no limit here could hold.
+	// 1.8 GB in more than 30 pages, which no limit here could hold. OSV caps
+	// a page at 32 MiB only over HTTP/1.1, and bz uses HTTP/2, so a single
+	// page may take the whole byte budget.
 	maxPages      = 100
 	maxQueryTime  = 5 * time.Minute
 	maxQueryBytes = 256 << 20
@@ -245,13 +246,10 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 	seen := map[string]bool{}
 	read := 0
 	for pages := 0; pages < maxPages; pages++ {
-		limit := min(maxResponseBytes, c.queryBytes-read)
-		page, n, err := c.queryPage(qctx, req, limit)
+		page, n, err := c.queryPage(qctx, req, c.queryBytes-read)
 		switch {
-		case errors.Is(err, errTooLarge) && limit < maxResponseBytes:
-			return nil, fmt.Errorf("OSV API answer exceeds the %d-byte limit across its %d pages; the results would be incomplete", c.queryBytes, pages+1)
 		case errors.Is(err, errTooLarge):
-			return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit (a proxy or captive portal may be answering)", maxResponseBytes)
+			return nil, fmt.Errorf("OSV API answer exceeds the %d MiB limit on page %d; the results would be incomplete", c.queryBytes>>20, pages+1)
 		case err != nil && ctx.Err() == nil && errors.Is(qctx.Err(), context.DeadlineExceeded):
 			return nil, fmt.Errorf("OSV API answer did not finish within %s, after %d of its pages; the results would be incomplete", c.queryTime, pages)
 		case err != nil:

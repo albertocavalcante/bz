@@ -416,22 +416,25 @@ func TestHTTPClient_Query_StopsOnARepeatedPageToken(t *testing.T) {
 func TestHTTPClient_Query_BoundsBytesAcrossPages(t *testing.T) {
 	t.Parallel()
 	var hits int
+	padding := strings.Repeat(" ", 400<<10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits++
-		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}`, hits)
+		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}%s`, hits, padding)
 	}))
 	defer server.Close()
 	c := NewClient(WithAPIURL(server.URL))
-	c.queryBytes = 100 // each page is 45 bytes
+	c.queryBytes = 1 << 20
 
 	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
 
-	require.EqualError(t, err, "OSV API answer exceeds the 100-byte limit across its 3 pages; the results would be incomplete")
+	require.EqualError(t, err, "OSV API answer exceeds the 1 MiB limit on page 3; the results would be incomplete")
 	assert.Equal(t, 3, hits)
 }
 
-func TestHTTPClient_Query_BoundsTimeAcrossPages(t *testing.T) {
-	t.Parallel()
+// stallingServer answers the first page and then holds every later request
+// open until the client gives up on it.
+func stallingServer(t *testing.T) string {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "page_token") {
 			<-r.Context().Done()
@@ -439,11 +442,49 @@ func TestHTTPClient_Query_BoundsTimeAcrossPages(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"next_page_token":"p2"}`)
 	}))
-	defer server.Close()
-	c := NewClient(WithAPIURL(server.URL))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func TestHTTPClient_Query_BoundsTimeAcrossPages(t *testing.T) {
+	t.Parallel()
+	c := NewClient(WithAPIURL(stallingServer(t)))
 	c.queryTime = 100 * time.Millisecond
 
+	start := time.Now()
 	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
 
 	require.EqualError(t, err, "OSV API answer did not finish within 100ms, after 1 of its pages; the results would be incomplete")
+	assert.Less(t, time.Since(start), time.Second, "the time limit must cut the page request short")
+}
+
+// A caller's cancellation or deadline is reported as such, not as bz's limit.
+func TestHTTPClient_Query_ReportsTheCallersContext(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		want error
+		ctx  func() (context.Context, context.CancelFunc)
+	}{
+		{"cancelled", context.Canceled, func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(100*time.Millisecond, cancel)
+			return ctx, cancel
+		}},
+		{"deadline", context.DeadlineExceeded, func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 100*time.Millisecond)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := tt.ctx()
+			defer cancel()
+
+			_, err := NewClient(WithAPIURL(stallingServer(t))).Query(ctx, "pkg", "1.0", "Go")
+
+			require.ErrorIs(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "did not finish")
+		})
+	}
 }
