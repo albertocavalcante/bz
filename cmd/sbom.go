@@ -14,6 +14,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/resolve"
@@ -26,6 +27,7 @@ var (
 	sbomIncludeTransitive bool
 	sbomIncludeDev        bool
 	sbomBazelVersion      string
+	sbomAllowYanked       []string
 )
 
 const (
@@ -47,6 +49,10 @@ USE_BAZEL_VERSION or .bazelversion); without it, some modules may be listed at
 lower versions than Bazel selects. Your module's dev_dependency modules are
 left out unless --include-dev is set; a plain bazel build resolves them too.
 Licenses and copyright are NOASSERTION: bz does not read them yet.
+
+A selected version its registry has yanked fails the command, as it fails a
+Bazel build, unless --allow-yanked-versions or BZLMOD_ALLOW_YANKED_VERSIONS
+allows it; an allowed one is marked in the SBOM and named on stderr.
 
 bz does not fetch git_override or archive_override sources, so their
 dependencies are missing; a note on stderr names those modules. In offline
@@ -71,11 +77,15 @@ Examples:
   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom
   bz sbom --include-transitive=false
   bz sbom --include-dev
-  bz sbom --bazel-version=8.4.0`,
+  bz sbom --bazel-version=8.4.0
+  bz sbom --allow-yanked-versions=foo@1.0.0,bar@2.1`,
 	RunE:          runSBOM,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
+
+// allowYankedFlag mirrors Bazel's --allow_yanked_versions.
+const allowYankedFlag = "allow-yanked-versions"
 
 func configureSBOMCmd() {
 	sbomCmd.Flags().StringVar(&sbomFormat, "format", sbomFormatSPDX, "Output format (spdx, cyclonedx)")
@@ -84,6 +94,9 @@ func configureSBOMCmd() {
 	sbomCmd.Flags().BoolVar(&sbomIncludeDev, "include-dev", false, "Include the root module's dev_dependency modules")
 	sbomCmd.Flags().StringVar(&sbomBazelVersion, "bazel-version", "",
 		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+	sbomCmd.Flags().StringArrayVar(&sbomAllowYanked, allowYankedFlag, nil,
+		"Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. "+
+			"Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none)")
 	rootCmd.AddCommand(sbomCmd)
 }
 
@@ -118,6 +131,10 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	allowedYanked, err := resolve.ParseAllowedYankedVersions(os.Getenv(resolve.AllowYankedEnv), sbomAllowYanked, "--"+allowYankedFlag)
+	if err != nil {
+		return err
+	}
 	registryURL := resolvedSBOMRegistryURL()
 	result, err := resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
 		Command:          "sbom",
@@ -125,9 +142,12 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		ExplicitRegistry: cli.GetRegistry() != "",
 		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
 			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-		IncludeDev:       sbomIncludeDev,
-		BazelVersion:     sbomBazelVersion,
-		BazelVersionFlag: "--bazel-version",
+		IncludeDev:            sbomIncludeDev,
+		BazelVersion:          sbomBazelVersion,
+		BazelVersionFlag:      "--bazel-version",
+		CheckYanked:           true,
+		AllowedYankedVersions: allowedYanked,
+		AllowYankedFlag:       "--" + allowYankedFlag,
 	})
 	if err != nil {
 		return err
@@ -148,7 +168,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedOverridesNote(result.UnfetchedOverrides))
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedOverridesNote(result.UnfetchedOverrides)+allowedYankedNote(graph))
 
 	if sbomOutput == "" {
 		return cmdutil.WriteJSON(cmd.OutOrStdout(), doc)
@@ -203,6 +223,22 @@ func withoutPath(err error) error {
 	return err
 }
 
+// allowedYankedNote names the yanked versions the user allowed, which the
+// document marks; the registry's reasons are escaped, since they are remote
+// text.
+func allowedYankedNote(g sbom.Graph) string {
+	var b strings.Builder
+	for _, m := range g.Deps {
+		if m.YankReason != "" {
+			fmt.Fprintf(&b, "  %s@%s: %s\n", m.Name, m.Version, display.Escape(m.YankReason))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "note: yanked versions are allowed and marked in this SBOM:\n" + b.String()
+}
+
 // unfetchedOverridesNote names the git_override and archive_override modules
 // that bz does not fetch, so their dependencies are missing.
 func unfetchedOverridesNote(names []string) string {
@@ -236,6 +272,9 @@ func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL stri
 		}
 		if s := m.Source; s != nil {
 			dep.Source = &sbom.Source{Type: s.Type, URL: s.URL, Remote: s.Remote, Commit: s.Commit, Tag: s.Tag, Branch: s.Branch}
+		}
+		if m.Yanked && m.YankAllowed {
+			dep.YankReason = m.YankReason
 		}
 		if m.Depth == 1 {
 			g.Root.DirectDeps = append(g.Root.DirectDeps, dep.Key())

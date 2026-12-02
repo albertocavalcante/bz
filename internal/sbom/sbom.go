@@ -24,6 +24,9 @@ type Module struct {
 	// git_override that bz does not fetch; it has no DirectDeps.
 	DepsUnknown bool
 	Source      *Source // nil when unknown
+	// YankReason is set for a version its registry yanked that the user
+	// allowed (Bazel's --allow_yanked_versions); the document records it.
+	YankReason string
 }
 
 // Source is where a module's sources come from: its registry source.json or
@@ -172,4 +175,11 @@ func sortedKeys(keys []string) []string {
 // Bazel prints it (ModuleKey.toString).
 func displayName(m Module) string {
 	return cmp.Or(m.Name, "<root>")
+}
+
+// yankedComment says that a yanked version is in the graph because the user
+// allowed it.
+func yankedComment(m Module) string {
+	return "Yanked from its registry, for the reason: " + m.YankReason +
+		". Allowed with --allow-yanked-versions or BZLMOD_ALLOW_YANKED_VERSIONS (Bazel's --allow_yanked_versions)."
 }

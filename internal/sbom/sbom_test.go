@@ -40,6 +40,17 @@ var goldenGraph = Graph{
 	Transitive: true,
 }
 
+// yankedGraph has a version its registry yanked that the user allowed, with
+// a reason holding characters JSON must escape.
+var yankedGraph = Graph{
+	Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
+	Deps: []Module{
+		{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}, YankReason: "broken \"release\"\nuse 1.1"},
+		{Name: "base", Version: "1.0", Registry: bcr},
+	},
+	Transitive: true,
+}
+
 var goldenMeta = Meta{Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), ToolVersion: "1.4.0"}
 
 func directOnly(g Graph) Graph {
@@ -62,6 +73,8 @@ func goldenDocs(t *testing.T) map[string]any {
 		"spdx-unnamed.json":     build(SPDX(Graph{}, Meta{Created: goldenMeta.Created, ToolVersion: "dev"})),
 		"cyclonedx.json":        build(CycloneDX(goldenGraph, goldenMeta)),
 		"cyclonedx-direct.json": build(CycloneDX(directOnly(goldenGraph), Meta{ToolVersion: "1.4.0"})),
+		"spdx-yanked.json":      build(SPDX(yankedGraph, goldenMeta)),
+		"cyclonedx-yanked.json": build(CycloneDX(yankedGraph, goldenMeta)),
 	}
 }
 

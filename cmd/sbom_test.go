@@ -18,6 +18,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/resolve"
 	"github.com/albertocavalcante/bz/internal/sbom"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -108,6 +109,7 @@ type sbomDepInfo struct {
 }
 
 func resetSBOMFlags() {
+	sbomAllowYanked = nil
 	sbomFormat = "spdx"
 	sbomOutput = ""
 	sbomIncludeTransitive = true
@@ -1440,4 +1442,52 @@ func TestSBOMCmd_FileRegistryURLForms(t *testing.T) {
 		packages, _ := spdxSummary(t, buf.Bytes())
 		assert.Len(t, packages, 2, registry)
 	}
+}
+
+// A selected version its registry yanked fails the SBOM, as it fails a
+// Bazel build, unless it is allowed; an allowed one is marked.
+func TestSBOMCmd_YankedVersions(t *testing.T) {
+	tmpDir := setupSBOMTest(t, "module(name = \"app\", version = \"1.0\")\n\nbazel_dep(name = \"lib\", version = \"1.0\")\n")
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0", "1.1"}}})
+	require.NoError(t, os.WriteFile(filepath.Join(registryDir, "modules", "lib", "metadata.json"),
+		[]byte(`{"versions": ["1.0", "1.1"], "yanked_versions": {"1.0": "broken build"}}`), 0o644))
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Setenv(resolve.AllowYankedEnv, "")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout); sbomCmd.SetErr(os.Stderr) })
+	run := func(format string, allow ...string) (stdout []byte, stderr string, err error) {
+		resetSBOMFlags()
+		cli.Global.Registry = registryDir
+		sbomFormat, sbomAllowYanked = format, allow
+		var out, errOut bytes.Buffer
+		sbomCmd.SetOut(&out)
+		sbomCmd.SetErr(&errOut)
+		err = sbomCmd.RunE(sbomCmd, []string{})
+		return out.Bytes(), errOut.String(), err
+	}
+
+	_, _, err := run("spdx")
+	require.EqualError(t, err, "Yanked version detected in your resolved dependency graph: lib@1.0, for the reason: broken build.\n"+
+		"Yanked versions may contain serious vulnerabilities and should not be used. To fix this, use a bazel_dep on a newer "+
+		"version of this module. To continue using this version, allow it using the --allow-yanked-versions flag or the "+
+		"BZLMOD_ALLOW_YANKED_VERSIONS env variable.")
+
+	out, stderr, err := run("spdx", "lib@1.0")
+	require.NoError(t, err)
+	assert.Equal(t, "note: yanked versions are allowed and marked in this SBOM:\n  lib@1.0: broken build\n", stderr)
+	var doc sbom.SPDXDocument
+	require.NoError(t, json.Unmarshal(out, &doc))
+	require.Len(t, doc.Packages, 2)
+	require.Len(t, doc.Packages[1].Annotations, 1)
+	assert.Contains(t, doc.Packages[1].Annotations[0].Comment, "for the reason: broken build.")
+
+	t.Setenv(resolve.AllowYankedEnv, "all")
+	out, _, err = run("cyclonedx")
+	require.NoError(t, err)
+	var bom sbom.CycloneDXBOM
+	require.NoError(t, json.Unmarshal(out, &bom))
+	assert.Equal(t, []sbom.CycloneDXProperty{{Name: "bz:yanked", Value: "broken build"}}, bom.Components[0].Properties)
+
+	t.Setenv(resolve.AllowYankedEnv, "")
+	_, _, err = run("spdx", "lib")
+	require.EqualError(t, err, "parsing command line flag --allow-yanked-versions=lib failed, module versions must be of the form '<module name>@<version>'")
 }

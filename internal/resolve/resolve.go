@@ -47,6 +47,13 @@ type Options struct {
 	// without one.
 	BazelVersion     string
 	BazelVersionFlag string
+	// CheckYanked fails resolution on a selected yanked version, as Bazel
+	// does, unless AllowedYankedVersions (see ParseAllowedYankedVersions)
+	// allows it; an allowed one is marked YankAllowed in the result.
+	// AllowYankedFlag names the command's flag in that error.
+	CheckYanked           bool
+	AllowedYankedVersions []string
+	AllowYankedFlag       string
 }
 
 // Result is a resolved module graph.
@@ -81,6 +88,10 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if opts.IncludeDev {
 		resolveOpts = append(resolveOpts, gobzlmod.WithDevDeps())
 	}
+	if opts.CheckYanked {
+		resolveOpts = append(resolveOpts, gobzlmod.WithYankedCheck(true), gobzlmod.WithYankedBehavior(gobzlmod.YankedVersionError),
+			gobzlmod.WithAllowedYankedVersions(opts.AllowedYankedVersions...))
+	}
 	if err := versionlessDep(f, opts.IncludeDev); err != nil {
 		return nil, err
 	}
@@ -100,6 +111,9 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	// overrides, which callers report from UnfetchedOverrides.
 	list, err := gobzlmod.Resolve(ctx, gobzlmod.FileSource(f.Path), resolveOpts...)
 	if err != nil {
+		if yanked := (*gobzlmod.YankedVersionsError)(nil); errors.As(err, &yanked) {
+			return nil, yankedError(yanked, opts.AllowYankedFlag)
+		}
 		return nil, resolveError(err, f, opts.RegistryURL, resolverURL, cacheDir)
 	}
 	return &Result{

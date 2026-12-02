@@ -9,9 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	gobzlmod "github.com/albertocavalcante/go-bzlmod"
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 
 	"github.com/albertocavalcante/bz/internal/cli"
+	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
@@ -198,4 +200,60 @@ func TestFileURL(t *testing.T) {
 	} {
 		assert.Equal(t, want, fileURL(in), in)
 	}
+}
+
+// Allowed yanked versions are read as Bazel's parseAllowedYankedVersions
+// reads them: the environment first, then each flag value, comma-separated,
+// with "all" allowing every version.
+func TestParseAllowedYankedVersions(t *testing.T) {
+	const nameRule = "valid names must 1) only contain lowercase letters (a-z), digits (0-9), dots (.), hyphens (-), " +
+		"and underscores (_); 2) begin with a lowercase letter; 3) end with a lowercase letter or digit"
+	tests := []struct {
+		name, env string
+		flags     []string
+		want      []string
+		wantErr   string
+	}{
+		{name: "none"},
+		{name: "env and flags", env: "a@1.0", flags: []string{"b@2.0,c@3.0", ""}, want: []string{"a@1.0", "b@2.0", "c@3.0"}},
+		{name: "empty entries", flags: []string{",a@1.0,,"}, want: []string{"a@1.0"}},
+		{name: "all in a flag", env: "a@1.0", flags: []string{"b@2.0,all"}, want: []string{"all"}},
+		{name: "all in the environment", env: "all", flags: []string{"not a key"}, want: []string{"all"}},
+		{name: "empty version", flags: []string{"a@"}, want: []string{"a@"}},
+		{
+			name: "no @", flags: []string{"a"},
+			wantErr: "parsing command line flag --allow-yanked-versions=a failed, module versions must be of the form '<module name>@<version>'",
+		},
+		{
+			name: "bad name in the environment", env: "A@1.0",
+			wantErr: "parsing environment variable BZLMOD_ALLOW_YANKED_VERSIONS=A@1.0 failed, invalid module name 'A': " + nameRule,
+		},
+		{
+			name: "bad version", flags: []string{"a@1..0"},
+			wantErr: "parsing command line flag --allow-yanked-versions=a@1..0 failed, invalid version specified for module: 1..0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseAllowedYankedVersions(tt.env, tt.flags, "--allow-yanked-versions")
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestYankedError(t *testing.T) {
+	err := yankedError(&gobzlmod.YankedVersionsError{Modules: []gobzlmod.ModuleToResolve{
+		{Name: "a", Version: "1.0", YankReason: "bad\x1b[2Jrelease"},
+		{Name: "b", Version: "2.0", YankReason: "x"},
+	}}, "--allow-yanked-versions")
+	assert.Equal(t, "Yanked version detected in your resolved dependency graph: a@1.0, for the reason: "+display.Escape("bad\x1b[2Jrelease")+".\n"+
+		"Yanked versions may contain serious vulnerabilities and should not be used. To fix this, use a bazel_dep on a newer "+
+		"version of this module. To continue using this version, allow it using the --allow-yanked-versions flag or the "+
+		"BZLMOD_ALLOW_YANKED_VERSIONS env variable.\nnote: 1 more selected versions are yanked: b@2.0", err.Error())
+	assert.NotContains(t, err.Error(), "\x1b")
 }
