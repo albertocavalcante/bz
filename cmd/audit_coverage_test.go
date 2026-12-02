@@ -77,7 +77,7 @@ func TestAudit_AllowUncheckedStillFailsOnVulnerabilities(t *testing.T) {
 	auditProject(t, sevenModules)
 	osvServer(t, http.StatusOK, `{"vulns":[{"id":"GHSA-x","summary":"bad"}]}`)
 
-	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--allow-unchecked")
+	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--allow-unmatchable")
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, "GHSA-x")
@@ -92,7 +92,7 @@ func TestAudit_AllQueriesFail(t *testing.T) {
 	for _, allow := range []bool{false, true} {
 		args := []string{"audit", "--ecosystem=Go"}
 		if allow {
-			args = append(args, "--allow-unchecked")
+			args = append(args, "--allow-unmatchable")
 		}
 		stdout, stderr, code := runCLI(t, args...)
 
@@ -146,7 +146,7 @@ func TestAudit_PartialFailure(t *testing.T) {
 	auditProject(t, mappedModules)
 	firstQueryOnlyOSV(t)
 
-	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--allow-unchecked")
+	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--allow-unmatchable")
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Queried 1 of 2 direct dependencies as Go packages named after the module.\n"+
@@ -232,14 +232,13 @@ func TestAudit_InvalidSeverity(t *testing.T) {
 	auditProject(t, mappedModules)
 	hits := osvServer(t, http.StatusOK, `{}`)
 
-	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=bogus")
+	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--min-severity=bogus")
 
 	assert.Equal(t, 1, code)
 	assert.Zero(t, hits.Load())
 	assert.Empty(t, stdout)
-	assert.Equal(t, 1, countErrorLines(stderr), stderr)
-	assert.Contains(t, stderr, `invalid --severity "bogus"`)
-	assert.Contains(t, stderr, "critical, high, medium, low")
+	assert.Equal(t, "Error: invalid --min-severity \"bogus\": want critical, high, medium or low\n"+
+		"Run 'bz audit --help' for usage.\n", stderr)
 }
 
 func TestAudit_UnknownSeveritySurvivesThreshold(t *testing.T) {
@@ -250,7 +249,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	// No severity data: the finding's severity cannot be determined.
 	osvServer(t, http.StatusOK, `{"vulns":[{"id":"GHSA-unrated","summary":"unrated"}]}`)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--min-severity=high")
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, "GHSA-unrated")
@@ -265,7 +264,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	// A LOW finding (CVSS 3.1 3.1) is below the HIGH threshold.
 	osvServer(t, http.StatusOK, `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"}]}]}`)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high", "--format=json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--min-severity=high", "--format=json")
 
 	assert.Equal(t, 0, code)
 	var got AuditResult
@@ -304,7 +303,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		"Unmatchable (1):\n"+
 		"  - rules_go@0.50.1: the registry has no source.json for this version\n"+
 		"No direct dependency could be queried; no OSV data was obtained.\n", stdout)
-	assert.Equal(t, "Error: 1 of 1 direct dependency was unmatchable (use --allow-unchecked to accept this)\n", stderr)
+	assert.Equal(t, "Error: 1 of 1 direct dependency was unmatchable (use --allow-unmatchable to accept this)\n", stderr)
 }
 
 func TestAudit_SeverityThresholdWording(t *testing.T) {
@@ -318,19 +317,19 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	auditProject(t, proj)
 	osvServer(t, http.StatusOK, two)
-	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high")
+	stdout, stderr, code := runCLI(t, "audit", "--ecosystem=Go", "--min-severity=high")
 	assert.Equal(t, 0, code, stderr)
 	assert.Contains(t, stdout, "No OSV records at or above HIGH found under these names in Go")
 	assert.NotContains(t, stdout, "No vulnerabilities")
 	assert.Contains(t, stdout, "2 vulnerabilities below the HIGH threshold were not shown.")
 
 	osvServer(t, http.StatusOK, one)
-	stdout, _, code = runCLI(t, "audit", "--ecosystem=Go", "--severity=high")
+	stdout, _, code = runCLI(t, "audit", "--ecosystem=Go", "--min-severity=high")
 	assert.Equal(t, 0, code)
 	assert.Contains(t, stdout, "1 vulnerability below the HIGH threshold was not shown.")
 
 	// Threshold low: the finding is shown and fails the run.
-	stdout, _, code = runCLI(t, "audit", "--ecosystem=Go", "--severity=low")
+	stdout, _, code = runCLI(t, "audit", "--ecosystem=Go", "--min-severity=low")
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, "LOW")
 }

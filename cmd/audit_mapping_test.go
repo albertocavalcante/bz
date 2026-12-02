@@ -105,7 +105,7 @@ func TestAudit_QueriesUpstreamTags(t *testing.T) {
 		"  - boringssl@0.0.0-20240530-2db0eb3: the source is pinned to a commit, which bz cannot look up yet\n"+
 		"  - rules_go@0.50.1: the registry has no source.json for this version\n"+
 		"  - rules_cc@0.0.9: overridden (archive) at MODULE.bazel:10:1: Bazel does not take it from the registry\n", stdout)
-	assert.Equal(t, "Error: 1 vulnerability found; 4 of 6 direct dependencies were unmatchable (use --allow-unchecked to accept this)\n", stderr)
+	assert.Equal(t, "Error: 1 vulnerability found; 4 of 6 direct dependencies were unmatchable (use --allow-unmatchable to accept this)\n", stderr)
 	got := queries()
 	require.Len(t, got, 2)
 	assert.JSONEq(t, `{"package":{"name":"https://github.com/madler/zlib","ecosystem":"GIT"},"version":"v1.3.1"}`, got[0])
@@ -117,7 +117,7 @@ func TestAudit_QueriesUpstreamTagsJSON(t *testing.T) {
 	upstreamRegistry(t)
 	osvRecorder(t, func(string) string { return `{}` })
 
-	stdout, stderr, code := runCLI(t, "audit", "--format=json", "--allow-unchecked")
+	stdout, stderr, code := runCLI(t, "audit", "--format=json", "--allow-unmatchable")
 
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "note: OSV knows only the repositories and tags its records name; exit status 0 does not mean the modules are free of vulnerabilities\n", stderr)
@@ -148,7 +148,7 @@ func TestAudit_ForcedEcosystemNeverClaimsClean(t *testing.T) {
 		{"lowercase is normalised", []string{"audit", "--ecosystem=go"},
 			"Queried 3 of 3 direct dependencies as Go packages named after the module.\n" +
 				"No OSV records found under these names in Go; this does not show the modules are free of vulnerabilities.\n"},
-		{"threshold", []string{"audit", "--ecosystem=Go", "--severity=high"},
+		{"threshold", []string{"audit", "--ecosystem=Go", "--min-severity=high"},
 			"Queried 3 of 3 direct dependencies as Go packages named after the module.\n" +
 				"No OSV records at or above HIGH found under these names in Go; this does not show the modules are free of vulnerabilities.\n"},
 		{"json", []string{"audit", "--format=json", "--ecosystem=Go"}, `{
@@ -239,7 +239,7 @@ func TestAudit_ForcedEcosystemWithFindings(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"audit", "--ecosystem=Go"},
-		{"audit", "--ecosystem=Go", "--allow-unchecked"},
+		{"audit", "--ecosystem=Go", "--allow-unmatchable"},
 	} {
 		auditProject(t, `module(name = "app", version = "1.0.0")
 
@@ -338,6 +338,24 @@ func TestAudit_FixFlagIsGone(t *testing.T) {
 		"Run 'bz audit --help' for usage.\n", stderr)
 }
 
+func TestAudit_RenamedFlagsHint(t *testing.T) {
+	tests := []struct{ flag, help string }{
+		{"--allow-unchecked", "renamed to --allow-unmatchable"},
+		{"--severity=high", "renamed to --min-severity"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.flag, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, "audit", tt.flag)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Equal(t, "Error: unknown flag: "+strings.SplitN(tt.flag, "=", 2)[0]+"\n"+
+				"help: "+tt.help+"\n"+
+				"Run 'bz audit --help' for usage.\n", stderr)
+		})
+	}
+}
+
 // The stderr note explains an exit status of 0, so a failing run has none.
 func TestAudit_NoEmptyAnswerNoteWhenTheRunFails(t *testing.T) {
 	auditProject(t, upstreamProject)
@@ -347,7 +365,7 @@ func TestAudit_NoEmptyAnswerNoteWhenTheRunFails(t *testing.T) {
 	_, stderr, code := runCLI(t, "audit")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Error: 4 of 6 direct dependencies were unmatchable (use --allow-unchecked to accept this)\n", stderr)
+	assert.Equal(t, "Error: 4 of 6 direct dependencies were unmatchable (use --allow-unmatchable to accept this)\n", stderr)
 }
 
 // An override that names a registry takes the module from a source bz does
@@ -369,7 +387,7 @@ multiple_version_override(module_name = "rules_cc", versions = ["0.0.9"])
 	upstreamRegistry(t)
 	queries := osvRecorder(t, func(string) string { return `{}` })
 
-	stdout, _, code := runCLI(t, "audit", "--format=json", "--allow-unchecked")
+	stdout, _, code := runCLI(t, "audit", "--format=json", "--allow-unmatchable")
 
 	assert.Equal(t, 0, code)
 	var got AuditResult

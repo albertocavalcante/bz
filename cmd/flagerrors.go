@@ -31,6 +31,8 @@ var removedFlags = map[removedFlag]string{
 	{"mod search", "-n"}:                     "use -L (--limit)",
 	{"mod why", "--all"}:                     "use --paths=all",
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
+	{"audit", "--allow-unchecked"}:           "renamed to --allow-unmatchable",
+	{"audit", "--severity"}:                  "renamed to --min-severity",
 	{"cache clear", "--force"}:               "use --yes (-y)",
 	{"cache clear", "-f"}:                    "use --yes (-y)",
 	{"tui", "--headless"}:                    "use bz mod list (with --format=json for scripts)",
