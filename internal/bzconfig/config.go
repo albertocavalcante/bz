@@ -50,6 +50,13 @@ type Config struct {
 	Network  NetworkConfig
 	Cache    CacheConfig
 	Commands CommandsConfig
+	Starlark StarlarkConfig
+}
+
+// StarlarkConfig contains settings for bz.star evaluation.
+type StarlarkConfig struct {
+	// EnvAllow lists the environment variables a bz.star may read with env().
+	EnvAllow []string
 }
 
 // NetworkConfig contains network-related settings.
@@ -86,6 +93,7 @@ const (
 	KeyCacheDir           Key = "cache.dir"
 	KeyCacheTTL           Key = "cache.ttl"
 	KeyDisabled           Key = "commands.disabled"
+	KeyEnvAllow           Key = "starlark.env_allow"
 )
 
 // LayerKind identifies a configuration layer. Higher values take precedence.
@@ -147,6 +155,7 @@ type Settings struct {
 	CacheDir           *string
 	CacheTTL           *string
 	Disabled           *[]string
+	EnvAllow           *[]string
 }
 
 // Layer is one configuration source.
@@ -300,6 +309,10 @@ func (e *Effective) apply(l Layer) []error {
 	if s.Disabled != nil {
 		e.Commands.Disabled = slices.Clone(*s.Disabled)
 		e.sources[KeyDisabled] = l.source(KeyDisabled)
+	}
+	if s.EnvAllow != nil {
+		e.Starlark.EnvAllow = slices.Clone(*s.EnvAllow)
+		e.sources[KeyEnvAllow] = l.source(KeyEnvAllow)
 	}
 	return errs
 }

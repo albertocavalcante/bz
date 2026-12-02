@@ -28,6 +28,9 @@ type fileSchema struct {
 	Commands struct {
 		Disabled *[]string `toml:"disabled" want:"an array of strings such as [\"audit\"]"`
 	} `toml:"commands" want:"a table such as [commands]"`
+	Starlark struct {
+		EnvAllow *[]string `toml:"env_allow" want:"an array of strings such as [\"REGISTRY_TOKEN\"]"`
+	} `toml:"starlark" want:"a table such as [starlark]"`
 }
 
 // ParseFile decodes one configuration file into a layer of the given kind.
@@ -71,7 +74,45 @@ func ParseFile(kind LayerKind, path string, data []byte, home string) (Layer, []
 		}
 		l.Settings.Disabled = &list
 	}
+	if s.Starlark.EnvAllow != nil {
+		names, err := parseEnvAllow(kind, path, *s.Starlark.EnvAllow)
+		if err != nil {
+			return Layer{}, nil, err
+		}
+		l.Settings.EnvAllow = &names
+	}
 	return l, warnings, nil
+}
+
+// parseEnvAllow validates [starlark] env_allow. Only the user config may set
+// it: the list decides which environment variables a bz.star can read, and a
+// repository's own config must not be able to widen it.
+func parseEnvAllow(kind LayerKind, path string, names []string) ([]string, error) {
+	if kind != LayerUser {
+		return nil, fmt.Errorf("%s %s: [starlark] env_allow is only read from the user config\n"+
+			"help: remove it here and list the variables in your user config, which is outside any repository", kind, DisplayPath(path))
+	}
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if !validEnvName(n) {
+			return nil, fmt.Errorf("%s %s: [starlark] env_allow entry %q is not an environment variable name\n"+
+				"help: use names such as \"REGISTRY_TOKEN\" (letters, digits and underscores, not starting with a digit)", kind, DisplayPath(path), n)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func validEnvName(n string) bool {
+	if n == "" || n[0] >= '0' && n[0] <= '9' {
+		return false
+	}
+	for _, r := range n {
+		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 const (

@@ -82,18 +82,30 @@ modules = [p + "go" for p in prefixes]
 
 ## Environment Variables
 
-Use `env()` to read environment variables:
+Use `env()` to read environment variables. A `bz.star` can only read the variables you list in your user config (`~/.config/bz/config.toml`, or `$XDG_CONFIG_HOME/bz/config.toml`, or `%AppData%\bz\config.toml` on Windows):
+
+```toml
+[starlark]
+env_allow = ["GITHUB_TOKEN", "REGISTRY_URL"]
+```
 
 ```starlark
 # Read required variable
 token = env("GITHUB_TOKEN")
 
 # With default value
-registry = env("REGISTRY_URL") or "https://bcr.bazel.build"
+registry = env("REGISTRY_URL", default = "https://bcr.bazel.build")
+```
+
+Any other name is an error, even with a default, and the same rule applies to `auth.bearer_token(env = "NAME")`, which names a variable the publisher reads later. The error shows the line to add:
+
+```text
+bz.star:2:9: env: reading "GITHUB_TOKEN" is not allowed
+  help: a bz.star may only read variables listed in the user config; add env_allow = ["GITHUB_TOKEN"] under [starlark] in /home/you/.config/bz/config.toml
 ```
 
 <Aside type="caution">
-Only environment variables with the `BZ_` prefix or explicitly allowed names can be accessed for security.
+Only the user config can list names. A project or system config that sets `env_allow` is an error, so a repository cannot grant its own `bz.star` access to your environment.
 </Aside>
 
 ## Complete Example
@@ -200,7 +212,9 @@ A `bz.star` that ships in a repository is untrusted input: bz evaluates it every
 - `load()` is confined as described above. Hard links cannot be detected: a file named `x.star` that is hard-linked to any file is read as Starlark.
 - Text it produces is escaped before it reaches the terminal.
 
-It can still read environment variables with `env()` (access control for `env()` is planned) and name local paths in `registry.file()`, so do not run `bz mod sync` against a repository whose `bz.star` you have not read.
+- It reads only the environment variables your user config lists in `env_allow`. bz trusts the user config file that `HOME` / `XDG_CONFIG_HOME` (`%AppData%` on Windows) select; tooling that sets those variables is trusted like your shell.
+
+It can still name local paths in `registry.file()` and send what it is allowed to read to a registry URL it chooses, so only allow variables whose exposure you accept, and do not run `bz mod sync` against a repository whose `bz.star` you have not read.
 
 ## Best Practices
 

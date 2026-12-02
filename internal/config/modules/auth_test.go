@@ -11,7 +11,7 @@ func TestAuthBasic(t *testing.T) {
 	t.Parallel()
 	t.Run("creates basic auth with username and password", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -40,7 +40,7 @@ func TestAuthBasic(t *testing.T) {
 
 	t.Run("exposes type attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -63,7 +63,7 @@ func TestAuthBasic(t *testing.T) {
 
 	t.Run("exposes username attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -86,7 +86,7 @@ func TestAuthBasic(t *testing.T) {
 
 	t.Run("errors on missing username", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -102,7 +102,7 @@ func TestAuthBasic(t *testing.T) {
 
 	t.Run("errors on missing password", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -118,7 +118,7 @@ func TestAuthBasic(t *testing.T) {
 
 	t.Run("String representation", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -144,7 +144,7 @@ func TestAuthBearerToken(t *testing.T) {
 	t.Parallel()
 	t.Run("creates bearer token with env var", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -172,7 +172,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("creates bearer token with static value", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -193,7 +193,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("exposes env attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -215,7 +215,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("errors when neither env nor value provided", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, nil)
@@ -229,7 +229,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("errors when both env and value provided", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -246,7 +246,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("String representation with env", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -268,7 +268,7 @@ func TestAuthBearerToken(t *testing.T) {
 
 	t.Run("String representation with value hides token", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["bearer_token"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -293,7 +293,7 @@ func TestAuthHeader(t *testing.T) {
 	t.Parallel()
 	t.Run("creates header auth", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["header"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -322,7 +322,7 @@ func TestAuthHeader(t *testing.T) {
 
 	t.Run("exposes name attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["header"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -345,7 +345,7 @@ func TestAuthHeader(t *testing.T) {
 
 	t.Run("errors on missing name", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["header"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -358,7 +358,7 @@ func TestAuthHeader(t *testing.T) {
 
 	t.Run("errors on missing value", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["header"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -371,7 +371,7 @@ func TestAuthHeader(t *testing.T) {
 
 	t.Run("String representation", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["header"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -422,7 +422,7 @@ func TestAuthValueInterfaces(t *testing.T) {
 
 	t.Run("AttrNames returns available attributes", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -454,7 +454,7 @@ func TestAuthValueInterfaces(t *testing.T) {
 
 	t.Run("Truth returns true", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -470,7 +470,7 @@ func TestAuthValueInterfaces(t *testing.T) {
 
 	t.Run("Type returns auth", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := AuthModule()["basic"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{

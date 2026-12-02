@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/starlark/builtins"
+
 	"github.com/albertocavalcante/bz/internal/config/modules"
 )
 
@@ -164,7 +166,7 @@ sync.workflow(
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader()
+		loader := NewLoader().WithEnvPolicy(builtins.EnvPolicy{Allowed: []string{"REGISTRY_TOKEN"}})
 		cfg, err := loader.Load(configPath)
 		require.NoError(t, err)
 
@@ -616,4 +618,18 @@ func TestLoader_OnlyTheUserConfigMayLoadOutsideItsDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(shared, "lib.star"), filepath.Join(repo, "lib.star")))
 	_, err = NewLoader().Load(filepath.Join(repo, "bz.star"))
 	require.EqualError(t, err, "executing config file: "+filepath.Join(repo, "bz.star")+`:1:1: cannot load ./lib.star: load path "./lib.star" leaves the config directory `+repo+"\n  help: loaded files must live inside the directory of the config file, and symlinks there must be relative and stay inside it; move or copy the file there")
+}
+
+func TestLoader_EnvIsDeniedUnlessThePolicyAllowsIt(t *testing.T) {
+	t.Setenv("BZ_LOADER_TEST_TOKEN", "hunter2")
+	configPath := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(configPath, []byte("token = env(\"BZ_LOADER_TEST_TOKEN\")\nsync.workflow(name = token, origin = registry.http(\"https://bcr.bazel.build\"), destination = registry.file(\"/tmp/r\"), modules = [\"a\"])\n"), 0o644))
+
+	_, err := NewLoader().Load(configPath)
+	require.EqualError(t, err, "executing config file: "+configPath+":1:12: env: reading \"BZ_LOADER_TEST_TOKEN\" is not allowed\n"+
+		"  help: a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [\"BZ_LOADER_TEST_TOKEN\"] under [starlark]")
+
+	cfg, err := NewLoader().WithEnvPolicy(builtins.EnvPolicy{Allowed: []string{"BZ_LOADER_TEST_TOKEN"}}).Load(configPath)
+	require.NoError(t, err)
+	assert.Equal(t, "hunter2", cfg.Workflows[0].Name)
 }

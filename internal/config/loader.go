@@ -32,11 +32,21 @@ func userConfigPath() string {
 type Loader struct {
 	// workingDir is the directory to search for config files
 	workingDir string
+
+	// env says which environment variables env() may read; the zero value
+	// allows none.
+	env builtins.EnvPolicy
 }
 
 // NewLoader creates a new configuration loader.
 func NewLoader() *Loader {
 	return &Loader{}
+}
+
+// WithEnvPolicy sets which environment variables a bz.star may read.
+func (l *Loader) WithEnvPolicy(p builtins.EnvPolicy) *Loader {
+	l.env = p
+	return l
 }
 
 // Load loads and parses a bz.star file.
@@ -66,6 +76,7 @@ func (l *Loader) Load(filename string) (*Config, error) {
 	// Set up thread-local storage for workflows
 	thread := interp.Thread()
 	modules.SetWorkflowRegistry(thread)
+	builtins.SetEnvPolicy(thread, l.env)
 
 	// Execute the file
 	_, err := interp.ExecFile(absPath)

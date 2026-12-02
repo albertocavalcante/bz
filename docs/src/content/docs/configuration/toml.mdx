@@ -164,6 +164,21 @@ disabled = ["audit", "sbom"]
 Disabled commands will return an error when invoked. This is useful for restricted environments where certain commands should not be available.
 </Aside>
 
+### `[starlark]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `env_allow` | array | `[]` | Environment variables a `bz.star` may read with `env()` |
+
+```toml
+[starlark]
+env_allow = ["REGISTRY_TOKEN", "GITHUB_TOKEN"]
+```
+
+<Aside type="caution">
+`env_allow` is read only from the user config: `$XDG_CONFIG_HOME/bz/config.toml` when `XDG_CONFIG_HOME` is an absolute path, `%AppData%\bz\config.toml` on Windows, otherwise `~/.config/bz/config.toml`. A project config or system config that sets it is an error, so a repository's `.bz.toml` or `bz.star` can never add names. bz trusts whichever file those variables select: tooling that sets `HOME` or `XDG_CONFIG_HOME` (direnv, mise, a devcontainer) is trusted like your shell.
+</Aside>
+
 ---
 
 ## Environment Variables

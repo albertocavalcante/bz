@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/bz/internal/starlark/builtins"
 )
 
 // Every ```starlark block in the docs and README is executed with the
@@ -18,8 +20,9 @@ import (
 // not assign them itself.
 var fenceOpen = regexp.MustCompile("^\\s*```starlark(\\s+(\\S+))?\\s*$")
 
-// Variables read with env("NAME") and no default are set so the snippet runs.
-var envCall = regexp.MustCompile(`env\("([A-Za-z0-9_]+)"\)`)
+// Variables a snippet reads with env("NAME") or auth.bearer_token(env = "NAME")
+// are set and allowed so it runs.
+var envCall = regexp.MustCompile(`env(?:\(| =) ?"([A-Za-z0-9_]+)"`)
 
 type docSnippet struct {
 	file    string
@@ -72,14 +75,16 @@ func TestDocsConfigExamples(t *testing.T) {
 			}
 			ran++
 			t.Run(fmt.Sprintf("%s:%d", s.file, s.line), func(t *testing.T) {
+				var allowed []string
 				for _, m := range envCall.FindAllStringSubmatch(s.code, -1) {
 					t.Setenv(m[1], "docs-example")
+					allowed = append(allowed, m[1])
 				}
 				dir := t.TempDir()
 				if err := os.WriteFile(filepath.Join(dir, "bz.star"), []byte(withPrelude(s.code)), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := (&Loader{workingDir: dir}).Load("bz.star"); err != nil {
+				if _, err := (&Loader{workingDir: dir, env: builtins.EnvPolicy{Allowed: allowed}}).Load("bz.star"); err != nil {
 					t.Fatalf("%v\n%s", err, s.code)
 				}
 			})

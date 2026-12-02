@@ -3,7 +3,7 @@
 // This package contains Bazel-inspired builtins that can be used in Starlark
 // scripts processed by bz. The builtins include:
 //
-//   - env: Access to environment variables with optional defaults
+//   - env: Access to the environment variables a user config allows, with optional defaults
 //   - print: Output function (customizable per interpreter)
 //   - fail: Error raising function for validation failures
 //

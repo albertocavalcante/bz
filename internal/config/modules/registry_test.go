@@ -11,7 +11,7 @@ func TestRegistryHTTP(t *testing.T) {
 	t.Parallel()
 	t.Run("creates HTTP registry with URL", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, starlark.Tuple{
@@ -36,7 +36,7 @@ func TestRegistryHTTP(t *testing.T) {
 
 	t.Run("creates HTTP registry with kwarg", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -54,7 +54,7 @@ func TestRegistryHTTP(t *testing.T) {
 
 	t.Run("exposes type attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -73,7 +73,7 @@ func TestRegistryHTTP(t *testing.T) {
 
 	t.Run("exposes url attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -92,7 +92,7 @@ func TestRegistryHTTP(t *testing.T) {
 
 	t.Run("errors on missing URL", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, nil)
@@ -106,7 +106,7 @@ func TestRegistryHTTP(t *testing.T) {
 
 	t.Run("String representation", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -128,7 +128,7 @@ func TestRegistryFile(t *testing.T) {
 	t.Parallel()
 	t.Run("creates file registry with path", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["file"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, starlark.Tuple{
@@ -153,7 +153,7 @@ func TestRegistryFile(t *testing.T) {
 
 	t.Run("creates file registry with kwarg", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["file"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -171,7 +171,7 @@ func TestRegistryFile(t *testing.T) {
 
 	t.Run("errors on missing path", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["file"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, nil)
@@ -185,7 +185,7 @@ func TestRegistryFile(t *testing.T) {
 
 	t.Run("String representation", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["file"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -207,7 +207,7 @@ func TestRegistryGit(t *testing.T) {
 	t.Parallel()
 	t.Run("creates git registry with URL only", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -235,7 +235,7 @@ func TestRegistryGit(t *testing.T) {
 
 	t.Run("creates git registry with branch", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -254,7 +254,7 @@ func TestRegistryGit(t *testing.T) {
 
 	t.Run("exposes branch attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -274,7 +274,7 @@ func TestRegistryGit(t *testing.T) {
 
 	t.Run("rejects ref", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -290,7 +290,7 @@ func TestRegistryGit(t *testing.T) {
 
 	t.Run("errors on missing URL", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -303,7 +303,7 @@ func TestRegistryGit(t *testing.T) {
 
 	t.Run("String representation with branch", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["git"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -326,7 +326,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 	t.Parallel()
 	t.Run("creates http_put registry with URL only", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http_put"].(*starlark.Builtin)
 
 		result, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -354,7 +354,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 
 	t.Run("creates http_put registry with auth", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 
 		// First create an auth value
 		authFn := AuthModule()["bearer_token"].(*starlark.Builtin)
@@ -386,7 +386,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 
 	t.Run("exposes auth attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 
 		authFn := AuthModule()["bearer_token"].(*starlark.Builtin)
 		authResult, _ := starlark.Call(thread, authFn, nil, []starlark.Tuple{
@@ -411,7 +411,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 
 	t.Run("errors on invalid auth type", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http_put"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{
@@ -428,7 +428,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 
 	t.Run("errors on missing URL", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http_put"].(*starlark.Builtin)
 
 		_, err := starlark.Call(thread, fn, nil, nil)
@@ -439,7 +439,7 @@ func TestRegistryHTTPPut(t *testing.T) {
 
 	t.Run("String representation with auth", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 
 		authFn := AuthModule()["bearer_token"].(*starlark.Builtin)
 		authResult, _ := starlark.Call(thread, authFn, nil, []starlark.Tuple{
@@ -492,7 +492,7 @@ func TestRegistryValueInterfaces(t *testing.T) {
 
 	t.Run("AttrNames returns available attributes", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -523,7 +523,7 @@ func TestRegistryValueInterfaces(t *testing.T) {
 
 	t.Run("Truth returns true", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{
@@ -538,7 +538,7 @@ func TestRegistryValueInterfaces(t *testing.T) {
 
 	t.Run("Attr error for unknown attribute", func(t *testing.T) {
 		t.Parallel()
-		thread := &starlark.Thread{Name: "test"}
+		thread := newTestThread()
 		fn := RegistryModule()["http"].(*starlark.Builtin)
 
 		result, _ := starlark.Call(thread, fn, starlark.Tuple{

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+
+	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 )
 
 func TestAll(t *testing.T) {
@@ -61,6 +63,7 @@ func TestEnv(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
 
+			SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"BZ_TEST_VAR", "BZ_TEST_EMPTY", "BZ_NONEXISTENT"}})
 			globals := starlark.StringDict{"env": Env}
 
 			result, err := starlark.Eval(thread, "test.star", tt.code, globals)
@@ -222,6 +225,7 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
+	SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"BZ_VERY_UNLIKELY_SET_VAR_XYZ123"}})
 	globals := starlark.StringDict{"env": Env}
 
 	result, err := starlark.Eval(thread, "test.star", `env("BZ_VERY_UNLIKELY_SET_VAR_XYZ123", default=42)`, globals)
@@ -232,19 +236,64 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	assert.Equal(t, int64(42), v)
 }
 
-func TestEnv_NoPrefixes_AllowsAll(t *testing.T) {
-	t.Setenv("ARBITRARY_VAR_FOR_TEST", "allowed")
-
+func TestEnv_DeniedByDefault(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
 	thread := &starlark.Thread{Name: "test"}
-	// No prefix restrictions
+
+	tests := []struct {
+		name   string
+		policy EnvPolicy
+		code   string
+		want   string
+	}{
+		{
+			name:   "nothing listed",
+			policy: EnvPolicy{ConfigFile: "/home/u/.config/bz/config.toml"},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add env_allow = [\"SECRET_TOKEN\"] under [starlark] in /home/u/.config/bz/config.toml",
+		},
+		{
+			name:   "another name listed",
+			policy: EnvPolicy{Allowed: []string{"OTHER"}, ConfigFile: "/c.toml"},
+			code:   `env("SECRET_TOKEN", default = "x")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add \"SECRET_TOKEN\" to the env_allow list under [starlark] in /c.toml",
+		},
+		{
+			name:   "list already has entries",
+			policy: EnvPolicy{Allowed: []string{"OTHER", "THIRD"}, ConfigFile: "/c.toml"},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add \"SECRET_TOKEN\" to the env_allow list under [starlark] in /c.toml",
+		},
+		{
+			name:   "no user config file",
+			policy: EnvPolicy{},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [\"SECRET_TOKEN\"] under [starlark]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			SetEnvPolicy(thread, tt.policy)
+			globals := starlark.StringDict{"env": Env}
+			_, err := starlark.Eval(thread, "test.star", tt.code, globals)
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want, bzstarlark.WrapError(err).Error())
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
+func TestEnv_AllowedNameIsRead(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
+	thread := &starlark.Thread{Name: "test"}
+	SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"SECRET_TOKEN"}})
 	globals := starlark.StringDict{"env": Env}
 
-	result, err := starlark.Eval(thread, "test.star", `env("ARBITRARY_VAR_FOR_TEST")`, globals)
-	require.NoError(t, err)
+	result, err := starlark.Eval(thread, "test.star", `env("SECRET_TOKEN")`, globals)
 
-	s, ok := starlark.AsString(result)
-	require.True(t, ok)
-	assert.Equal(t, "allowed", s)
+	require.NoError(t, err)
+	assert.Equal(t, `"hunter2"`, result.String())
 }
 
 func TestFail_WithKwargsError(t *testing.T) {
@@ -374,4 +423,15 @@ func TestPrint_EscapesControlCharactersKeepingLayout(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "a\\x1b[2Jb\nc\td", got)
+}
+
+func TestEnv_NoPolicyOnTheThreadDeniesEverything(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
+	thread := &starlark.Thread{Name: "test"} // SetEnvPolicy never called
+
+	_, err := starlark.Eval(thread, "test.star", `env("SECRET_TOKEN")`, starlark.StringDict{"env": Env})
+
+	require.Error(t, err)
+	assert.Equal(t, "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [\"SECRET_TOKEN\"] under [starlark]",
+		bzstarlark.WrapError(err).Error())
 }
