@@ -21,12 +21,18 @@ func TestInfoCmd_RequiresModuleArg(t *testing.T) {
 	assert.Contains(t, err.Error(), "module argument required")
 }
 
-func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
-	// This is an integration test - skip in CI if needed
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
+// useRulesGoRegistry points the command at a local registry holding rules_go,
+// so these tests do not depend on the network or on the live registry's content.
+func useRulesGoRegistry(t *testing.T) {
+	t.Helper()
+	useRegistry(t, map[string]testutil.TestModule{
+		"rules_go":     {Versions: []string{"0.50.0", "0.50.1"}, Deps: map[string][]string{"0.50.1": {"bazel_skylib@1.5.0"}}},
+		"bazel_skylib": {Versions: []string{"1.5.0"}},
+	})
+}
 
+func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
+	useRulesGoRegistry(t)
 	infoJSON = false
 
 	var stdout bytes.Buffer
@@ -43,11 +49,7 @@ func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
 }
 
 func TestInfoCmd_FetchesFromRegistry(t *testing.T) {
-	// This is an integration test - skip in CI if needed
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
+	useRulesGoRegistry(t)
 	infoJSON = false
 
 	var stdout bytes.Buffer
@@ -63,10 +65,7 @@ func TestInfoCmd_FetchesFromRegistry(t *testing.T) {
 }
 
 func TestInfoCmd_JSONOutput(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
+	useRulesGoRegistry(t)
 	infoJSON = true
 	defer func() { infoJSON = false }()
 
