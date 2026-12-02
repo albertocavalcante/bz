@@ -125,7 +125,7 @@ func TestSearch_Relevance(t *testing.T) {
 func TestSearch_SkipsInvalidNames(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_go", "rules_go\nrules_evil"} {
+	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_java", "rules_go\nrules_evil"} {
 		if err := os.MkdirAll(filepath.Join(root, "modules", name), 0o755); err != nil {
 			t.Fatal(err)
 		}

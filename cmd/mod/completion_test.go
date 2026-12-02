@@ -272,8 +272,8 @@ func TestInfoCmd_NoCompletionAfterFirstArg(t *testing.T) {
 	assert.Empty(t, completions, "should return empty completions after first arg for info command")
 }
 
-// A registry listing can hold any directory or index entry; a newline in one
-// would add a completion candidate, so only valid module names are offered.
+// A registry listing can hold any directory or index entry, control characters
+// included; only valid module names are offered.
 func TestAddCmd_CompletesOnlyValidModuleNames(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"rules_go", "rules_g\x1b[o", "Rules_java", "rules_go\nrules_evil"} {

@@ -46,7 +46,7 @@ func completeModulesFromRegistry(prefix string) ([]string, cobra.ShellCompDirect
 	prefixLower := strings.ToLower(prefix)
 	for _, name := range modules {
 		if coord.ValidateModuleName(name) != nil {
-			continue // a listing can hold anything; a newline would add a candidate
+			continue // a listing can hold anything, control characters included
 		}
 		if prefix == "" || strings.HasPrefix(strings.ToLower(name), prefixLower) {
 			completions = append(completions, name)
