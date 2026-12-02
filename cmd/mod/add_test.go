@@ -450,7 +450,7 @@ func TestAddCmd_RequiresVersionMessage(t *testing.T) {
 }
 
 func TestTestsCannotReachTheInternet(t *testing.T) {
-	_, err := http.Get("https://bcr.bazel.build/") //nolint:noctx,bodyclose // the request never leaves
+	_, err := http.Get("https://bcr.bazel.build/") //nolint:bodyclose // the request never leaves
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "test network guard: connection to bcr.bazel.build:443 refused")
 }

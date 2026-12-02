@@ -138,7 +138,7 @@ func TestBlockExternalNetwork(t *testing.T) {
 	_ = resp.Body.Close()
 
 	for _, target := range []string{"https://bcr.bazel.build/", "http://93.184.216.34/", "http://[2606:2800:220:1::1]/"} {
-		_, err = http.Get(target) //nolint:noctx,bodyclose // the request never leaves
+		_, err = http.Get(target) //nolint:bodyclose // the request never leaves
 		if err == nil || !strings.Contains(err.Error(), "test network guard: connection to ") || !strings.Contains(err.Error(), "refused; tests may only reach loopback") {
 			t.Errorf("Get(%q) error = %v, want a test network guard refusal", target, err)
 		}
