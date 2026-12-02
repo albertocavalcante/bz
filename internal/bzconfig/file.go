@@ -114,7 +114,7 @@ const (
 	maxUnknownWarnings = 10 // unknown keys reported per file
 )
 
-// removedKeys were documented in earlier releases but never applied.
+// removedKeys were documented but never applied.
 var removedKeys = map[string]bool{"network.timeout": true, "network.fallback_registries": true, "cache.ttl": true}
 
 // schemaKeys lists every table and dotted key fileSchema accepts.
