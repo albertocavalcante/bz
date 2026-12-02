@@ -59,6 +59,19 @@ func TestEdits_NonLiteralVersion(t *testing.T) {
 	assert.Equal(t, "bazel_dep(name = \"b\", version = \"1\")\n", string(got))
 }
 
+// A name that is not a string literal is reported where it is in the input,
+// instead of the edit blaming its own result.
+func TestEdits_NonLiteralName(t *testing.T) {
+	t.Parallel()
+	const src = "bazel_dep(name = NAME, version = \"1\")\nbazel_dep(name = \"b\", version = \"1\")\n"
+	const want = "MODULE.bazel:1:18: bazel_dep has a name that is not a string literal"
+
+	_, _, err := setDepVersion([]byte(src), VersionEdit{Name: "b", Version: "2"})
+	assert.EqualError(t, err, want)
+	_, _, err = RemoveDeps([]byte(src), []string{"b"})
+	assert.EqualError(t, err, want)
+}
+
 func TestLoad_GarbageIsAnError(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ name, content string }{
@@ -120,6 +133,16 @@ func TestRemoveDeps_TrailingCommentAtEndOfFile(t *testing.T) {
 			name: "crlf line endings",
 			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\") # why\r\n",
 			want: "bazel_dep(name = \"x\", version = \"1\")\r\n",
+		},
+		{
+			// A lone \r is whitespace, not a line end, to buildtools
+			// (build/lex.go:347 at the version in go.mod) and to Bazel's
+			// Starlark lexer (Lexer.java:824-827 at 9.3.3), so the line
+			// does not end there and only the call is removed. The \r then
+			// goes with the missing final newline.
+			name: "lone carriage return at end of file",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\nbazel_dep(name = \"y\", version = \"2\") # why\r",
+			want: "bazel_dep(name = \"x\", version = \"1\")\n # why",
 		},
 	}
 	for _, tt := range tests {

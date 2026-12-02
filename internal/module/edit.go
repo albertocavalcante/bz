@@ -68,9 +68,10 @@ type depStmt struct {
 }
 
 // findDeps parses src with buildtools and returns every top-level
-// bazel_dep() call whose name argument is a string literal. Spans come from
-// the real syntax tree, so strings and comments containing parentheses are
-// handled correctly.
+// bazel_dep() call that has a name argument. A name that is not a string
+// literal is an error, since no edit can tell which module that call declares.
+// Spans come from the real syntax tree, so strings and comments containing
+// parentheses are handled correctly.
 func findDeps(src []byte) ([]depStmt, error) {
 	f, err := build.ParseModule("MODULE.bazel", src)
 	if err != nil {
@@ -101,10 +102,12 @@ func findDeps(src []byte) ([]depStmt, error) {
 			switch key.Name {
 			case "name":
 				d.nameArgs++
-				if val != nil {
-					d.name = val.Value
-					haveName = true
+				if val == nil {
+					p, _ := as.RHS.Span()
+					return nil, fmt.Errorf("MODULE.bazel:%d:%d: bazel_dep has a name that is not a string literal", p.Line, p.LineRune)
 				}
+				d.name = val.Value
+				haveName = true
 			case "version":
 				d.versionArgs++
 				if val != nil {
