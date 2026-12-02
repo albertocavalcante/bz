@@ -93,7 +93,7 @@ func TestRemoveDeps(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, removed, err := RemoveDeps([]byte(tt.in), tt.names)
+			got, removed, err := RemoveDeps("MODULE.bazel", []byte(tt.in), tt.names)
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tt.names, removed)
 			assert.Equal(t, tt.want, string(got))
@@ -103,14 +103,14 @@ func TestRemoveDeps(t *testing.T) {
 
 func TestRemoveDeps_UnparsableInput(t *testing.T) {
 	t.Parallel()
-	_, _, err := RemoveDeps([]byte("bazel_dep(name = \"x\"\n"), []string{"x"})
+	_, _, err := RemoveDeps("MODULE.bazel", []byte("bazel_dep(name = \"x\"\n"), []string{"x"})
 	require.Error(t, err)
 }
 
 func TestRemoveDeps_UnlocatedNameIsError(t *testing.T) {
 	t.Parallel()
 	in := "bazel_dep(name = \"y\", version = \"2\")\n"
-	out, removed, err := RemoveDeps([]byte(in), []string{"y", "nope"})
+	out, removed, err := RemoveDeps("MODULE.bazel", []byte(in), []string{"y", "nope"})
 	require.ErrorIs(t, err, ErrDepNotFound)
 	assert.EqualError(t, err, "bazel_dep not found: nope")
 	assert.Nil(t, out)
