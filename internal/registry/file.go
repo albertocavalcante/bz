@@ -106,7 +106,7 @@ func (r *FileRegistry) GetModuleBazel(ctx context.Context, module, version strin
 	}
 
 	// Then check for version
-	data, err := r.readFile(ModuleBazelPath(module, version))
+	data, err := r.readFile(moduleBazelPathFor(ctx, module, version))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrVersionNotFound
@@ -132,7 +132,7 @@ func (r *FileRegistry) GetSource(ctx context.Context, module, version string) ([
 	}
 
 	// Then check for version
-	data, err := r.readFile(SourcePath(module, version))
+	data, err := r.readFile(sourcePathFor(ctx, module, version))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrVersionNotFound
@@ -144,8 +144,8 @@ func (r *FileRegistry) GetSource(ctx context.Context, module, version string) ([
 }
 
 // GetVersionFile reads a bounded auxiliary file from the version directory.
-func (r *FileRegistry) GetVersionFile(_ context.Context, module, version, name string) ([]byte, error) {
-	rel, err := versionFilePath(module, version, name)
+func (r *FileRegistry) GetVersionFile(ctx context.Context, module, version, name string) ([]byte, error) {
+	rel, err := versionFilePath(ctx, module, version, name)
 	if err != nil {
 		return nil, err
 	}

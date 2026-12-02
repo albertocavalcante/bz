@@ -104,6 +104,24 @@ func HasVersion(versions []string, version string) bool {
 	return false
 }
 
+type literalVersionsKey struct{}
+
+// WithLiteralVersions returns a context that makes registry reads address a
+// version directory by the exact name given instead of the normalized form.
+// A mirror copies a registry as it is, so it must read "1.1.0+abc" from the
+// directory of that name, while Bazel-semantic lookups use NormalizeVersion.
+func WithLiteralVersions(ctx context.Context) context.Context {
+	return context.WithValue(ctx, literalVersionsKey{}, true)
+}
+
+// versionDir returns the directory name to read version from.
+func versionDir(ctx context.Context, version string) string {
+	if literal, _ := ctx.Value(literalVersionsKey{}).(bool); literal {
+		return version
+	}
+	return NormalizeVersion(version)
+}
+
 // ModuleBazelPath returns the path to MODULE.bazel: modules/<name>/<version>/MODULE.bazel
 func ModuleBazelPath(name, version string) string {
 	return path.Join(ModulesDir, name, NormalizeVersion(version), ModuleBazelFile)
@@ -112,6 +130,14 @@ func ModuleBazelPath(name, version string) string {
 // SourcePath returns the path to source.json: modules/<name>/<version>/source.json
 func SourcePath(name, version string) string {
 	return path.Join(ModulesDir, name, NormalizeVersion(version), SourceFile)
+}
+
+func moduleBazelPathFor(ctx context.Context, name, version string) string {
+	return path.Join(ModulesDir, name, versionDir(ctx, version), ModuleBazelFile)
+}
+
+func sourcePathFor(ctx context.Context, name, version string) string {
+	return path.Join(ModulesDir, name, versionDir(ctx, version), SourceFile)
 }
 
 // ModulesIndexPath returns the path to the optional modules index: modules/index.json
@@ -153,11 +179,11 @@ type VersionFileGetter interface {
 	GetVersionFile(ctx context.Context, module, version, name string) ([]byte, error)
 }
 
-func versionFilePath(module, version, name string) (string, error) {
+func versionFilePath(ctx context.Context, module, version, name string) (string, error) {
 	if err := coord.Validate(module, version); err != nil {
 		return "", err
 	}
-	relative := module + "/" + NormalizeVersion(version) + "/" + name
+	relative := module + "/" + versionDir(ctx, version) + "/" + name
 	if err := coord.ValidateRegistryPath(relative); err != nil {
 		return "", err
 	}

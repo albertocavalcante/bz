@@ -1037,3 +1037,16 @@ func TestChosenUpgrade_RegistryIsShownWithoutSecrets(t *testing.T) {
 		`note: registry "https://xxxxx@registry.example/bcr"`+"\n"+
 		"help: the nearest newer versions it has are 0.50.1")
 }
+
+// foo@1.1 is available when the registry lists 1.1+a: build metadata does not
+// make a different version.
+func TestChosenUpgrade_MatchesVersionsIgnoringBuildMetadata(t *testing.T) {
+	meta := &registry.Metadata{Versions: []string{"1.0", "1.1+a"}, YankedVersions: map[string]string{"1.1+a": "broken"}}
+	_, _, err := chosenUpgrade("foo", "1.0", "1.1", "MODULE.bazel:1:1", meta)
+	require.ErrorContains(t, err, "the registry yanked it: broken")
+
+	meta.YankedVersions = nil
+	latest, _, err := chosenUpgrade("foo", "1.0", "1.1", "MODULE.bazel:1:1", meta)
+	require.NoError(t, err)
+	assert.Equal(t, "1.1", latest)
+}
