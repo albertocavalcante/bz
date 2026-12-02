@@ -12,6 +12,7 @@ import (
 
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
+	"github.com/albertocavalcante/go-bzlmod/graph"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/display"
@@ -288,4 +289,22 @@ func TestYankedNote(t *testing.T) {
 
 	result.Modules = nil
 	assert.Empty(t, result.YankedNote())
+}
+
+// RegistryModules lists the MODULE.bazel files read from the resolver's own
+// registry, and nothing probed and missing, from another registry, or other
+// than a module file.
+func TestRegistryModules(t *testing.T) {
+	hash := "0123"
+	result := &Result{resolverURL: "file:///reg/", ResolutionList: &gobzlmod.ResolutionList{RegistryFileHashes: map[string]*string{
+		"file:///reg/modules/b/2.0/MODULE.bazel":           &hash,
+		"file:///reg/modules/a/1.0/MODULE.bazel":           &hash,
+		"file:///reg/modules/a/1.0/source.json":            &hash,
+		"file:///reg/modules/c/1.0/MODULE.bazel":           nil,
+		"file:///reg/bazel_registry.json":                  &hash,
+		"https://other.example/modules/d/1.0/MODULE.bazel": &hash,
+		"file:///registry/modules/e/1.0/MODULE.bazel":      &hash,
+	}}}
+
+	assert.Equal(t, []graph.ModuleKey{{Name: "a", Version: "1.0"}, {Name: "b", Version: "2.0"}}, result.RegistryModules())
 }

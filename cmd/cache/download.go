@@ -20,6 +20,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/resolve"
 	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
@@ -36,8 +37,13 @@ var downloadCmd = &cobra.Command{
 	Short: "Download modules to local cache",
 	Long: `Downloads modules and their transitive dependencies to the local cache.
 
-If no modules are specified, downloads all dependencies from MODULE.bazel
-in the current directory (or parent directories).
+If no modules are specified, resolves MODULE.bazel in the current directory
+(or a parent) as bz mod graph does and downloads every module file that
+resolution reads from the registry: what offline graph, why and sbom read.
+Your module's dev_dependency modules are included, and so are the modules
+Bazel's built-in bazel_tools requires when bz knows the Bazel release
+(USE_BAZEL_VERSION or .bazelversion). A module an override takes from
+elsewhere is skipped.
 
 Use --all to download ALL modules from the registry (warning: this can be very large).
 
@@ -66,9 +72,9 @@ type downloadResult struct {
 	Modules    []string `json:"modules"`
 	Errors     []string `json:"errors,omitempty"`
 	CacheDir   string   `json:"cache_dir"`
-	// Overridden lists root dependencies that an override takes from
-	// somewhere other than the registry, as "name (kind)". They are neither
-	// downloaded nor counted as failures.
+	// Overridden lists, as "name (kind)", the resolved modules that an
+	// override takes from somewhere other than the registry downloaded from.
+	// They are neither downloaded nor counted as failures.
 	Overridden []string `json:"overridden,omitempty"`
 }
 
@@ -174,25 +180,47 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			}
 			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: version})
 		}
+		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
+			return err
+		}
+		modulesToDownload = resolveTransitiveDeps(ctx, reg, modulesToDownload)
 	} else {
-		// No args - read from MODULE.bazel
+		// No args: every module file an offline resolution of MODULE.bazel
+		// reads from this registry.
 		f, err := module.FindAndLoad()
 		if err != nil {
 			return fmt.Errorf("failed to load MODULE.bazel: %w", err)
 		}
-
-		for _, dep := range f.Deps {
-			name := dep.Name.String()
-			version := dep.VersionArg.Value
-			fetchVersion, fetch, ov, _ := f.RootFetch(name, version)
-			if !fetch {
-				overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
-				if !downloadJSON {
-					fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(version))
-				}
+		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
+			return err
+		}
+		resolved, err := resolve.Run(ctx, f, resolve.Options{
+			Command:          "cache download",
+			RegistryURL:      registryURL,
+			ExplicitRegistry: cmd.Flags().Changed("registry") || cli.GetRegistry() != "",
+			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
+				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
+			IncludeDev: true,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(cmd.ErrOrStderr(), resolved.BazelNote)
+		for _, key := range resolved.RegistryModules() {
+			modulesToDownload = append(modulesToDownload, moduleVersion{name: key.Name, version: key.Version})
+		}
+		seen := make(map[string]bool)
+		for i := range resolved.Modules {
+			name := resolved.Modules[i].Name
+			ov, ok := f.VersionOverride(name)
+			if !ok || ov.FromDefaultRegistry() || seen[name] {
 				continue
 			}
-			modulesToDownload = append(modulesToDownload, moduleVersion{name: name, version: fetchVersion})
+			seen[name] = true
+			overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
+			if !downloadJSON {
+				fmt.Fprintf(out, "Skipping %s: overridden (%s) at %s; %s\n", name, ov.Kind(), ov.Location(filepath.Base(f.Path)), downloadSkipReason(ov))
+			}
 		}
 
 		if len(modulesToDownload) == 0 {
@@ -200,9 +228,9 @@ func runDownload(cmd *cobra.Command, args []string) error {
 				return printDownloadJSON(out, downloadResult{Modules: []string{}, CacheDir: cacheDir, Overridden: overridden})
 			}
 			if len(overridden) > 0 {
-				what := fmt.Sprintf("all %d dependencies are", len(overridden))
+				what := fmt.Sprintf("all %d modules are", len(overridden))
 				if len(overridden) == 1 {
-					what = "the only dependency is"
+					what = "the only module is"
 				}
 				fmt.Fprintf(out, "Nothing to download: %s overridden\n", what)
 				return nil
@@ -210,13 +238,6 @@ func runDownload(cmd *cobra.Command, args []string) error {
 			fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
 			return nil
 		}
-	}
-
-	if !downloadAll {
-		if err := cmdutil.CheckRegistryNetwork("cache download", reg); err != nil {
-			return err
-		}
-		modulesToDownload = resolveTransitiveDeps(ctx, reg, modulesToDownload)
 	}
 
 	// Download modules
@@ -263,12 +284,13 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// downloadSkipReason says why module.File.RootFetch skipped a root dependency.
-func downloadSkipReason(version string) string {
-	if version == "" {
-		return "it has no bazel_dep version and the override supplies the module"
+// downloadSkipReason says why the cache does not get a module with this
+// override.
+func downloadSkipReason(ov module.Override) string {
+	if ov.Registry != "" {
+		return "the override names another registry, and the cache holds only the modules of the one it downloads from"
 	}
-	return "the override names its own registry, which bz does not query"
+	return "its source does not come from a registry"
 }
 
 // moduleVersion represents a module name and version pair.
