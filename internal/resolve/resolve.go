@@ -219,8 +219,10 @@ func uncachedToolModules(f *module.File, cacheDir, bazelVersion string) []string
 // served from the cache; an explicit remote registry is refused, because
 // cache entries do not record which registry they came from.
 func resolverRegistry(command string, explicit bool, reg registry.Registry, registryURL string) (resolverURL, cacheDir string, err error) {
-	if reg.Type() == registry.TypeFile {
-		path := strings.TrimPrefix(registryURL, "file://")
+	if file, ok := reg.(*registry.FileRegistry); ok {
+		// registry.New parsed the URL: localhost, percent-escapes and, on
+		// Windows, a UNC host are already resolved to a path.
+		path := file.Root()
 		if _, err := os.Stat(path); err != nil {
 			return "", "", fmt.Errorf("registry %s: %w", registryURL, withoutPath(err))
 		}
@@ -247,7 +249,14 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 	return fileURL(dir), dir, nil
 }
 
+// fileURL is the file:// URL the resolver reads path from. A UNC path
+// \\server\share\dir, which registry.New makes only on Windows, becomes
+// file://server/share/dir, the form go-bzlmod and Bazel read as a share.
 func fileURL(path string) string {
+	if unc, ok := strings.CutPrefix(path, `\\`); ok {
+		host, rest, _ := strings.Cut(strings.ReplaceAll(unc, `\`, "/"), "/")
+		return (&url.URL{Scheme: "file", Host: host, Path: "/" + rest}).String()
+	}
 	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
 }
 

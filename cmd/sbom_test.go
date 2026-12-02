@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1414,5 +1415,29 @@ bazel_dep(name = "lib", version = "1.0")
 			assert.NotContains(t, err.Error(), "SECRET")
 			assert.Equal(t, tt.want("http://"+host, module), err.Error())
 		})
+	}
+}
+
+// A file registry URL reaches the resolver as the path bz parsed from it:
+// a percent-escaped space and a localhost host both work.
+func TestSBOMCmd_FileRegistryURLForms(t *testing.T) {
+	tmpDir := setupSBOMTest(t, "module(name = \"app\", version = \"1.0\")\n\nbazel_dep(name = \"lib\", version = \"1.0\")\n")
+	built := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
+	spaced := filepath.Join(tmpDir, "my registry")
+	require.NoError(t, os.Rename(built, spaced))
+	escaped := (&url.URL{Path: filepath.ToSlash(spaced)}).EscapedPath()
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
+
+	for _, registry := range []string{"file://" + escaped, "file://localhost" + escaped} {
+		resetSBOMFlags()
+		cli.Global.Registry = registry
+		var buf bytes.Buffer
+		sbomCmd.SetOut(&buf)
+
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}), registry)
+
+		packages, _ := spdxSummary(t, buf.Bytes())
+		assert.Len(t, packages, 2, registry)
 	}
 }
