@@ -2,7 +2,10 @@ package mod
 
 import (
 	"bytes"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,25 +40,31 @@ func setupStatsLicensesOverrides(t *testing.T) {
 	t.Cleanup(func() { statsJSON = false })
 }
 
-func TestStats_OverriddenRootDependenciesAreNotAnalyzed(t *testing.T) {
+// Overridden modules count as resolution leaves them: a registry override is
+// read from its registry, a version pin raises the module, and a git_override
+// counts as a module whose dependencies are unknown.
+func TestStats_CountsOverriddenModulesAsResolved(t *testing.T) {
 	setupStatsLicensesOverrides(t)
+	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"viareg": {Versions: []string{"1.0.0"}}})
+	root := strings.Replace(statsOverrideRoot, "https://example.com/reg", (&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String(), 1)
+	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(root), 0o644))
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
 	t.Cleanup(func() { statsCmd.SetOut(os.Stdout) })
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
 	assert.Equal(t, "\nDependency Statistics:\n"+
-		"  Direct dependencies:        5\n"+
-		"  Transitive dependencies:    1\n"+
-		"  Total modules:              4\n"+
-		"  Max depth:                  2\n"+
-		"  Dev dependencies:           0\n"+
-		"  Not analyzed (overridden):  forked (git), viareg (single_version_registry)\n", buf.String())
+		"  Direct dependencies:               5\n"+
+		"  Transitive dependencies:           1\n"+
+		"  Total modules:                     6\n"+
+		"  Max depth:                         2\n"+
+		"  Dev dependencies:                  0\n"+
+		"  Overridden, dependencies unknown:  forked (git)\n", buf.String())
 
 	buf.Reset()
 	statsJSON = true
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
-	assert.JSONEq(t, `{"direct_dependencies":5,"transitive_dependencies":1,"total_modules":4,"max_depth":2,"dev_dependencies":0,"overridden":["forked (git)","viareg (single_version_registry)"]}`, buf.String())
+	assert.JSONEq(t, `{"direct_dependencies":5,"transitive_dependencies":1,"total_modules":6,"max_depth":2,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
 }
 
 func TestLicenses_OverriddenRootDependenciesAreReportedApart(t *testing.T) {
@@ -127,7 +136,7 @@ func TestLicenses_AllowOverriddenAcceptsThemAndSaysHowMany(t *testing.T) {
 	assert.Contains(t, buf.String(), `"unknown_accepted": 0`)
 }
 
-func TestStatsAndLicenses_VersionlessOverridesFollowTheLookupRule(t *testing.T) {
+func TestStatsAndLicenses_VersionlessOverrides(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{
 		"multi":  {Versions: []string{"1.0.0"}, License: "MIT"},
 		"pinned": {Versions: []string{"2.0.0"}, License: "Apache-2.0", Deps: map[string][]string{"2.0.0": {"leaf@1.0.0"}}},
@@ -149,8 +158,9 @@ single_version_override(module_name = "pinned", version = "2.0.0")
 		statsJSON, licensesJSON = false, false
 	})
 
-	require.NoError(t, statsCmd.RunE(statsCmd, nil))
-	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":1,"total_modules":2,"max_depth":2,"dev_dependencies":0,"overridden":["multi (multiple_version)"]}`, buf.String())
+	// A multiple_version_override does not give a version, so Bazel rejects
+	// the versionless bazel_dep, and so does stats.
+	require.ErrorContains(t, statsCmd.RunE(statsCmd, nil), "bad bazel_dep on module 'multi' with no version")
 
 	buf.Reset()
 	licensesJSON = true
@@ -174,5 +184,5 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsJSON = false })
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
-	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":0,"max_depth":0,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
 }

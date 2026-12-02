@@ -400,12 +400,26 @@ Dependency Statistics:
   Dev dependencies:         2
 ```
 
-A root dependency whose override takes the module from somewhere other than
-the registry (`git_override`, `archive_override`, `local_path_override`, or an
-override that names a `registry`), or that has no known version, is listed as
-`Not analyzed (overridden)` (`"overridden": ["name (kind)"]` in JSON). It
-counts in the direct dependencies figure and is left out of the others. A
-`single_version_override` that sets `version` is analyzed at that version.
+The figures describe the graph [`bz mod graph`](#bz-mod-graph) shows: your
+`MODULE.bazel` resolved the way Bazel does, with minimal version selection and
+your overrides, so each module counts once per selected version. Your module's
+`dev_dependency` modules take part, as in Bazel. The modules Bazel's built-in
+`bazel_tools` requires take part only when bz knows the Bazel release
+(`USE_BAZEL_VERSION` or `.bazelversion`).
+
+| Figure | What it counts |
+|--------|----------------|
+| Direct dependencies | `bazel_dep` calls; one module under two repo names counts twice |
+| Transitive dependencies | Modules in the graph that your module does not depend on directly |
+| Total modules | Modules in the graph, as name and version pairs |
+| Max depth | The longest shortest path from your module |
+| Dev dependencies | `bazel_dep` calls with `dev_dependency = True` |
+
+A `git_override` or `archive_override` module is not fetched: it counts as a
+module, but its dependencies are unknown, so it is listed as
+`Overridden, dependencies unknown` (`"overridden": ["name (kind)"]` in JSON).
+A module the registry cannot serve, or a `bazel_dep` without a version that no
+override supplies, fails the command, as it fails Bazel.
 
 ### `bz mod why`
 
