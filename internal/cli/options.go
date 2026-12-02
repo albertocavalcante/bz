@@ -60,12 +60,21 @@ func IsColorEnabled() bool {
 // ConfigureLipgloss sets up lipgloss based on color settings. Call it after
 // parsing flags. colorAlways colors even when output is not a terminal, so it is
 // for a human piping to a pager, not for machine output (which never uses styles).
+// In auto mode the profile comes from terminal detection alone (is stdout a
+// terminal, what TERM and COLORTERM say). CLICOLOR and CLICOLOR_FORCE are not
+// read: NO_COLOR and --color are the only color switches.
 func ConfigureLipgloss() {
+	configureLipgloss(termenv.NewOutput(os.Stdout))
+}
+
+func configureLipgloss(out *termenv.Output) {
 	switch ColorMode(Global.Color, os.Getenv("NO_COLOR")) {
 	case colorNever:
 		lipgloss.SetColorProfile(termenv.Ascii)
 	case colorAlways:
 		lipgloss.SetColorProfile(termenv.ANSI256)
+	default:
+		lipgloss.SetColorProfile(out.ColorProfile())
 	}
 }
 

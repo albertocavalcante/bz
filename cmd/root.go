@@ -49,7 +49,7 @@ Environment Variables:
 		if err := cli.ValidateOfflineFlags(); err != nil {
 			return err
 		}
-		// Configure lipgloss color profile based on --no-color flag
+		// Configure lipgloss color profile based on --color and NO_COLOR
 		cli.ConfigureLipgloss()
 		return applyConfig(cmd)
 	},
