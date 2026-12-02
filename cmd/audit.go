@@ -67,7 +67,8 @@ with the reason.
 
 The Fixed In column is the record's lowest fixed version above the module's
 version, or - when the record names none that bz can compare in Bazel version
-order.
+order. A - is not "no fix": an ECOSYSTEM or GIT range can name a fix that bz
+cannot order.
 
 --suggest-fixes suggests per module the lowest non-yanked registry version
 that none of the reported vulnerabilities affect, compared in Bazel version
