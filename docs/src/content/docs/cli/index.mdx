@@ -754,21 +754,23 @@ bz doctor --json
 | `--json` | Output as JSON |
 
 **Checks performed:**
-- Bazel installation and version
+- Bazel installation and version. A `bazel` missing from `PATH` and a `bazel --version` that fails are reported separately, and a failure shows the last line of its output, such as Bazelisk rejecting the version in `.bazelversion`. With Bazelisk, `bazel --version` can download the selected Bazel release, so in offline mode doctor only locates `bazel` and does not run it. doctor sets `BAZELISK_SKIP_WRAPPER`, so Bazelisk never runs the workspace's `tools/bazel` wrapper; Bazelisk still downloads and runs the release that `.bazelversion` and `.bazeliskrc` select, and Bazel's packaged launcher (for example from apt) runs `tools/bazel` regardless.
 - bz configuration: the config files and `BZ_*` variables load without errors
-- MODULE.bazel file existence
-- .bazelversion file existence
+- MODULE.bazel, searched upward from the current directory like the other commands. Its directory is the workspace root for the next two checks.
+- `.bazelversion` in the workspace root. A missing or empty file is a warning: Bazelisk then uses the latest release.
 - Bzlmod enabled status (Bazel 7+ has it on by default)
 - Registry connectivity (skipped in offline mode or when the configuration is invalid)
+
+Warnings (`!`) do not count as issues; the command exits with code 1 only when a check fails. `--json` reports each check's status as `pass`, `fail`, `warn` or `skipped`, with `issue_count` and `warning_count`.
 
 **Example output:**
 ```
 Checking Bazel setup...
 
-✓ Bazel installed (7.0.0)
+✓ Bazel installed (7.4.1)
 ✓ Configuration loaded
-✓ MODULE.bazel found
-✓ .bazelversion found (7.0.0)
+✓ MODULE.bazel found (/home/me/project/MODULE.bazel)
+✓ .bazelversion found (7.4.1)
 ✓ Bzlmod enabled (default in Bazel 7+)
 ✓ Registry reachable (bcr.bazel.build)
 

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,6 +20,8 @@ import (
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
+	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -25,6 +29,7 @@ import (
 const (
 	statusPass    = "pass"
 	statusFail    = "fail"
+	statusWarn    = "warn"
 	statusSkipped = "skipped"
 )
 
@@ -37,15 +42,25 @@ var defaultDoctorRegistryURL = registry.DefaultBCR
 
 // CommandRunner interface for running external commands (allows mocking in tests).
 type CommandRunner interface {
+	LookPath(name string) (string, error)
 	Run(ctx context.Context, name string, args ...string) (string, error)
 }
 
 // RealCommandRunner implements CommandRunner using os/exec.
 type RealCommandRunner struct{}
 
-// Run executes a command and returns its output.
+// LookPath finds an executable in PATH.
+func (r *RealCommandRunner) LookPath(name string) (string, error) {
+	return exec.LookPath(name)
+}
+
+// Run executes a command and returns its output. BAZELISK_SKIP_WRAPPER keeps
+// Bazelisk from running the workspace's tools/bazel script, which an untrusted
+// checkout controls; Bazelisk reads the environment before any .bazeliskrc
+// (bazelisk v1.31.0, core/core.go, maybeDelegateToWrapperFromDir).
 func (r *RealCommandRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "BAZELISK_SKIP_WRAPPER=1")
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }
@@ -56,15 +71,16 @@ var commandRunner CommandRunner = &RealCommandRunner{}
 // DoctorCheck represents the result of a single check.
 type DoctorCheck struct {
 	Name       string `json:"name"`
-	Status     string `json:"status"` // "pass" or "fail"
+	Status     string `json:"status"` // "pass", "fail", "warn" or "skipped"
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion,omitempty"`
 }
 
 // DoctorResult represents the complete doctor output.
 type DoctorResult struct {
-	Checks     []DoctorCheck `json:"checks"`
-	IssueCount int           `json:"issue_count"`
+	Checks       []DoctorCheck `json:"checks"`
+	IssueCount   int           `json:"issue_count"`
+	WarningCount int           `json:"warning_count"`
 }
 
 var doctorCmd = &cobra.Command{
@@ -74,10 +90,14 @@ var doctorCmd = &cobra.Command{
 suggestions for fixing any issues found.
 
 Checks performed:
-  - Bazel installation and version
+  - Bazel installation and version: "bazel --version", which Bazelisk may
+    answer by downloading the selected release (not run in offline mode).
+    Bazelisk never runs the workspace's tools/bazel wrapper; Bazel's packaged
+    launcher (for example from apt) still runs it.
   - bz configuration: the config files and BZ_* variables load
-  - MODULE.bazel file existence
-  - .bazelversion file existence
+  - MODULE.bazel, searched upward from the current directory; its directory
+    is the workspace root for the next checks
+  - .bazelversion in the workspace root (a warning when missing)
   - Bzlmod enabled status
   - Registry connectivity (skipped in offline mode or with an invalid
     configuration)
@@ -100,39 +120,33 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
-	checks := make([]DoctorCheck, 0, 6)
-	var bazelVersion string
-
 	// Print header (non-JSON only)
 	if !doctorJSON {
 		fmt.Fprintln(out, "Checking Bazel setup...")
 		fmt.Fprintln(out)
 	}
 
-	// 1. Check Bazel installation
-	check, version := checkBazelInstalled(ctx, out)
-	bazelVersion = version
-
-	// 2-6. Run remaining checks and combine into one append
-	checks = append(checks, check,
-		checkConfig(out),
-		checkModuleBazel(out),
-		checkBazelVersion(out),
-		checkBzlmodEnabled(out, bazelVersion),
+	bazelCheck, bazelVersion := checkBazelInstalled(ctx, out)
+	configCheck := checkConfig(out)
+	moduleCheck, root := checkModuleBazel(out)
+	versionFileCheck, _ := checkBazelVersion(out, root)
+	checks := []DoctorCheck{
+		bazelCheck,
+		configCheck,
+		moduleCheck,
+		versionFileCheck,
+		checkBzlmodEnabled(out, root, bazelVersion),
 		checkRegistryConnectivity(ctx, out),
-	)
-
-	// Count issues
-	issueCount := 0
-	for i := range checks {
-		if checks[i].Status == statusFail {
-			issueCount++
-		}
 	}
 
-	result := DoctorResult{
-		Checks:     checks,
-		IssueCount: issueCount,
+	result := DoctorResult{Checks: checks}
+	for i := range checks {
+		switch checks[i].Status {
+		case statusFail:
+			result.IssueCount++
+		case statusWarn:
+			result.WarningCount++
+		}
 	}
 
 	// Output results
@@ -171,106 +185,123 @@ func checkConfig(out io.Writer) DoctorCheck {
 	return check
 }
 
+// checkBazelInstalled tells a missing bazel apart from one that fails, and
+// shows why it failed: under Bazelisk an unknown .bazelversion makes
+// "bazel --version" fail although bazel is installed. In offline mode bazel is
+// not run, because Bazelisk can download the release it selects.
 func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, string) {
-	check := DoctorCheck{
-		Name: "bazel_installed",
-	}
+	check := DoctorCheck{Name: "bazel_installed"}
+	defer func() { printCheck(out, check) }()
 
-	output, err := commandRunner.Run(ctx, "bazel", "--version")
+	path, err := commandRunner.LookPath("bazel")
 	if err != nil {
 		check.Status = statusFail
 		check.Message = "Bazel not found in PATH"
-		check.Suggestion = "Install Bazel from https://bazel.build/install"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
+		check.Suggestion = "Install Bazelisk (https://github.com/bazelbuild/bazelisk), which provides the bazel command, or Bazel (https://bazel.build/install)"
+		return check, ""
+	}
+	if offline, err := cli.EffectivelyOffline(); err != nil || offline {
+		check.Status = statusSkipped
+		check.Message = fmt.Sprintf("Bazel found at %s (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)", bzconfig.DisplayPath(path))
+		return check, ""
+	}
+
+	output, err := commandRunner.Run(ctx, path, "--version")
+	if err != nil {
+		check.Status = statusFail
+		check.Message = "bazel --version failed: " + lastLine(output, err)
+		check.Suggestion = "Run 'bazel --version' to see the full error; with Bazelisk, check that .bazelversion names a Bazel release"
 		return check, ""
 	}
 
 	version, err := parseBazelVersion(output)
 	if err != nil {
 		check.Status = statusFail
-		check.Message = "Could not parse Bazel version"
+		check.Message = "Could not parse the Bazel version from: " + lastLine(output, nil)
 		check.Suggestion = "Run 'bazel --version' manually to check"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
 		return check, ""
 	}
 
 	check.Status = statusPass
 	check.Message = fmt.Sprintf("Bazel installed (%s)", version)
-	if !doctorJSON {
-		printCheckPass(out, check.Message)
-	}
 	return check, version
 }
 
-func checkModuleBazel(out io.Writer) DoctorCheck {
-	check := DoctorCheck{
-		Name: "module_bazel",
-	}
-
-	if _, err := os.Stat("MODULE.bazel"); os.IsNotExist(err) {
-		check.Status = statusFail
-		check.Message = "MODULE.bazel not found"
-		check.Suggestion = "Run 'bz tui' and press 'n' to create one (or use 'bz init')"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
+// lastLine returns the last non-empty line of a command's output for a
+// message, escaped, or the error when there is no output. Bazelisk logs
+// progress such as "Downloading ..." before the error that ends its output.
+func lastLine(output string, err error) string {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return display.Escape(line)
 		}
-		return check
 	}
-
-	check.Status = statusPass
-	check.Message = "MODULE.bazel found"
-	if !doctorJSON {
-		printCheckPass(out, check.Message)
+	if err != nil {
+		return display.Escape(err.Error())
 	}
-	return check
+	return "(no output)"
 }
 
-func checkBazelVersion(out io.Writer) DoctorCheck {
-	check := DoctorCheck{
-		Name: "bazelversion_file",
-	}
+// checkModuleBazel searches upward for MODULE.bazel, like the other commands,
+// and returns its directory as the workspace root ("." when there is none).
+func checkModuleBazel(out io.Writer) (DoctorCheck, string) {
+	check := DoctorCheck{Name: "module_bazel"}
+	defer func() { printCheck(out, check) }()
 
-	content, err := os.ReadFile(".bazelversion")
-	if os.IsNotExist(err) {
-		check.Status = statusFail
-		check.Message = ".bazelversion not found"
-		check.Suggestion = "Create .bazelversion with your Bazel version"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
-		return check
-	}
-
+	path, err := module.Find()
 	if err != nil {
 		check.Status = statusFail
-		check.Message = "Could not read .bazelversion"
-		check.Suggestion = "Check file permissions"
-		if !doctorJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
-		return check
+		check.Message = display.Escape(err.Error())
+		check.Suggestion = "Run 'bz init' to create one"
+		return check, "."
 	}
-
-	version := strings.TrimSpace(string(content))
 	check.Status = statusPass
-	check.Message = fmt.Sprintf(".bazelversion found (%s)", version)
-	if !doctorJSON {
-		printCheckPass(out, check.Message)
-	}
-	return check
+	check.Message = "MODULE.bazel found (" + bzconfig.DisplayPath(path) + ")"
+	return check, filepath.Dir(path)
 }
 
-func checkBzlmodEnabled(out io.Writer, bazelVersion string) DoctorCheck {
+// checkBazelVersion reads root/.bazelversion and returns the pinned version.
+// A missing file is only a warning: Bazelisk then uses the latest release.
+func checkBazelVersion(out io.Writer, root string) (DoctorCheck, string) {
+	check := DoctorCheck{Name: "bazelversion_file"}
+	defer func() { printCheck(out, check) }()
+
+	path := filepath.Join(root, ".bazelversion")
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		check.Status = statusWarn
+		check.Message = ".bazelversion not found in " + bzconfig.DisplayPath(root)
+		check.Suggestion = "Bazelisk uses the latest Bazel release without it; add .bazelversion to pin one"
+		return check, ""
+	}
+	if err != nil {
+		check.Status = statusFail
+		check.Message = "Could not read " + bzconfig.DisplayPath(path) + ": " + display.Escape(errors.Unwrap(err).Error())
+		check.Suggestion = "Check the file's permissions"
+		return check, ""
+	}
+
+	version, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
+	version = strings.TrimSpace(version)
+	if version == "" {
+		check.Status = statusWarn
+		check.Message = ".bazelversion is empty"
+		check.Suggestion = "Bazelisk uses the latest Bazel release; write a version such as 7.4.1 to pin one"
+		return check, ""
+	}
+	check.Status = statusPass
+	check.Message = fmt.Sprintf(".bazelversion found (%s)", display.Escape(version))
+	return check, version
+}
+
+func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 	check := DoctorCheck{
 		Name: "bzlmod_enabled",
 	}
 
 	// Check if .bazelrc exists and contains --enable_bzlmod
-	bazelrcContent, err := os.ReadFile(".bazelrc")
+	bazelrcContent, err := os.ReadFile(filepath.Join(root, ".bazelrc"))
 	if err == nil {
 		// Check for --enable_bzlmod in .bazelrc
 		if strings.Contains(string(bazelrcContent), "--enable_bzlmod") {
@@ -404,6 +435,26 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 	return check
 }
 
+// printCheck prints a check in text mode.
+func printCheck(out io.Writer, check DoctorCheck) {
+	if doctorJSON {
+		return
+	}
+	switch check.Status {
+	case statusPass:
+		printCheckPass(out, check.Message)
+	case statusSkipped:
+		printCheckSkipped(out, check.Message)
+	case statusWarn:
+		fmt.Fprintf(out, "%s %s\n", cli.Warning("!"), check.Message)
+		if check.Suggestion != "" {
+			fmt.Fprintf(out, "  %s %s\n", suggestionArrow(), check.Suggestion)
+		}
+	default:
+		printCheckFail(out, check.Message, check.Suggestion)
+	}
+}
+
 func printCheckPass(out io.Writer, message string) {
 	fmt.Fprintf(out, "%s %s\n", passSymbol(), message)
 }
@@ -437,8 +488,12 @@ func suggestionArrow() string {
 
 func printDoctorText(out io.Writer, result DoctorResult) error {
 	fmt.Fprintln(out)
-	if result.IssueCount == 0 {
+	if result.IssueCount == 0 && result.WarningCount == 0 {
 		fmt.Fprintln(out, cli.Success("All checks passed!"))
+		return nil
+	}
+	if result.IssueCount == 0 {
+		fmt.Fprintln(out, cli.Success("No issues found ("+countNoun(result.WarningCount, "warning")+")"))
 		return nil
 	}
 
@@ -459,10 +514,14 @@ func printDoctorJSON(out io.Writer, result DoctorResult) error {
 
 // issuesFoundMessage returns the singular or plural "N issue(s) found" text.
 func issuesFoundMessage(n int) string {
+	return countNoun(n, "issue") + " found"
+}
+
+func countNoun(n int, noun string) string {
 	if n == 1 {
-		return "1 issue found"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d issues found", n)
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // parseBazelVersion extracts the version from bazel --version output.
