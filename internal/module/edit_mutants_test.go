@@ -134,6 +134,11 @@ func TestRemoveDeps_TrailingCommentAtEndOfFile(t *testing.T) {
 			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\") # why\r\n",
 			want: "bazel_dep(name = \"x\", version = \"1\")\r\n",
 		},
+		{
+			name: "crlf line endings, no final newline",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\")",
+			want: "bazel_dep(name = \"x\", version = \"1\")",
+		},
 		// To buildtools (build/lex.go) and Bazel's Lexer.java a line ends
 		// only at \n: a \r is whitespace and a comment runs to the \n.
 		{
