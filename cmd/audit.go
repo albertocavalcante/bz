@@ -33,6 +33,13 @@ var (
 // the client is built when an audit runs, so nothing is created at package init.
 var osvClient osv.Client
 
+func auditOSVClient() osv.Client {
+	if osvClient != nil {
+		return osvClient
+	}
+	return osv.NewClient()
+}
+
 var auditCmd = &cobra.Command{
 	Use:   "audit",
 	Short: "Scan direct dependencies for known vulnerabilities in OSV",
@@ -227,10 +234,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	var fixes []AuditFix
 	summary := AuditSummary{Scope: auditScope, Ecosystem: ecosystem, Total: len(f.Deps)}
 
-	osvAPI := osvClient
-	if osvAPI == nil {
-		osvAPI = osv.NewClient()
-	}
+	osvAPI := auditOSVClient()
 
 	for _, dep := range f.Deps {
 		cov := planQuery(ctx, f, reg, ecosystem, dep.Name.String(), dep.Version.String())
