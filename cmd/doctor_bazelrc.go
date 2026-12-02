@@ -220,14 +220,16 @@ func (r *rcReader) evaluate(platform string) (bzlmodSetting, error) {
 func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int]string, error) {
 	var seq []rcOption
 	undefined := map[int]string{}
+	byCommand := map[string][]rcOption{}
+	for _, o := range r.opts {
+		byCommand[o.command] = append(byCommand[o.command], o)
+	}
 	var emit func(o rcOption, chain []string, via string) error
 	expand := func(name string, chain []string, via string) error {
 		for _, command := range rcCommands {
-			for _, o := range r.opts {
-				if o.command == command+":"+name {
-					if err := emit(o, chain, via); err != nil {
-						return err
-					}
+			for _, o := range byCommand[command+":"+name] {
+				if err := emit(o, chain, via); err != nil {
+					return err
 				}
 			}
 		}
@@ -247,12 +249,15 @@ func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int
 				return err
 			}
 		}
-		if !strings.HasPrefix(o.word, "--config") {
-			return nil
-		}
-		name, ok := strings.CutPrefix(o.word, "--config=")
-		if !ok {
-			return fmt.Errorf("%s: config %s uses %s without =value, which Bazel rejects in a config definition; write --config=<name>", o.where, display.Escape(chain[len(chain)-1]), display.Escape(o.word))
+		name, isConfig := strings.CutPrefix(o.word, "--config=")
+		switch {
+		case isConfig:
+		case o.word != "--config":
+			return nil // another option, such as --configure
+		case len(chain) == 0:
+			return fmt.Errorf("%s: --config needs a value", o.where)
+		default:
+			return fmt.Errorf("%s: config %s uses --config without =value, which Bazel rejects in a config definition; write --config=<name>", o.where, display.Escape(chain[len(chain)-1]))
 		}
 		for _, c := range chain {
 			if c == name {
@@ -269,11 +274,9 @@ func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int
 		return expand(name, append(chain[:len(chain):len(chain)], name), via)
 	}
 	for _, command := range rcCommands {
-		for _, o := range r.opts {
-			if o.command == command {
-				if err := emit(o, nil, ""); err != nil {
-					return nil, nil, err
-				}
+		for _, o := range byCommand[command] {
+			if err := emit(o, nil, ""); err != nil {
+				return nil, nil, err
 			}
 		}
 	}

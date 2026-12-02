@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadBzlmodSetting(t *testing.T) {
@@ -143,6 +144,8 @@ func TestReadBzlmodSetting_Configs(t *testing.T) {
 		{"two words in a definition", map[string]string{".bazelrc": "build:a --config b\nbuild:b --noenable_bzlmod\nbuild --config=a"}, "linux",
 			"error: .bazelrc:1: config a uses --config without =value, which Bazel rejects in a config definition; write --config=<name>"},
 		{"undefined before the decision", map[string]string{".bazelrc": "build --config=ci\nbuild --enable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
+		{"bare --config at the end of a line", map[string]string{".bazelrc": "build --enable_bzlmod --config"}, "linux", "error: .bazelrc:1: --config needs a value"},
+		{"option that starts with --config", map[string]string{".bazelrc": "common --configure\ncommon --enable_bzlmod"}, "linux", "enabled by .bazelrc:2"},
 		{"platform config", map[string]string{".bazelrc": "common --enable_platform_specific_config\ncommon:linux --noenable_bzlmod\ncommon:macos --enable_bzlmod"}, "linux",
 			"disabled by .bazelrc:2 (through --enable_platform_specific_config at .bazelrc:1)"},
 		{"platform config on another host", map[string]string{".bazelrc": "common --enable_platform_specific_config\ncommon:linux --noenable_bzlmod\ncommon:macos --enable_bzlmod"}, "macos",
@@ -176,6 +179,33 @@ func TestReadBzlmodSetting_Configs(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Expansion looks up each config's options instead of scanning every option,
+// so a large file with deep configs stays fast. Scanning made this case take
+// minutes.
+func TestReadBzlmodSetting_LargeFileIsFast(t *testing.T) {
+	t.Parallel()
+	rc := "build:c0 --enable_bzlmod\n"
+	for k := 1; k <= 15; k++ {
+		rc += fmt.Sprintf("build:c%d --config=c%d --config=c%d\n", k, k-1, k-1)
+	}
+	rc += "build --config=c15\n"
+	rc += "test" + strings.Repeat(" --jobs=1", 90_000) + "\n" // about 800 KB that never applies
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".bazelrc"), []byte(rc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	s, err := readBzlmodSetting(root, "linux")
+	elapsed := time.Since(start)
+	if err != nil || !s.set || !s.enabled || s.where != ".bazelrc:1 (through --config=c15 at .bazelrc:17)" {
+		t.Fatalf("readBzlmodSetting() = %+v, %v; want enabled by .bazelrc:1 through --config=c15", s, err)
+	}
+	if elapsed > 5*time.Second {
+		t.Errorf("readBzlmodSetting() took %v, want under 5s", elapsed)
 	}
 }
 
