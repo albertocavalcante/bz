@@ -111,7 +111,6 @@ func resetSBOMFlags() {
 	sbomAllowYanked = nil
 	sbomFormat = "spdx"
 	sbomOutput = ""
-	sbomIncludeTransitive = true
 	sbomDevDeps = "exclude"
 	sbomBazelVersion = ""
 	cli.Global.Registry = ""
@@ -258,7 +257,6 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	resetSBOMFlags()
 	sbomFormat = "spdx"
-	sbomIncludeTransitive = true
 
 	oldRegistry := cli.Global.Registry
 	cli.Global.Registry = registryDir
@@ -283,58 +281,6 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		}
 	}
 	assert.True(t, foundPlatforms, "should include transitive dependency 'platforms'")
-}
-
-func TestSBOMCmd_ExcludeTransitiveDeps(t *testing.T) {
-	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.50.1")
-`)
-
-	// rules_go depends on platforms
-	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{
-		"rules_go": {
-			versions: []string{"0.50.1"},
-			deps: map[string][]sbomDepInfo{
-				"0.50.1": {{name: "platforms", version: "0.0.10"}},
-			},
-		},
-		"platforms": {
-			versions: []string{"0.0.10"},
-			deps:     map[string][]sbomDepInfo{},
-		},
-	})
-
-	resetSBOMFlags()
-	sbomFormat = "spdx"
-	sbomIncludeTransitive = false
-
-	oldRegistry := cli.Global.Registry
-	cli.Global.Registry = registryDir
-	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
-
-	var buf bytes.Buffer
-	sbomCmd.SetOut(&buf)
-	t.Cleanup(func() { sbomCmd.SetOut(os.Stdout) })
-
-	err := sbomCmd.RunE(sbomCmd, []string{})
-	require.NoError(t, err)
-
-	var spdx sbom.SPDXDocument
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &spdx))
-
-	// Should only include direct deps, not transitive
-	var foundRulesGo, foundPlatforms bool
-	for _, pkg := range spdx.Packages {
-		if pkg.Name == "rules_go" {
-			foundRulesGo = true
-		}
-		if pkg.Name == "platforms" {
-			foundPlatforms = true
-		}
-	}
-	assert.True(t, foundRulesGo, "should include direct dependency 'rules_go'")
-	assert.False(t, foundPlatforms, "should NOT include transitive dependency 'platforms' when --include-transitive=false")
 }
 
 func TestSBOMCmd_OutputToFile(t *testing.T) {
@@ -469,7 +415,6 @@ bazel_dep(name = "mod_a", version = "1.0.0")
 
 	resetSBOMFlags()
 	sbomFormat = "spdx"
-	sbomIncludeTransitive = true
 
 	oldRegistry := cli.Global.Registry
 	cli.Global.Registry = registryDir
@@ -791,16 +736,6 @@ func TestSBOMCmd_ResolvedPackageSet(t *testing.T) {
 				"lib_y@2.0.0 DEPENDS_ON base@1.1",
 				"rules_x@1.0.0 DEPENDS_ON base@1.1",
 				"rules_x@1.0.0 DEPENDS_ON lib_y@2.0.0",
-			},
-		},
-		{
-			name:     "direct only",
-			flags:    func() { sbomIncludeTransitive = false },
-			packages: []string{"my_module@1.0.0 NOASSERTION", loc("lib_y", "2.0.0"), loc("rules_x", "1.0.0")},
-			relationships: []string{
-				"DOCUMENT DESCRIBES my_module@1.0.0",
-				"my_module@1.0.0 DEPENDS_ON lib_y@2.0.0",
-				"my_module@1.0.0 DEPENDS_ON rules_x@1.0.0",
 			},
 		},
 		{
@@ -1530,4 +1465,18 @@ func TestSBOMCmd_YankedVersions(t *testing.T) {
 	t.Setenv(resolve.AllowYankedEnv, "")
 	_, _, err = run("spdx", "lib")
 	require.EqualError(t, err, "parsing command line flag --allow-yanked-versions=lib failed, module versions must be of the form '<module name>@<version>'")
+}
+
+func TestSBOMCmd_IncludeTransitiveRemoved(t *testing.T) {
+	for _, arg := range []string{"--include-transitive", "--include-transitive=false"} {
+		t.Run(arg, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, "sbom", arg)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Equal(t, "Error: unknown flag: "+strings.SplitN(arg, "=", 2)[0]+
+				"\nhelp: --include-transitive was removed: an SBOM always lists the full resolved graph\n"+
+				"Run 'bz sbom --help' for usage.\n", stderr)
+		})
+	}
 }

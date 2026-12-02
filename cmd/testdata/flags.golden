@@ -61,7 +61,6 @@ bz sbom | --allow-yanked-versions | stringArray | [] | Yanked versions to allow,
 bz sbom | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz sbom | --dev-dependencies | include|exclude | exclude | Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). Listed dev modules are not marked as such | 
 bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON) | 
-bz sbom | --include-transitive | bool | true | Include transitive dependencies | 
 bz sbom | --output | string |  | Output file path (default: stdout) | 
 bz tui | --headless | bool | false | Run in headless (non-interactive) mode | 
 bz version | --format | text|json | text | Output format | 

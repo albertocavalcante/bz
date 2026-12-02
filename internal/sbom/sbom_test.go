@@ -37,7 +37,6 @@ var goldenGraph = Graph{
 		{Name: "local", Version: "3.0", Registry: "/srv/registry"},
 		{Name: "my_app", Version: "0.9", Registry: bcr},
 	},
-	Transitive: true,
 }
 
 // yankedGraph has two versions their registry yanked that the user allowed:
@@ -48,15 +47,9 @@ var yankedGraph = Graph{
 		{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}, Yanked: true, YankReason: "broken \"release\"\nuse 1.1"},
 		{Name: "base", Version: "1.0", Registry: bcr, Yanked: true},
 	},
-	Transitive: true,
 }
 
 var goldenMeta = Meta{Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), ToolVersion: "1.4.0"}
-
-func directOnly(g Graph) Graph {
-	g.Transitive = false
-	return g
-}
 
 // goldenDocs builds each golden document; schema_test.go validates the same files.
 func goldenDocs(t *testing.T) map[string]any {
@@ -72,7 +65,6 @@ func goldenDocs(t *testing.T) map[string]any {
 		"spdx.json":             build(SPDX(goldenGraph, goldenMeta)),
 		"spdx-unnamed.json":     build(SPDX(Graph{}, Meta{Created: goldenMeta.Created, ToolVersion: "dev"})),
 		"cyclonedx.json":        build(CycloneDX(goldenGraph, goldenMeta)),
-		"cyclonedx-direct.json": build(CycloneDX(directOnly(goldenGraph), Meta{ToolVersion: "1.4.0"})),
 		"spdx-yanked.json":      build(SPDX(yankedGraph, goldenMeta)),
 		"cyclonedx-yanked.json": build(CycloneDX(yankedGraph, goldenMeta)),
 	}

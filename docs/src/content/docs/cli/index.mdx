@@ -649,7 +649,6 @@ Generate a Software Bill of Materials (SBOM) for your Bazel module.
 bz sbom                          # SPDX 2.3 JSON to stdout
 bz sbom --format=cyclonedx       # CycloneDX 1.4 JSON
 bz sbom --output=sbom.json       # write to file
-bz sbom --include-transitive=false
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 ```
 
@@ -657,7 +656,6 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 |------|-------------|
 | `--format` | SBOM format: `spdx` (SPDX 2.3 JSON, the default) or `cyclonedx` (CycloneDX 1.4 JSON) |
 | `--output` | Output file path (default: stdout) |
-| `--include-transitive` | Include transitive dependencies (default: true) |
 | `--dev-dependencies` | `include` or `exclude` (default `exclude`): whether your module's `dev_dependency` modules are listed. An SBOM lists what ships, so unlike `bz mod graph` it leaves them out by default; listed dev modules are not marked as such |
 | `--allow-yanked-versions` | Yanked versions to allow, as comma-separated `<module name>@<version>` or `all`; repeatable. Maps to Bazel's `--allow_yanked_versions`; `BZLMOD_ALLOW_YANKED_VERSIONS` is read too (default: none) |
 | `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: `USE_BAZEL_VERSION`, then the nearest `.bazeliskrc` or `~/.bazeliskrc`, then `.bazelversion`) |
