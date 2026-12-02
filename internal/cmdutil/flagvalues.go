@@ -19,6 +19,7 @@ type Enum struct {
 	values []string
 	def    string
 	target *string
+	hints  map[string]string
 }
 
 // NewEnum binds an Enum to target with default def ("" for no default).
@@ -29,6 +30,16 @@ func NewEnum(target *string, def string, values ...string) *Enum {
 
 // Values returns the accepted values.
 func (e *Enum) Values() []string { return e.values }
+
+// WithHints adds the help shown for particular invalid values, such as a
+// former name of a value.
+func (e *Enum) WithHints(hints map[string]string) *Enum {
+	e.hints = hints
+	return e
+}
+
+// Hint returns the help for an invalid value, or "".
+func (e *Enum) Hint(v string) string { return e.hints[v] }
 
 // String implements pflag.Value.
 func (e *Enum) String() string { return *e.target }
@@ -58,6 +69,18 @@ func (e *Enum) Complete(_ *cobra.Command, _ []string, _ string) ([]string, cobra
 func AddEnum(cmd *cobra.Command, fs *pflag.FlagSet, e *Enum, name, shorthand, usage string) error {
 	fs.VarP(e, name, shorthand, usage)
 	return cmd.RegisterFlagCompletionFunc(name, e.Complete)
+}
+
+// Output formats shared by the commands that print results.
+const (
+	FormatText = "text"
+	FormatJSON = "json"
+)
+
+// AddFormatFlag registers --format text|json on cmd, bound to target and
+// defaulting to text. Commands with other formats register their own Enum.
+func AddFormatFlag(cmd *cobra.Command, target *string) {
+	cobra.CheckErr(AddEnum(cmd, cmd.Flags(), NewEnum(target, FormatText, FormatText, FormatJSON), "format", "", "Output format"))
 }
 
 // JoinOr renders values as "a", "a or b" or "a, b or c".

@@ -41,7 +41,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	defer func() { registryFlag = oldRegistry }()
 
 	// Reset flags
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = false
 	licensesSummary = false
 	licensesAllow = ""
@@ -85,12 +85,12 @@ bazel_dep(name = "protobuf", version = "21.7")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = true
+	licensesFormat = "json"
 	licensesCheck = false
 	licensesSummary = false
 	licensesAllow = ""
 	licensesDeny = ""
-	defer func() { licensesJSON = false }()
+	defer func() { licensesFormat = "text" }()
 
 	var buf bytes.Buffer
 	licensesCmd.SetOut(&buf)
@@ -150,7 +150,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = true
 	licensesSummary = false
 	licensesAllow = ""
@@ -192,7 +192,7 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = true
 	licensesSummary = false
 	licensesAllow = ""
@@ -234,7 +234,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = true
 	licensesSummary = false
 	licensesAllow = "Apache-2.0,BSD-3-Clause,MIT"
@@ -276,7 +276,7 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = true
 	licensesSummary = false
 	licensesAllow = "Apache-2.0,BSD-3-Clause,MIT"
@@ -322,7 +322,7 @@ bazel_dep(name = "protobuf", version = "21.7")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = false
 	licensesSummary = true
 	licensesAllow = ""
@@ -364,7 +364,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = false
 	licensesSummary = false
 	licensesAllow = ""
@@ -391,7 +391,7 @@ func TestLicensesCmd_NoDeps(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = false
 	licensesSummary = false
 	licensesAllow = ""
@@ -413,7 +413,7 @@ func TestLicensesCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = false
 	licensesSummary = false
 
@@ -441,7 +441,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	licensesJSON = false
+	licensesFormat = "text"
 	licensesCheck = true
 	licensesSummary = false
 	licensesAllow = ""

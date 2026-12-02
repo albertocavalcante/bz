@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	statsJSON bool
+	statsFormat string
 )
 
 var statsCmd = &cobra.Command{
@@ -45,13 +45,13 @@ module the registry cannot serve fails the command, as it fails Bazel.
 
 Examples:
   bz mod stats
-  bz mod stats --json
+  bz mod stats --format=json
   bz mod stats --registry=/path/to/registry`,
 	RunE: runStats,
 }
 
 func configureStatsCmd() {
-	statsCmd.Flags().BoolVar(&statsJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(statsCmd, &statsFormat)
 	Cmd.AddCommand(statsCmd)
 }
 
@@ -103,7 +103,7 @@ func runStats(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
-	if statsJSON {
+	if statsFormat == cmdutil.FormatJSON {
 		return printStatsJSON(out, stats)
 	}
 

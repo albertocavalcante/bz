@@ -1,6 +1,8 @@
 package mod
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/cmdutil"
@@ -8,8 +10,8 @@ import (
 )
 
 var (
-	listJSON bool
-	listAll  bool
+	listFormat string
+	listAll    bool
 )
 
 var listCmd = &cobra.Command{
@@ -22,18 +24,21 @@ Use --all to also show extensions, overrides, and toolchains.
 Examples:
   bz mod list
   bz mod list --all
-  bz mod list --json`,
+  bz mod list --format=json`,
 	Args: cmdutil.NoArgs,
 	RunE: runList,
 }
 
 func configureListCmd() {
-	listCmd.Flags().BoolVar(&listJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(listCmd, &listFormat)
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "Show all contents (extensions, overrides, etc.)")
 	Cmd.AddCommand(listCmd)
 }
 
 func runList(cmd *cobra.Command, args []string) error {
+	if listAll && listFormat == cmdutil.FormatJSON {
+		return errors.New("--all has no effect with --format=json, which always lists every section\nhelp: drop --all")
+	}
 	f, err := module.FindAndLoad()
 	if err != nil {
 		return err
@@ -41,7 +46,7 @@ func runList(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
-	if listJSON {
+	if listFormat == cmdutil.FormatJSON {
 		return f.WriteJSON(out)
 	}
 

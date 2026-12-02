@@ -22,9 +22,9 @@ func runGraphOn(t *testing.T, mods map[string]testutil.TestModule, files map[str
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
+	graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, ""
 	t.Cleanup(func() {
-		graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, ""
+		graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, ""
 		graphCmd.SetOut(os.Stdout)
 		graphCmd.SetErr(os.Stderr)
 	})
@@ -128,7 +128,7 @@ func TestGraph_JSONMarksSelectionRepeatsAndDev(t *testing.T) {
 bazel_dep(name = "a", version = "1.0.0")
 bazel_dep(name = "b", version = "1.0.0")
 bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
-`}, func() { graphJSON = true })
+`}, func() { graphFormat = "json" })
 	assert.JSONEq(t, `{"root": {"name": "m", "dependencies": [
 		{"name": "a", "version": "2.0.0", "requested_version": "1.0.0", "dependencies": [{"name": "leaf", "version": "1.0.0"}]},
 		{"name": "b", "version": "1.0.0", "dependencies": [{"name": "a", "version": "2.0.0", "repeated": true}]},
@@ -141,7 +141,7 @@ bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
 func TestGraph_UnknownBazelVersionFlag(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\n"})
-	graphFormat, graphJSON, graphDepth, graphIgnoreDev, graphBazelVersion = graphFormatASCII, false, 0, false, "1.0.0"
+	graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, "1.0.0"
 	t.Cleanup(func() { graphBazelVersion = "" })
 
 	err := graphCmd.RunE(graphCmd, nil)

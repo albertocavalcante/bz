@@ -21,9 +21,9 @@ func runWhyOn(t *testing.T, mods map[string]testutil.TestModule, files map[strin
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	whyJSON, whyAll, whyIgnoreDev, whyBazelVersion = false, false, false, ""
+	whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
 	t.Cleanup(func() {
-		whyJSON, whyAll, whyIgnoreDev, whyBazelVersion = false, false, false, ""
+		whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
 		whyCmd.SetOut(os.Stdout)
 		whyCmd.SetErr(os.Stderr)
 	})
@@ -91,7 +91,7 @@ func TestWhy_PathsAreBounded(t *testing.T) {
 		"x7@1.0.0 -> x8@1.0.0 -> x9@1.0.0 -> x10@1.0.0 -> x11@1.0.0", lines[1], "lexically first")
 	assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1])
 
-	out, err = runWhyOn(t, mods, files, target, func() { whyJSON = true })
+	out, err = runWhyOn(t, mods, files, target, func() { whyFormat = "json" })
 	require.NoError(t, err)
 	assert.Contains(t, out, `"truncated": true`)
 }
@@ -157,7 +157,7 @@ func TestWhy_JSON(t *testing.T) {
 	out, err := runWhyOn(t, map[string]testutil.TestModule{
 		"a":    {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
 		"leaf": {Versions: []string{"1.0.0"}},
-	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"}, "leaf", func() { whyJSON = true })
+	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"}, "leaf", func() { whyFormat = "json" })
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"module": "leaf", "found": true, "paths": [["m", "a@1.0.0", "leaf@1.0.0"]]}`, out)
 }
@@ -251,7 +251,7 @@ func TestWhy_TruncatedWhenAVersionLosesPaths(t *testing.T) {
 		assert.Contains(t, lines[whyPathLimit], "-> tt@2.0", "all=%v: the longer version keeps its path", all)
 		assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1], "all=%v", all)
 
-		out, err = runWhyOn(t, mods, files, "tt", func() { whyAll, whyJSON = all, true })
+		out, err = runWhyOn(t, mods, files, "tt", func() { whyAll, whyFormat = all, "json" })
 		require.NoError(t, err)
 		assert.Contains(t, out, `"truncated": true`, "all=%v", all)
 	}
@@ -265,7 +265,7 @@ func TestWhy_NotesYankedVersions(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
 	t.Setenv("USE_BAZEL_VERSION", "")
 	t.Setenv(resolve.AllowYankedEnv, "")
-	whyJSON, whyAll, whyIgnoreDev, whyBazelVersion = false, false, false, ""
+	whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
 	var out, stderr bytes.Buffer
 	whyCmd.SetOut(&out)
 	whyCmd.SetErr(&stderr)

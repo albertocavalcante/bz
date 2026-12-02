@@ -54,8 +54,7 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	defer func() { registryFlag = oldRegistry }()
 
 	// Reset flags
-	graphFormat = "ascii"
-	graphJSON = false
+	graphFormat = "text"
 	graphDepth = 0
 
 	var buf bytes.Buffer
@@ -104,9 +103,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	graphFormat = "dot"
-	graphJSON = false
 	graphDepth = 0
-	defer func() { graphFormat = "ascii" }()
+	defer func() { graphFormat = "text" }()
 
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
@@ -149,9 +147,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	graphFormat = "json"
-	graphJSON = false
 	graphDepth = 0
-	defer func() { graphFormat = "ascii" }()
+	defer func() { graphFormat = "text" }()
 
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
@@ -177,44 +174,6 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 		}
 	}
 	assert.True(t, foundRulesGo, "rules_go should be in dependencies")
-}
-
-func TestGraphCmd_JSONFlag(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"rules_go": {Versions: []string{"0.50.1"}},
-	})
-
-	moduleContent := `module(name = "my_module", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.50.1")
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"), []byte(moduleContent), 0o644))
-
-	t.Chdir(tmpDir)
-
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
-
-	// Test --json flag shortcut
-	graphFormat = "ascii"
-	graphJSON = true
-	graphDepth = 0
-	defer func() { graphJSON = false }()
-
-	var buf bytes.Buffer
-	graphCmd.SetOut(&buf)
-	defer graphCmd.SetOut(os.Stdout)
-
-	err := graphCmd.RunE(graphCmd, []string{})
-	require.NoError(t, err)
-
-	// Should output JSON even though format is ascii
-	var result GraphOutput
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
-	assert.Equal(t, "my_module", result.Root.Name)
 }
 
 func TestGraphCmd_DepthLimit(t *testing.T) {
@@ -246,8 +205,7 @@ bazel_dep(name = "mod_b", version = "1.0.0")
 	defer func() { registryFlag = oldRegistry }()
 
 	// Test with depth=1 (only direct deps)
-	graphFormat = "ascii"
-	graphJSON = false
+	graphFormat = "text"
 	graphDepth = 1
 	defer func() { graphDepth = 0 }()
 
@@ -297,8 +255,7 @@ bazel_dep(name = "mod_b", version = "1.0.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	graphFormat = "ascii"
-	graphJSON = false
+	graphFormat = "text"
 	graphDepth = 0
 
 	var buf bytes.Buffer
@@ -343,9 +300,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { registryFlag = oldRegistry }()
 
 	graphFormat = "mermaid"
-	graphJSON = false
 	graphDepth = 0
-	defer func() { graphFormat = "ascii" }()
+	defer func() { graphFormat = "text" }()
 
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
@@ -367,8 +323,7 @@ func TestGraphCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	graphFormat = "ascii"
-	graphJSON = false
+	graphFormat = "text"
 	graphDepth = 0
 
 	err := graphCmd.RunE(graphCmd, []string{})
@@ -385,8 +340,7 @@ func TestGraphCmd_NoDeps(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	graphFormat = "ascii"
-	graphJSON = false
+	graphFormat = "text"
 	graphDepth = 0
 
 	var buf bytes.Buffer
@@ -399,23 +353,4 @@ func TestGraphCmd_NoDeps(t *testing.T) {
 	output := buf.String()
 	assert.Contains(t, output, "my_module")
 	// With no deps, should just show the root
-}
-
-func TestGraphCmd_InvalidFormat(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	moduleContent := `module(name = "my_module", version = "1.0.0")
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"), []byte(moduleContent), 0o644))
-
-	t.Chdir(tmpDir)
-
-	graphFormat = "invalid"
-	graphJSON = false
-	graphDepth = 0
-	defer func() { graphFormat = "ascii" }()
-
-	err := graphCmd.RunE(graphCmd, []string{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "format")
 }

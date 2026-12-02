@@ -38,7 +38,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	outdatedJSON = false
+	outdatedFormat = "text"
 
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
@@ -76,7 +76,7 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	outdatedJSON = false
+	outdatedFormat = "text"
 
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
@@ -120,8 +120,8 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	outdatedJSON = true
-	defer func() { outdatedJSON = false }()
+	outdatedFormat = "json"
+	defer func() { outdatedFormat = "text" }()
 
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
@@ -160,7 +160,7 @@ func TestOutdatedCmd_NoDeps(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	outdatedJSON = false
+	outdatedFormat = "text"
 
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
@@ -192,7 +192,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	outdatedJSON = false
+	outdatedFormat = "text"
 
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
@@ -218,7 +218,7 @@ func TestOutdatedCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	outdatedJSON = false
+	outdatedFormat = "text"
 
 	err := outdatedCmd.RunE(outdatedCmd, []string{})
 	require.Error(t, err)
@@ -237,11 +237,11 @@ bazel_dep(name = "a", version = "1.0.0")
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
 	outdatedCmd.SetErr(&bytes.Buffer{})
-	outdatedJSON = true
+	outdatedFormat = "json"
 	t.Cleanup(func() {
 		outdatedCmd.SetOut(os.Stdout)
 		outdatedCmd.SetErr(os.Stderr)
-		outdatedJSON = false
+		outdatedFormat = "text"
 	})
 
 	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
@@ -255,7 +255,7 @@ bazel_dep(name = "a", version = "1.0.0")
 	assert.Contains(t, result.Deps[0].Error, "invalid module version")
 
 	buf.Reset()
-	outdatedJSON = false
+	outdatedFormat = "text"
 	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.NotContains(t, buf.String(), "No verified dependency updates found.")
 }
@@ -297,8 +297,8 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 
 			oldRegistry := registryFlag
 			registryFlag = srv.URL
-			outdatedJSON = asJSON
-			t.Cleanup(func() { registryFlag, outdatedJSON = oldRegistry, false })
+			outdatedFormat = name
+			t.Cleanup(func() { registryFlag, outdatedFormat = oldRegistry, "text" })
 
 			var stdout, stderr bytes.Buffer
 			outdatedCmd.SetOut(&stdout)
@@ -355,7 +355,7 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	outdatedJSON = false
+	outdatedFormat = "text"
 	t.Cleanup(func() { registryFlag = oldRegistry })
 
 	var stdout, stderr bytes.Buffer
@@ -375,8 +375,8 @@ func TestOutdatedCmd_ReportsATextFirstCurrentVersionAsWritten(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"snapshot+b\")\n"})
 	var buf bytes.Buffer
 	outdatedCmd.SetOut(&buf)
-	outdatedJSON = true
-	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedJSON = false })
+	outdatedFormat = "json"
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedFormat = "text" })
 
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"a","current":"snapshot+b","latest":"snapshot+b","update_type":0}]}`, buf.String())

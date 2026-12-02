@@ -1,8 +1,11 @@
 package mod
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
@@ -18,6 +21,7 @@ import (
 var (
 	searchLimit   int
 	searchVerbose bool
+	searchFormat  string
 )
 
 var searchCmd = &cobra.Command{
@@ -38,6 +42,7 @@ Examples:
   bz mod search python --registry=/path/to/registry
   bz mod search protobuf -v --registry=/path   # Show version info
   bz mod search grpc -n 5 --registry=/path     # Limit to 5 results
+  bz mod search grpc --format=json --registry=/path
 
 The default registry, the Bazel Central Registry, cannot be searched: it
 serves no module listing. Use bz mod info <module> for a known name.`,
@@ -48,6 +53,7 @@ serves no module listing. Use bz mod info <module> for a known name.`,
 func configureSearchCmd() {
 	searchCmd.Flags().IntVarP(&searchLimit, "limit", "n", 20, "Maximum number of results")
 	searchCmd.Flags().BoolVarP(&searchVerbose, "verbose", "v", false, "Show version info for each result")
+	cmdutil.AddFormatFlag(searchCmd, &searchFormat)
 	Cmd.AddCommand(searchCmd)
 }
 
@@ -76,15 +82,16 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("search failed: %w", err)
 	}
 
-	if len(results) == 0 {
-		fmt.Fprintf(cmd.OutOrStdout(), "No modules found matching %q\n", query)
-		return nil
-	}
-
-	// Apply limit
 	total := len(results)
 	if searchLimit > 0 && len(results) > searchLimit {
 		results = results[:searchLimit]
+	}
+	if searchFormat == cmdutil.FormatJSON {
+		return writeSearchJSON(ctx, cmd.OutOrStdout(), reg, query, results, total)
+	}
+	if total == 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "No modules found matching %q\n", query)
+		return nil
 	}
 
 	fmt.Fprintf(cmd.OutOrStdout(), "Found %d module(s) matching %q:\n\n", total, query)
@@ -118,6 +125,47 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// searchOutput is the --format=json document. Each result names a module;
+// with -v it adds the latest version and homepage, or the error that
+// prevented reading them.
+type searchOutput struct {
+	Query     string         `json:"query"`
+	Total     int            `json:"total"`
+	Truncated bool           `json:"truncated"`
+	Results   []searchResult `json:"results"`
+}
+
+type searchResult struct {
+	Name          string `json:"name"`
+	LatestVersion string `json:"latest_version,omitempty"`
+	Homepage      string `json:"homepage,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+func writeSearchJSON(ctx context.Context, out io.Writer, reg registry.Registry, query string, results []registry.SearchResult, total int) error {
+	doc := searchOutput{Query: query, Total: total, Truncated: total > len(results), Results: make([]searchResult, 0, len(results))}
+	for _, r := range results {
+		item := searchResult{Name: r.Name}
+		if searchVerbose {
+			if meta, err := reg.GetMetadata(ctx, r.Name); err != nil {
+				item.Error = "fetch metadata: " + err.Error()
+			} else {
+				item.LatestVersion = bzversion.Latest(meta.Versions, meta.YankedVersions)
+				item.Homepage = meta.Homepage
+			}
+		}
+		doc.Results = append(doc.Results, item)
+	}
+	// Names, homepages and errors come from the registry, so escape the
+	// characters encoding/json leaves raw.
+	var buf bytes.Buffer
+	if err := cmdutil.WriteJSON(&buf, doc); err != nil {
+		return err
+	}
+	_, err := out.Write(display.EscapeJSON(buf.Bytes()))
+	return err
 }
 
 // truncateRunes shortens s to at most limit runes, ending in "..." when cut.

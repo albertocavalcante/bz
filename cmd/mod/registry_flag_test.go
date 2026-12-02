@@ -122,8 +122,8 @@ func TestModInfo_NormalizesRegistryFlagBeforeUse(t *testing.T) {
 			registryFlag = " \t" + registryURL + "\n"
 			t.Cleanup(func() { registryFlag = oldRegistry })
 
-			infoJSON = true
-			t.Cleanup(func() { infoJSON = false })
+			infoFormat = "json"
+			t.Cleanup(func() { infoFormat = "text" })
 			var out bytes.Buffer
 			infoCmd.SetOut(&out)
 

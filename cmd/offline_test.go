@@ -245,7 +245,7 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = original })
 	for _, name := range []string{"parent", "child"} {
 		for _, coordinate := range []string{name, name + "@1.0.0"} {
-			stdout, stderr, code = runCLI(t, "--offline", "mod", "info", coordinate, "--json")
+			stdout, stderr, code = runCLI(t, "--offline", "mod", "info", coordinate, "--format=json")
 			require.Equalf(t, 0, code, "coordinate=%s stdout=%s stderr=%s", coordinate, stdout, stderr)
 			var result map[string]any
 			require.NoError(t, json.Unmarshal([]byte(stdout), &result))
@@ -285,13 +285,13 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	}
 	local := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"other": {Versions: []string{"3.0.0"}}})
 	require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = "+strconv.Quote(local)+"\n"), 0o644))
-	stdout, stderr, code = runCLI(t, "--offline", "mod", "info", "other@3.0.0", "--json")
+	stdout, stderr, code = runCLI(t, "--offline", "mod", "info", "other@3.0.0", "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	_, stderr, code = runCLI(t, "--offline", "mod", "info", "parent")
 	require.NotEqual(t, 0, code)
 	require.Contains(t, stderr, "not found")
 	// The global flag takes precedence over project configuration.
-	stdout, stderr, code = runCLI(t, "--offline", "--registry", origin, "mod", "info", "parent@1.0.0", "--json")
+	stdout, stderr, code = runCLI(t, "--offline", "--registry", origin, "mod", "info", "parent@1.0.0", "--format=json")
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	require.NoError(t, os.Remove(".bzconfig.toml"))
 	assert.Zero(t, transport.requests.Load())
@@ -355,7 +355,7 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 				t.Cleanup(cli.SetEnvironment(env))
 			}
 			if tt.wantLocal {
-				stdout, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@2.0.0", "--json")
+				stdout, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@2.0.0", "--format=json")
 				require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 				assert.Contains(t, stdout, `"2.0.0"`)
 			}

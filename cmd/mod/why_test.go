@@ -35,7 +35,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = false
+	whyFormat = "text"
 	whyAll = false
 
 	var buf bytes.Buffer
@@ -79,7 +79,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = false
+	whyFormat = "text"
 	whyAll = false
 
 	var buf bytes.Buffer
@@ -129,7 +129,7 @@ bazel_dep(name = "rules_python", version = "0.35.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = false
+	whyFormat = "text"
 	whyAll = true // Show all paths
 
 	var buf bytes.Buffer
@@ -167,7 +167,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = false
+	whyFormat = "text"
 	whyAll = false
 
 	var buf bytes.Buffer
@@ -205,9 +205,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = true
+	whyFormat = "json"
 	whyAll = false
-	defer func() { whyJSON = false }()
+	defer func() { whyFormat = "text" }()
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -250,9 +250,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = true
+	whyFormat = "json"
 	whyAll = false
-	defer func() { whyJSON = false }()
+	defer func() { whyFormat = "text" }()
 
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
@@ -285,7 +285,7 @@ func TestWhyCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	whyJSON = false
+	whyFormat = "text"
 
 	err := whyCmd.RunE(whyCmd, []string{"protobuf"})
 	require.Error(t, err)
@@ -329,7 +329,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	whyJSON = false
+	whyFormat = "text"
 	whyAll = false
 
 	var buf bytes.Buffer
@@ -368,8 +368,8 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	t.Chdir(dir)
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	whyJSON, whyAll = false, false
-	t.Cleanup(func() { registryFlag, whyJSON = oldRegistry, false })
+	whyFormat, whyAll = "text", false
+	t.Cleanup(func() { registryFlag, whyFormat = oldRegistry, "text" })
 	var out bytes.Buffer
 	whyCmd.SetOut(&out)
 	defer whyCmd.SetOut(os.Stdout)
@@ -392,7 +392,7 @@ func TestWhyCmd_SuggestsTransitiveModules(t *testing.T) {
 	t.Chdir(dir)
 	oldRegistry := registryFlag
 	registryFlag = registryDir
-	whyJSON, whyAll = false, false
+	whyFormat, whyAll = "text", false
 	t.Cleanup(func() { registryFlag = oldRegistry })
 
 	err := whyCmd.RunE(whyCmd, []string{"protobu"})

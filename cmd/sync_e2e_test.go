@@ -87,7 +87,7 @@ func TestModSync_GuideFlowWithWorkflowFlag(t *testing.T) {
 				}
 			}
 			for _, module := range []string{"rules_go", "rules_go@0.50.1"} {
-				stdout, stderr, code := runCLI(t, "mod", "info", module, "--registry", dest, "--json")
+				stdout, stderr, code := runCLI(t, "mod", "info", module, "--registry", dest, "--format=json")
 				if code != 0 || !strings.Contains(stdout, `"0.50.1"`) {
 					t.Errorf("info %s: code=%d stdout=%s stderr=%s", module, code, stdout, stderr)
 				}
@@ -231,7 +231,7 @@ func TestModSync_HTTPToFileRegistry(t *testing.T) {
 		t.Fatalf("versions = %v", catalog.Versions)
 	}
 	for _, module := range []string{"rules_go", "rules_go@0.50.1"} {
-		out, stderr, code := runCLI(t, "mod", "info", module, "--registry", dest, "--offline", "--json")
+		out, stderr, code := runCLI(t, "mod", "info", module, "--registry", dest, "--offline", "--format=json")
 		if code != 0 || !strings.Contains(out, "0.50.1") {
 			t.Fatalf("info: %d %s %s", code, out, stderr)
 		}

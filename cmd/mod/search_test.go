@@ -127,9 +127,11 @@ func TestListingNotSupported_HidesCredentialsAndEscapes(t *testing.T) {
 
 func runSearchAgainst(t *testing.T, registryURL string, args ...string) (string, error) {
 	t.Helper()
-	oldRegistry, oldLimit, oldVerbose := registryFlag, searchLimit, searchVerbose
-	registryFlag, searchLimit, searchVerbose = registryURL, 20, false
-	t.Cleanup(func() { registryFlag, searchLimit, searchVerbose = oldRegistry, oldLimit, oldVerbose })
+	oldRegistry, oldLimit, oldVerbose, oldFormat := registryFlag, searchLimit, searchVerbose, searchFormat
+	registryFlag, searchLimit, searchVerbose, searchFormat = registryURL, 20, false, "text"
+	t.Cleanup(func() {
+		registryFlag, searchLimit, searchVerbose, searchFormat = oldRegistry, oldLimit, oldVerbose, oldFormat
+	})
 	var out bytes.Buffer
 	searchCmd.SetOut(&out)
 	t.Cleanup(func() { searchCmd.SetOut(os.Stdout) })
@@ -219,4 +221,83 @@ func TestSearchCmd_LocalRegistryPathIsShownAsAPath(t *testing.T) {
 
 	require.EqualError(t, err, "cannot search file://"+root+": it has no modules directory\n"+
 		"help: point --registry at a registry root, the directory that contains modules/")
+}
+
+// searchJSON runs search with --format=json against a file registry.
+func searchJSON(t *testing.T, root string, limit int, verbose bool, query string) string {
+	t.Helper()
+	oldRegistry, oldLimit, oldVerbose, oldFormat := registryFlag, searchLimit, searchVerbose, searchFormat
+	registryFlag, searchLimit, searchVerbose, searchFormat = root, limit, verbose, "json"
+	t.Cleanup(func() {
+		registryFlag, searchLimit, searchVerbose, searchFormat = oldRegistry, oldLimit, oldVerbose, oldFormat
+	})
+	var out bytes.Buffer
+	searchCmd.SetOut(&out)
+	t.Cleanup(func() { searchCmd.SetOut(os.Stdout) })
+	require.NoError(t, runSearch(searchCmd, []string{query}))
+	return out.String()
+}
+
+func TestSearchCmd_JSONTruncated(t *testing.T) {
+	root := t.TempDir()
+	for _, m := range []string{"rules_a", "rules_b", "rules_c"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", m), 0o755))
+	}
+	assert.Equal(t, `{
+  "query": "rules",
+  "total": 3,
+  "truncated": true,
+  "results": [
+    {
+      "name": "rules_a"
+    },
+    {
+      "name": "rules_b"
+    }
+  ]
+}
+`, searchJSON(t, root, 2, false, "rules"))
+}
+
+func TestSearchCmd_JSONNoMatch(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", "rules_go"), 0o755))
+	assert.Equal(t, `{
+  "query": "zzz_nothing",
+  "total": 0,
+  "truncated": false,
+  "results": []
+}
+`, searchJSON(t, root, 20, false, "zzz_nothing"))
+}
+
+// With -v each result adds the latest version and homepage, escaped, or the
+// error that prevented reading them.
+func TestSearchCmd_JSONDetails(t *testing.T) {
+	root := t.TempDir()
+	for name, metadata := range map[string]string{
+		"rules_a": `{"versions": ["1.0.0", "1.1.0"], "homepage": "https://h.example/\u202e"}`,
+		"rules_b": `not json`,
+	} {
+		dir := filepath.Join(root, "modules", name)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(metadata), 0o644))
+	}
+	assert.Equal(t, `{
+  "query": "rules",
+  "total": 2,
+  "truncated": false,
+  "results": [
+    {
+      "name": "rules_a",
+      "latest_version": "1.1.0",
+      "homepage": "https://h.example/\u202e"
+    },
+    {
+      "name": "rules_b",
+      "error": "fetch metadata: parse metadata: invalid character 'o' in literal null (expecting 'u')"
+    }
+  ]
+}
+`, searchJSON(t, root, 20, true, "rules"))
 }

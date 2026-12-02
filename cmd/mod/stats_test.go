@@ -38,7 +38,7 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	statsJSON = false
+	statsFormat = "text"
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -97,7 +97,7 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	statsJSON = false
+	statsFormat = "text"
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -152,7 +152,7 @@ bazel_dep(name = "module_a", version = "1.0.0")
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	statsJSON = false
+	statsFormat = "text"
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -195,8 +195,8 @@ bazel_dep(name = "bazel_skylib", version = "1.5.0", dev_dependency = True)
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	statsJSON = true
-	defer func() { statsJSON = false }()
+	statsFormat = "json"
+	defer func() { statsFormat = "text" }()
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -246,7 +246,7 @@ bazel_dep(name = "gazelle", version = "0.38.0", dev_dependency = True)
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
 
-	statsJSON = false
+	statsFormat = "text"
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -269,7 +269,7 @@ func TestStatsCmd_NoDeps(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	statsJSON = false
+	statsFormat = "text"
 
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
@@ -288,7 +288,7 @@ func TestStatsCmd_NoModuleFile(t *testing.T) {
 
 	t.Chdir(tmpDir)
 
-	statsJSON = false
+	statsFormat = "text"
 
 	err := statsCmd.RunE(statsCmd, []string{})
 	require.Error(t, err)
@@ -308,8 +308,8 @@ bazel_dep(name = "rules_go", version = "0.50.1", repo_name = "io_bazel_rules_go"
 	oldRegistry := registryFlag
 	registryFlag = registryDir
 	defer func() { registryFlag = oldRegistry }()
-	statsJSON = true
-	defer func() { statsJSON = false }()
+	statsFormat = "json"
+	defer func() { statsFormat = "text" }()
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
 	defer statsCmd.SetOut(os.Stdout)
@@ -331,10 +331,10 @@ func TestStatsCmd_CountsSelectedVersions(t *testing.T) {
 bazel_dep(name = "a", version = "1.0")
 bazel_dep(name = "b", version = "1.0")
 `})
-	statsJSON = true
+	statsFormat = "json"
 	var buf bytes.Buffer
 	statsCmd.SetOut(&buf)
-	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsJSON = false })
+	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsFormat = "text" })
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
 

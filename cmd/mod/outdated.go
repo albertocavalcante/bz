@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	outdatedJSON bool
+	outdatedFormat string
 )
 
 var outdatedCmd = &cobra.Command{
@@ -28,14 +28,14 @@ If none is available, considers the highest non-yanked prerelease.
 
 Examples:
   bz mod outdated
-  bz mod outdated --json
+  bz mod outdated --format=json
   bz mod outdated --registry=https://my-registry.example.com`,
 	Args: cmdutil.NoArgs,
 	RunE: runOutdated,
 }
 
 func configureOutdatedCmd() {
-	outdatedCmd.Flags().BoolVar(&outdatedJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(outdatedCmd, &outdatedFormat)
 	Cmd.AddCommand(outdatedCmd)
 }
 
@@ -65,7 +65,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(f.Deps) == 0 {
-		if outdatedJSON {
+		if outdatedFormat == cmdutil.FormatJSON {
 			return printOutdatedJSON(cmd.OutOrStdout(), []OutdatedDep{})
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "No dependencies found in MODULE.bazel")
@@ -112,7 +112,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
 	var printErr error
-	if outdatedJSON {
+	if outdatedFormat == cmdutil.FormatJSON {
 		printErr = printOutdatedJSON(out, deps)
 	} else {
 		printErr = printOutdatedTable(out, deps)
@@ -122,7 +122,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	}
 
 	if failed := lookupFailures(deps); len(failed) > 0 {
-		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedJSON))
+		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedFormat == cmdutil.FormatJSON))
 		return cmdutil.AlreadyReported(fmt.Errorf("could not check %d of %d dependencies", len(failed), len(deps)))
 	}
 	return nil

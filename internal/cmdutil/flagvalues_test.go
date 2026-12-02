@@ -47,6 +47,32 @@ func TestEnumWithoutDefaultRendersNoDefault(t *testing.T) {
 	assert.NotContains(t, fs.FlagUsages(), "default")
 }
 
+func TestAddFormatFlag(t *testing.T) {
+	var format string
+	cmd := &cobra.Command{Use: "list"}
+	AddFormatFlag(cmd, &format)
+	f := cmd.Flags().Lookup("format")
+	require.NotNil(t, f)
+	assert.Equal(t, "text|json", f.Value.Type())
+	assert.Equal(t, "text", f.DefValue)
+	assert.Equal(t, "Output format", f.Usage)
+	assert.Equal(t, FormatText, format)
+	require.NoError(t, f.Value.Set("json"))
+	assert.Equal(t, FormatJSON, format)
+	complete, ok := cmd.GetFlagCompletionFunc("format")
+	require.True(t, ok)
+	got, _ := complete(cmd, nil, "")
+	assert.Equal(t, []string{"text", "json"}, got)
+}
+
+func TestEnumHint(t *testing.T) {
+	var v string
+	e := NewEnum(&v, "text", "text", "json").WithHints(map[string]string{"ascii": "use text"})
+	assert.Equal(t, "use text", e.Hint("ascii"))
+	assert.Empty(t, e.Hint("yaml"))
+	assert.Empty(t, NewEnum(&v, "text", "text").Hint("ascii"))
+}
+
 func TestJoinOr(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "", JoinOr(nil))
