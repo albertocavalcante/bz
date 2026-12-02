@@ -31,7 +31,7 @@ func setupGraphOverrides(t *testing.T) {
 	})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": graphOverrideRoot})
 	graphFormat, graphDepth = "text", 0
-	whyFormat, whyAll = "text", false
+	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
 	t.Cleanup(func() { graphFormat, whyFormat = "text", "text" })
 }
 
@@ -109,7 +109,7 @@ bazel_dep(name = "multi", version = "1.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
 multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 `})
-	graphFormat, graphDepth, whyFormat, whyAll = "text", 0, "text", false
+	graphFormat, graphDepth, whyFormat, whyPathMode, whyLimit = "text", 0, "text", PathsShortest, 100
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
 	whyCmd.SetOut(&buf)
@@ -138,7 +138,7 @@ func TestGraph_DOTLabelsOverriddenNodes(t *testing.T) {
 func TestWhy_PinnedDirectDependencyShowsThePinnedVersion(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"pinned": {Versions: []string{"1.0.0", "2.0.0"}}})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"pinned\", version = \"1.0.0\")\nsingle_version_override(module_name = \"pinned\", version = \"2.0.0\")\n"})
-	whyFormat, whyAll = "text", false
+	whyFormat, whyPathMode, whyLimit = "text", PathsShortest, 100
 	var buf bytes.Buffer
 	whyCmd.SetOut(&buf)
 	t.Cleanup(func() { whyCmd.SetOut(os.Stdout) })
@@ -158,7 +158,7 @@ const versionlessMultiError = "MODULE.bazel:2:1: bad bazel_dep on module 'multi'
 func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"multi": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}}, "leaf": {Versions: []string{"1.0.0"}}})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
-	graphFormat, graphDepth, whyFormat, whyAll = "text", 0, "text", false
+	graphFormat, graphDepth, whyFormat, whyPathMode, whyLimit = "text", 0, "text", PathsShortest, 100
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
 	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })

@@ -69,7 +69,7 @@ func configureGraphCmd() {
 		WithHints(map[string]string{"ascii": "the ASCII tree is --format=text"})
 	cobra.CheckErr(cmdutil.AddEnum(graphCmd, graphCmd.Flags(), format, "format", "",
 		"Output format: text tree (as bazel mod graph prints), JSON, Graphviz DOT or Mermaid"))
-	graphCmd.Flags().IntVar(&graphDepth, "depth", 0, "Maximum depth to traverse (0 = unlimited)")
+	graphCmd.Flags().Var(cmdutil.NewMinInt(&graphDepth, 0, 0, "no limit"), "depth", "Maximum depth to traverse; 0 means no limit")
 	// Bazel's --ignore_dev_dependency (RepositoryOptions, Bazel 9.3.3): dev
 	// dependencies take part unless it is set.
 	addResolutionFlags(graphCmd, &graphDevDeps, &graphBazelVersion)

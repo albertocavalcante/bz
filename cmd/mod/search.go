@@ -40,7 +40,7 @@ Examples:
   bz mod search rules_go --registry=https://mirror.example.com
   bz mod search python --registry=/path/to/registry
   bz mod search protobuf --details --registry=/path   # Show latest versions and homepages
-  bz mod search grpc -n 5 --registry=/path     # Limit to 5 results
+  bz mod search grpc -L 5 --registry=/path     # Limit to 5 results
   bz mod search grpc --format=json --registry=/path
 
 The default registry, the Bazel Central Registry, cannot be searched: it
@@ -50,7 +50,8 @@ serves no module listing. Use bz mod info <module> for a known name.`,
 }
 
 func configureSearchCmd() {
-	searchCmd.Flags().IntVarP(&searchLimit, "limit", "n", 20, "Maximum number of results")
+	searchCmd.Flags().VarP(cmdutil.NewMinInt(&searchLimit, 20, 0, "all"), "limit", "L",
+		"Maximum number of results; 0 lists all (with --details, one registry request per result)")
 	searchCmd.Flags().BoolVar(&searchDetails, "details", false, "Show each result's latest version and homepage (one registry request per result)")
 	cmdutil.AddFormatFlag(searchCmd, &searchFormat)
 	Cmd.AddCommand(searchCmd)
@@ -77,7 +78,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	total := len(results)
-	if searchLimit > 0 && len(results) > searchLimit {
+	if searchLimit != 0 && len(results) > searchLimit {
 		results = results[:searchLimit]
 	}
 	if searchFormat == cmdutil.FormatJSON {
@@ -115,7 +116,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	if total > len(results) {
-		fmt.Fprintf(cmd.OutOrStdout(), "\nShowing %d of %d results. Use -n to see more.\n", len(results), total)
+		fmt.Fprintf(cmd.OutOrStdout(), "\nnote: showing %d of %d results\nhelp: pass --limit=0 to list all\n", len(results), total)
 	}
 
 	return nil

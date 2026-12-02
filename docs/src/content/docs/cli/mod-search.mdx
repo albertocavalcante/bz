@@ -33,7 +33,7 @@ The Bazel Central Registry serves neither an index nor a directory listing, so `
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--limit` | `-n` | Maximum number of results (default: 20) |
+| `--limit` | `-L` | Maximum number of results; `0` lists all (default: 20). A negative value is an error. `-n` was removed |
 | `--details` | | Show the latest version and homepage of each result, with one registry request per result. `--verbose` and `-v` were removed |
 | `--format` | | Output format: `text` (default) or `json` |
 | `--registry` | | Registry URL or local path to search (global flag) |
@@ -73,7 +73,7 @@ Found 2 module(s) matching "rules":
 ### Limit Results
 
 ```bash
-bz mod search rules --limit 1 --registry /path/to/registry
+bz mod search rules -L 1 --registry /path/to/registry
 ```
 
 Output:
@@ -84,7 +84,8 @@ Found 2 module(s) matching "rules":
 
 Use --details for versions and homepages, or 'bz mod info <module>'.
 
-Showing 1 of 2 results. Use -n to see more.
+note: showing 1 of 2 results
+help: pass --limit=0 to list all
 ```
 
 When nothing matches, the command prints `No modules found matching "<query>"` and exits 0.

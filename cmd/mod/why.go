@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 
@@ -22,13 +23,17 @@ import (
 
 var (
 	whyFormat       string
-	whyAll          bool
+	whyPathMode     string
+	whyLimit        int
 	whyDevDeps      string
 	whyBazelVersion string
 )
 
-// whyPathLimit bounds the paths listed: a graph can have exponentially many.
-const whyPathLimit = 100
+// Values of --paths.
+const (
+	PathsShortest = "shortest"
+	PathsAll      = "all"
+)
 
 var whyCmd = &cobra.Command{
 	Use:   "why <module>",
@@ -38,8 +43,10 @@ var whyCmd = &cobra.Command{
 
 This command resolves your MODULE.bazel the way bz mod graph does and lists
 the paths from your module to the selected version of the given module,
-shortest first. --all lists longer paths too, up to 100. Your module's
-dev_dependency modules take part, as in bazel mod explain;
+shortest first. --paths=all lists longer paths too, as bazel mod all_paths
+does. --limit caps the paths listed for each selected version; a graph can
+have exponentially many. Your module's dev_dependency modules take part, as
+in bazel mod explain;
 --dev-dependencies=exclude leaves them out, like Bazel's
 --ignore_dev_dependency.
 A selected version its registry yanked, on which a Bazel build fails, is
@@ -48,7 +55,7 @@ in Bazel.
 
 Examples:
   bz mod why protobuf
-  bz mod why protobuf --all
+  bz mod why protobuf --paths=all --limit=10
   bz mod why protobuf --format=json
   bz mod why protobuf --dev-dependencies=exclude`,
 	RunE: runWhy,
@@ -56,7 +63,11 @@ Examples:
 
 func configureWhyCmd() {
 	cmdutil.AddFormatFlag(whyCmd, &whyFormat)
-	whyCmd.Flags().BoolVar(&whyAll, "all", false, "Show all paths, up to 100 (default: shortest paths only)")
+	paths := cmdutil.NewEnum(&whyPathMode, PathsShortest, PathsShortest, PathsAll)
+	cobra.CheckErr(cmdutil.AddEnum(whyCmd, whyCmd.Flags(), paths, "paths", "",
+		"Which paths to list: the shortest ones, or every path (as bazel mod all_paths)"))
+	whyCmd.Flags().VarP(cmdutil.NewMinInt(&whyLimit, 100, 0, "all"), "limit", "L",
+		"Maximum number of paths for each selected version; 0 lists all, which can take long on large graphs")
 	addResolutionFlags(whyCmd, &whyDevDeps, &whyBazelVersion)
 	Cmd.AddCommand(whyCmd)
 }
@@ -69,6 +80,8 @@ type WhyResult struct {
 	// Truncated is set when some selected version has more paths than the
 	// ones listed.
 	Truncated bool `json:"truncated,omitempty"`
+	// TruncatedVersions names those versions, for the note.
+	TruncatedVersions []string `json:"-"`
 	// Overridden lists, as "name (kind)", the git_override and
 	// archive_override modules bz does not fetch. Their dependencies are
 	// unknown, so no path through them can be found.
@@ -116,13 +129,13 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if rootName == "" {
 		rootName = "root"
 	}
-	paths, truncated := whyPaths(resolved.Graph, rootName, target)
+	paths, truncated := whyPaths(resolved.Graph, rootName, target, whyPathMode, whyLimit)
 	var overridden []string
 	for _, name := range resolved.UnfetchedOverrides {
 		ov, _ := f.VersionOverride(name)
 		overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
 	}
-	result := WhyResult{Module: target, Found: len(paths) > 0, Paths: paths, Truncated: truncated, Overridden: overridden}
+	result := WhyResult{Module: target, Found: len(paths) > 0, Paths: paths, Truncated: len(truncated) > 0, TruncatedVersions: truncated, Overridden: overridden}
 
 	out := cmd.OutOrStdout()
 	if whyFormat == cmdutil.FormatJSON {
@@ -140,16 +153,15 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if !result.Found {
 		return notFoundError(f, resolved.Graph, target, rootName, overridden, whyDevDeps)
 	}
-	return printWhyText(out, result)
+	return printWhyText(out, result, whyLimit)
 }
 
 // whyPaths lists the paths from the root to every selected version of
 // target, shortest first and then by module name and version. Each version
-// gets its own AllPathsLimit search; without --all only its shortest paths
-// are kept. At most whyPathLimit paths are listed in all, but every version
-// keeps at least its shortest one. truncated reports that some version lost
-// paths.
-func whyPaths(g *graph.Graph, rootName, target string) (paths [][]string, truncated bool) {
+// gets at most limit paths (0 lists all): its shortest ones, or with
+// PathsAll the shortest first and then longer ones. truncated names each
+// version that has more paths than were listed.
+func whyPaths(g *graph.Graph, rootName, target, mode string, limit int) (paths [][]string, truncated []string) {
 	var keys []graph.ModuleKey
 	for key := range g.Modules {
 		if key.Name == target && key != g.Root {
@@ -157,40 +169,39 @@ func whyPaths(g *graph.Graph, rootName, target string) (paths [][]string, trunca
 		}
 	}
 	slices.SortFunc(keys, compareModuleKeys)
-	var first, rest [][]graph.ModuleKey
+	found := make([][]graph.ModuleKey, 0, len(keys))
 	for _, key := range keys {
-		p, complete := g.AllPathsLimit(g.Root, key, whyPathLimit)
-		if len(p) == 0 {
-			continue
+		var p [][]graph.ModuleKey
+		var complete bool
+		if mode == PathsAll {
+			// AllPathsLimit counts a limit below 1 as 1.
+			p, complete = g.AllPathsLimit(g.Root, key, cmp.Or(limit, math.MaxInt))
+		} else {
+			p, complete = g.ShortestPaths(g.Root, key, limit)
 		}
-		slices.SortStableFunc(p, comparePaths)
-		if !whyAll {
-			if longer := slices.IndexFunc(p, func(q []graph.ModuleKey) bool { return len(q) > len(p[0]) }); longer >= 0 {
-				// A longer path was found, so every shortest one was too.
-				p, complete = p[:longer], true
-			}
+		if !complete {
+			truncated = append(truncated, moduleLabel(key))
 		}
-		truncated = truncated || !complete
-		first, rest = append(first, p[0]), append(rest, p[1:]...)
+		found = append(found, p...)
 	}
-	slices.SortFunc(rest, comparePaths)
-	if room := max(whyPathLimit-len(first), 0); len(rest) > room {
-		rest, truncated = rest[:room], true
-	}
-	found := slices.Concat(first, rest)
 	slices.SortFunc(found, comparePaths)
 	for _, p := range found {
 		path := []string{rootName}
 		for _, key := range p[1:] {
-			if key.Version == "" {
-				path = append(path, key.Name)
-			} else {
-				path = append(path, key.Name+"@"+key.Version)
-			}
+			path = append(path, moduleLabel(key))
 		}
 		paths = append(paths, path)
 	}
 	return paths, truncated
+}
+
+// moduleLabel renders a module as name@version, or just the name when it has
+// no version.
+func moduleLabel(key graph.ModuleKey) string {
+	if key.Version == "" {
+		return key.Name
+	}
+	return key.Name + "@" + key.Version
 }
 
 // comparePaths orders paths shortest first, then by their modules' names and
@@ -239,7 +250,7 @@ func printWhyJSON(w io.Writer, result WhyResult) error {
 	return cmdutil.WriteJSON(w, result)
 }
 
-func printWhyText(w io.Writer, result WhyResult) error {
+func printWhyText(w io.Writer, result WhyResult, limit int) error {
 	if slices.ContainsFunc(result.Paths, func(p []string) bool { return len(p) == 2 }) {
 		fmt.Fprintf(w, "%s is a direct dependency\n", result.Module)
 		fmt.Fprintln(w)
@@ -250,7 +261,11 @@ func printWhyText(w io.Writer, result WhyResult) error {
 		fmt.Fprintf(w, "  %s\n", strings.Join(path, " -> "))
 	}
 	if result.Truncated {
-		fmt.Fprintf(w, "\nnote: more paths exist than the %d shown\n", len(result.Paths))
+		fmt.Fprintln(w)
+		for _, v := range result.TruncatedVersions {
+			fmt.Fprintf(w, "note: more paths exist than the %d shown for %s\n", limit, v)
+		}
+		fmt.Fprintln(w, "help: pass --limit=0 to list all")
 	}
 	if len(result.Overridden) > 0 {
 		fmt.Fprintf(w, "\nnote: overridden, so their dependencies were not searched: %s\n", strings.Join(result.Overridden, ", "))

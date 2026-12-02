@@ -21,7 +21,7 @@ bz mod add | --dev | bool | false | Add as dev dependency |
 bz mod add | --dry-run -n | bool | false | Show what would be added without modifying MODULE.bazel | 
 bz mod add | --no-verify | bool | false | Skip registry validation (for offline use) | 
 bz mod graph | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
-bz mod graph | --depth | int | 0 | Maximum depth to traverse (0 = unlimited) | 
+bz mod graph | --depth | int | 0 | Maximum depth to traverse; 0 means no limit | 
 bz mod graph | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod graph | --format | text|json|dot|mermaid | text | Output format: text tree (as bazel mod graph prints), JSON, Graphviz DOT or Mermaid | 
 bz mod info | --format | text|json | text | Output format | 
@@ -38,7 +38,7 @@ bz mod outdated | --format | text|json | text | Output format |
 bz mod rm | --dry-run -n | bool | false | Show what would be removed without making changes | 
 bz mod search | --details | bool | false | Show each result's latest version and homepage (one registry request per result) | 
 bz mod search | --format | text|json | text | Output format | 
-bz mod search | --limit -n | int | 20 | Maximum number of results | 
+bz mod search | --limit -L | int | 20 | Maximum number of results; 0 lists all (with --details, one registry request per result) | 
 bz mod stats | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz mod stats | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod stats | --format | text|json | text | Output format | 
@@ -49,10 +49,11 @@ bz mod sync | --modules -m | stringSlice | [] | Override modules to sync (comma-
 bz mod sync | --verbose -v | bool | false | Print detailed progress | 
 bz mod sync | --workflow -w | string |  | Workflow name to run (alternative to the positional argument) | 
 bz mod update | --dry-run -n | bool | false | Show what would be updated without making changes | 
-bz mod why | --all | bool | false | Show all paths, up to 100 (default: shortest paths only) | 
 bz mod why | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz mod why | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod why | --format | text|json | text | Output format | 
+bz mod why | --limit -L | int | 100 | Maximum number of paths for each selected version; 0 lists all, which can take long on large graphs | 
+bz mod why | --paths | shortest|all | shortest | Which paths to list: the shortest ones, or every path (as bazel mod all_paths) | 
 bz mod | --registry | string |  | Registry URL (https://, http://, file://, or /path) | 
 bz mod | --short-version-removed -v | bool | false | removed | hidden
 bz registry ping | --format | text|json | text | Output format | 

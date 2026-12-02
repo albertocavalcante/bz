@@ -21,9 +21,9 @@ func runWhyOn(t *testing.T, mods map[string]testutil.TestModule, files map[strin
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
+	whyFormat, whyPathMode, whyLimit, whyDevDeps, whyBazelVersion = "text", PathsShortest, 100, "include", ""
 	t.Cleanup(func() {
-		whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
+		whyFormat, whyPathMode, whyLimit, whyDevDeps, whyBazelVersion = "text", PathsShortest, 100, "include", ""
 		whyCmd.SetOut(os.Stdout)
 		whyCmd.SetErr(os.Stderr)
 	})
@@ -50,7 +50,7 @@ func TestWhy_UsesSelectedVersions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "a is a direct dependency\n\na is required by:\n  m -> a@2.0.0\n", out)
 
-	out, err = runWhyOn(t, mods, files, "a", func() { whyAll = true })
+	out, err = runWhyOn(t, mods, files, "a", func() { whyPathMode = PathsAll })
 	require.NoError(t, err)
 	assert.Equal(t, "a is a direct dependency\n\na is required by:\n  m -> a@2.0.0\n  m -> b@1.0.0 -> a@2.0.0\n", out)
 }
@@ -86,10 +86,10 @@ func TestWhy_PathsAreBounded(t *testing.T) {
 	out, err := runWhyOn(t, mods, files, target, nil)
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	require.Len(t, lines, 1+whyPathLimit+2)
+	require.Len(t, lines, 1+100+3)
 	assert.Equal(t, "  m -> x0@1.0.0 -> x1@1.0.0 -> x2@1.0.0 -> x3@1.0.0 -> x4@1.0.0 -> x5@1.0.0 -> x6@1.0.0 -> "+
 		"x7@1.0.0 -> x8@1.0.0 -> x9@1.0.0 -> x10@1.0.0 -> x11@1.0.0", lines[1], "lexically first")
-	assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1])
+	assert.Equal(t, []string{"note: more paths exist than the 100 shown for x11@1.0.0", "help: pass --limit=0 to list all"}, lines[len(lines)-2:])
 
 	out, err = runWhyOn(t, mods, files, target, func() { whyFormat = "json" })
 	require.NoError(t, err)
@@ -162,30 +162,6 @@ func TestWhy_JSON(t *testing.T) {
 	assert.JSONEq(t, `{"module": "leaf", "found": true, "paths": [["m", "a@1.0.0", "leaf@1.0.0"]]}`, out)
 }
 
-// With several selected versions of the module, the bound covers the paths
-// to all of them together.
-func TestWhy_BoundCoversEveryVersion(t *testing.T) {
-	const layers = 7
-	mods := map[string]testutil.TestModule{"lib": {Versions: []string{"1.0.0", "2.0.0"}}}
-	for i := range layers {
-		for _, side := range []string{"x", "y"} {
-			deps := []string{fmt.Sprintf("x%d@1.0.0", i+1), fmt.Sprintf("y%d@1.0.0", i+1)}
-			if i == layers-1 {
-				deps = []string{map[string]string{"x": "lib@1.0.0", "y": "lib@2.0.0"}[side]}
-			}
-			mods[fmt.Sprintf("%s%d", side, i)] = testutil.TestModule{Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": deps}}
-		}
-	}
-	files := map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"x0\", version = \"1.0.0\")\n" +
-		"bazel_dep(name = \"y0\", version = \"1.0.0\")\nmultiple_version_override(module_name = \"lib\", versions = [\"1.0.0\", \"2.0.0\"])\n"}
-
-	out, err := runWhyOn(t, mods, files, "lib", nil)
-	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	require.Len(t, lines, 1+whyPathLimit+2, "64 paths to each of lib@1.0.0 and lib@2.0.0")
-	assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1])
-}
-
 // Each selected version keeps its own shortest paths, so a version farther
 // from the root still appears (bazel mod explain marks both).
 func TestWhy_EveryVersionKeepsItsShortestPath(t *testing.T) {
@@ -217,44 +193,72 @@ func TestWhy_EqualLengthPathsInNameOrder(t *testing.T) {
 	}
 }
 
-// A version with more shortest paths than the bound still leaves room for
-// the other version's path, and losing paths is reported.
-func TestWhy_TruncatedWhenAVersionLosesPaths(t *testing.T) {
-	const layers = 7
-	mods := map[string]testutil.TestModule{"tt": {Versions: []string{"1.0", "2.0"}}}
-	for i := range layers {
-		for _, side := range []string{"x", "y"} {
-			deps := []string{fmt.Sprintf("x%d@1.0", i+1), fmt.Sprintf("y%d@1.0", i+1)}
-			if i == layers-1 {
-				deps = []string{"tt@1.0"}
-			}
-			mods[fmt.Sprintf("%s%d", side, i)] = testutil.TestModule{Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": deps}}
-		}
+// diamond: m reaches d through a and b (two shortest paths) and through c and
+// e (one longer path).
+var diamond = map[string]testutil.TestModule{
+	"a": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"d@1.0"}}},
+	"b": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"d@1.0"}}},
+	"c": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"e@1.0"}}},
+	"e": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"d@1.0"}}},
+	"d": {Versions: []string{"1.0"}},
+}
+
+const diamondModule = "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0\")\nbazel_dep(name = \"b\", version = \"1.0\")\nbazel_dep(name = \"c\", version = \"1.0\")\n"
+
+func TestWhy_PathsAndLimit(t *testing.T) {
+	const help = "help: pass --limit=0 to list all\n"
+	const head = "d is required by:\n"
+	const viaA, viaB, viaC = "  m -> a@1.0 -> d@1.0\n", "  m -> b@1.0 -> d@1.0\n", "  m -> c@1.0 -> e@1.0 -> d@1.0\n"
+	tests := []struct {
+		name  string
+		mode  string
+		limit int
+		want  string
+	}{
+		{"shortest, default", PathsShortest, 100, head + viaA + viaB},
+		{"shortest, 0", PathsShortest, 0, head + viaA + viaB},
+		{"shortest, 1", PathsShortest, 1, head + viaA + "\nnote: more paths exist than the 1 shown for d@1.0\n" + help},
+		{"all, default", PathsAll, 100, head + viaA + viaB + viaC},
+		{"all, 0", PathsAll, 0, head + viaA + viaB + viaC},
+		{"all, 2", PathsAll, 2, head + viaA + viaB + "\nnote: more paths exist than the 2 shown for d@1.0\n" + help},
+		{"all, 3", PathsAll, 3, head + viaA + viaB + viaC},
 	}
-	const chain = 9
-	for i := range chain {
-		dep := fmt.Sprintf("c%d@1.0", i+1)
-		if i == chain-1 {
-			dep = "tt@2.0"
-		}
-		mods[fmt.Sprintf("c%d", i)] = testutil.TestModule{Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {dep}}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := runWhyOn(t, diamond, map[string]string{"MODULE.bazel": diamondModule}, "d", func() { whyPathMode, whyLimit = tt.mode, tt.limit })
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, out)
+		})
 	}
-	files := map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"x0\", version = \"1.0\")\n" +
-		"bazel_dep(name = \"y0\", version = \"1.0\")\nbazel_dep(name = \"c0\", version = \"1.0\")\n" +
+}
+
+// --limit counts the paths to each selected version, so limit 1 lists one
+// path to each and names both versions in the note.
+func TestWhy_LimitIsPerSelectedVersion(t *testing.T) {
+	mods := map[string]testutil.TestModule{
+		"ww": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@2.0"}}},
+		"xx": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.0"}}},
+		"yy": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.0"}}},
+		"zz": {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@2.0"}}},
+		"tt": {Versions: []string{"1.0", "2.0"}},
+	}
+	files := map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"ww\", version = \"1.0\")\nbazel_dep(name = \"xx\", version = \"1.0\")\n" +
+		"bazel_dep(name = \"yy\", version = \"1.0\")\nbazel_dep(name = \"zz\", version = \"1.0\")\n" +
 		"multiple_version_override(module_name = \"tt\", versions = [\"1.0\", \"2.0\"])\n"}
 
-	for _, all := range []bool{false, true} {
-		out, err := runWhyOn(t, mods, files, "tt", func() { whyAll = all })
-		require.NoError(t, err)
-		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-		require.Len(t, lines, 1+whyPathLimit+2, "all=%v", all)
-		assert.Contains(t, lines[whyPathLimit], "-> tt@2.0", "all=%v: the longer version keeps its path", all)
-		assert.Equal(t, "note: more paths exist than the 100 shown", lines[len(lines)-1], "all=%v", all)
+	out, err := runWhyOn(t, mods, files, "tt", func() { whyLimit = 1 })
+	require.NoError(t, err)
+	assert.Equal(t, "tt is required by:\n  m -> ww@1.0 -> tt@2.0\n  m -> xx@1.0 -> tt@1.0\n\n"+
+		"note: more paths exist than the 1 shown for tt@1.0\nnote: more paths exist than the 1 shown for tt@2.0\n"+
+		"help: pass --limit=0 to list all\n", out)
 
-		out, err = runWhyOn(t, mods, files, "tt", func() { whyAll, whyFormat = all, "json" })
-		require.NoError(t, err)
-		assert.Contains(t, out, `"truncated": true`, "all=%v", all)
-	}
+	out, err = runWhyOn(t, mods, files, "tt", func() { whyLimit, whyFormat = 1, "json" })
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"module": "tt", "found": true, "truncated": true, "paths": [["m", "ww@1.0", "tt@2.0"], ["m", "xx@1.0", "tt@1.0"]]}`, out)
+
+	out, err = runWhyOn(t, mods, files, "tt", func() { whyLimit = 2 })
+	require.NoError(t, err)
+	assert.Equal(t, "tt is required by:\n  m -> ww@1.0 -> tt@2.0\n  m -> xx@1.0 -> tt@1.0\n  m -> yy@1.0 -> tt@1.0\n  m -> zz@1.0 -> tt@2.0\n", out)
 }
 
 // why notes selected yanked versions as graph does.
@@ -265,7 +269,7 @@ func TestWhy_NotesYankedVersions(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
 	t.Setenv("USE_BAZEL_VERSION", "")
 	t.Setenv(resolve.AllowYankedEnv, "")
-	whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
+	whyFormat, whyPathMode, whyLimit, whyDevDeps, whyBazelVersion = "text", PathsShortest, 100, "include", ""
 	var out, stderr bytes.Buffer
 	whyCmd.SetOut(&out)
 	whyCmd.SetErr(&stderr)

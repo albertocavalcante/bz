@@ -28,6 +28,8 @@ var removedFlags = map[removedFlag]string{
 	{"sbom", "--include-transitive"}:         "--include-transitive was removed: an SBOM always lists the full resolved graph",
 	{"mod search", "--verbose"}:              "use --details",
 	{"mod search", "-v"}:                     "use --details",
+	{"mod search", "-n"}:                     "use -L (--limit)",
+	{"mod why", "--all"}:                     "use --paths=all",
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
 	{"cache clear", "--cache-dir"}:           cacheDirRemoved,
 	{"cache download", "--cache-dir"}:        cacheDirRemoved,
