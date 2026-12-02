@@ -13,14 +13,14 @@ These flags are available for all commands:
 
 | Flag | Description |
 |------|-------------|
-| `--no-color` | Disable colored output (auto-detected when not a TTY) |
+| `--color auto\|always\|never` | When to color output. `auto` (the default) colors a terminal unless `NO_COLOR` is set; the flag overrides `NO_COLOR`. Machine output (`--json`, `--format=dot`, SBOMs and so on) is never colored |
 | `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
 | `--registry <url>` | Override the default registry URL |
 | `-h`, `--help` | Show help for any command |
 | `--version` | Show version information (on the root command; `bz version` also works) |
 
 ```bash
-bz mod info rules_go --no-color  # no ANSI colors
+bz mod info rules_go --color=never  # no ANSI colors
 bz mod list --offline            # cache only
 bz mod outdated --offline=false  # online even if BZ_OFFLINE=1
 bz mod search --registry=https://my.registry rules_go

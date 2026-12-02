@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -124,8 +123,8 @@ func TestFormat_ModListAllWithJSON(t *testing.T) {
 	assert.Equal(t, "Error: --all has no effect with --format=json, which always lists every section\nhelp: drop --all\n", stderr)
 }
 
-// Forcing a color profile, as --color=always will, must not change one byte
-// of machine output. The text control proves the profile does color output.
+// Forcing color with --color=always must not change one byte of machine
+// output. The text control proves the profile does color output.
 func TestFormat_ColorStaysOutOfMachineOutput(t *testing.T) {
 	reg := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"rules_go": {Versions: []string{"0.50.1", "0.51.0"}},
@@ -142,13 +141,12 @@ func TestFormat_ColorStaysOutOfMachineOutput(t *testing.T) {
 
 	colored := func(args ...string) string {
 		t.Helper()
-		lipgloss.SetColorProfile(termenv.TrueColor)
-		stdout, stderr, code := runCLI(t, args...)
+		stdout, stderr, code := runCLI(t, append([]string{"--color=always"}, args...)...)
 		require.Equal(t, 0, code, stderr)
 		return stdout
 	}
 
-	require.Contains(t, colored("mod", "outdated", "--registry", reg), "\x1b[", "control: the forced profile must color text output")
+	require.Contains(t, colored("mod", "outdated", "--registry", reg), "\x1b[", "control: --color=always must color text output")
 	colored("cache", "download", "--registry", reg, "--cache-dir", cacheDir)
 
 	for _, args := range [][]string{
@@ -173,7 +171,7 @@ func TestFormat_ColorStaysOutOfMachineOutput(t *testing.T) {
 		})
 		t.Run(strings.Join(name, " "), func(t *testing.T) {
 			got := colored(args...)
-			plain, stderr, code := runCLI(t, append(args, "--no-color")...)
+			plain, stderr, code := runCLI(t, append([]string{"--color=never"}, args...)...)
 			require.Equal(t, 0, code, stderr)
 
 			assert.NotContains(t, got, "\x1b")

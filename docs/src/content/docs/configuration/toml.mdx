@@ -190,7 +190,7 @@ Environment variables provide another way to configure bz, especially useful in 
 | `BZ_TRUSTED_CONFIG_DIRS` | | Directories whose config files skip the ownership and permission checks, separated like `PATH`. See [Project Config and Trust](/bz/configuration/project-config/#trusting-a-directory) |
 | `XDG_CONFIG_HOME` | | Where to look for the user config file (absolute paths only) |
 | `SUDO_UID` | | Set by `sudo`. When bz runs as root, files owned by this user count as yours in the trust rules |
-| `NO_COLOR` | | Disable colored output (same as `--no-color`) |
+| `NO_COLOR` | | Disable colored output, as with `--color=never`. A non-empty value counts; an empty one is ignored. `--color` overrides it ([no-color.org](https://no-color.org)) |
 
 This is the complete list of variables that affect configuration.
 

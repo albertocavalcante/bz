@@ -66,7 +66,8 @@ bz sbom | --include-transitive | bool | true | Include transitive dependencies |
 bz sbom | --output | string |  | Output file path (default: stdout) | 
 bz tui | --headless | bool | false | Run in headless (non-interactive) mode | 
 bz version | --format | text|json | text | Output format | 
-bz | --no-color | bool | false | Disable colored output | 
+bz | --color | auto|always|never | auto | When to color output; auto colors a terminal unless NO_COLOR is set | 
+bz | --no-color | bool | false | removed | hidden
 bz | --offline | bool |  | Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files | 
 bz | --prefer-offline | bool | false | removed | hidden
 bz | --quiet -q | bool | false | removed | hidden

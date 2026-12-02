@@ -47,7 +47,7 @@ Environment:
 		if err := checkRemovedGlobalFlags(cmd, removedGlobalFlags); err != nil {
 			return err
 		}
-		// Configure lipgloss color profile based on --no-color flag
+		// Configure lipgloss color profile based on --color and NO_COLOR
 		cli.ConfigureLipgloss()
 		return applyConfig(cmd)
 	},
@@ -210,7 +210,9 @@ func configureRootCmd() {
 	registerRemovedGlobalFlags(rootCmd, removedGlobalFlags)
 
 	// Global flags
-	rootCmd.PersistentFlags().BoolVar(&cli.Global.NoColor, "no-color", false, "Disable colored output")
+	color := cmdutil.NewEnum(&cli.Global.Color, "auto", "auto", "always", "never")
+	rootCmd.PersistentFlags().Var(color, "color", "When to color output; auto colors a terminal unless NO_COLOR is set")
+	_ = rootCmd.RegisterFlagCompletionFunc("color", color.Complete)
 
 	// Network/offline flags for air-gapped environments
 	rootCmd.PersistentFlags().Var(cmdutil.NewOptionalBool(&cli.Global.Offline), "offline", "Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files")

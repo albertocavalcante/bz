@@ -10,8 +10,8 @@ import (
 
 // Options holds global CLI options that affect output behavior.
 type Options struct {
-	// NoColor disables colored output.
-	NoColor bool
+	// Color is --color: "auto", "always" or "never" ("" means auto).
+	Color string
 
 	// Offline is --offline: nil when the flag was not given, otherwise true
 	// (--offline) or false (--offline=false, which forces online).
@@ -25,24 +25,51 @@ type Options struct {
 // This is set by the root command's PersistentPreRun.
 var Global Options
 
-// IsColorEnabled returns true if colored output should be used.
-// It checks both the --no-color flag and environment variables.
-func IsColorEnabled() bool {
-	if Global.NoColor {
-		return false
+// The values of --color.
+const (
+	colorAuto   = "auto"
+	colorAlways = "always"
+	colorNever  = "never"
+)
+
+// ColorMode resolves how output is colored from --color and NO_COLOR
+// (https://no-color.org/): the flag wins; otherwise a non-empty NO_COLOR means
+// colorNever; an empty NO_COLOR counts as unset. colorAuto leaves the decision to
+// terminal detection.
+func ColorMode(flag, noColor string) string {
+	switch {
+	case flag == colorAlways || flag == colorNever:
+		return flag
+	case noColor != "":
+		return colorNever
+	default:
+		return colorAuto
 	}
-	// Also respect NO_COLOR environment variable (https://no-color.org/)
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
-		return false
-	}
-	return true
 }
 
-// ConfigureLipgloss sets up lipgloss based on color settings.
-// Call this after parsing flags to ensure colors are properly disabled.
+// IsColorEnabled returns false when output must not be colored.
+func IsColorEnabled() bool {
+	return ColorMode(Global.Color, os.Getenv("NO_COLOR")) != colorNever
+}
+
+// ConfigureLipgloss sets up lipgloss based on color settings. Call it after
+// parsing flags. colorAlways colors even when output is not a terminal, so it is
+// for a human piping to a pager, not for machine output (which never uses styles).
+// In auto mode the profile comes from terminal detection alone (is stdout a
+// terminal, what TERM and COLORTERM say). CLICOLOR and CLICOLOR_FORCE are not
+// read: NO_COLOR and --color are the only color switches.
 func ConfigureLipgloss() {
-	if !IsColorEnabled() {
+	configureLipgloss(termenv.NewOutput(os.Stdout))
+}
+
+func configureLipgloss(out *termenv.Output) {
+	switch ColorMode(Global.Color, os.Getenv("NO_COLOR")) {
+	case colorNever:
 		lipgloss.SetColorProfile(termenv.Ascii)
+	case colorAlways:
+		lipgloss.SetColorProfile(termenv.ANSI256)
+	default:
+		lipgloss.SetColorProfile(out.ColorProfile())
 	}
 }
 

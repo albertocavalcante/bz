@@ -1,140 +1,134 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestIsColorEnabled_FlagTakesPrecedence(t *testing.T) {
+func TestColorMode(t *testing.T) {
 	tests := []struct {
-		name     string
-		noColor  bool
-		envSet   bool
-		expected bool
+		name    string
+		flag    string
+		noColor string
+		want    string
 	}{
-		{
-			name:     "color enabled by default",
-			noColor:  false,
-			envSet:   false,
-			expected: true,
-		},
-		{
-			name:     "flag disables color",
-			noColor:  true,
-			envSet:   false,
-			expected: false,
-		},
-		{
-			name:     "env var disables color",
-			noColor:  false,
-			envSet:   true,
-			expected: false,
-		},
-		{
-			name:     "both flag and env disable color",
-			noColor:  true,
-			envSet:   true,
-			expected: false,
-		},
+		{"nothing set", "auto", "", "auto"},
+		{"empty flag is auto", "", "", "auto"},
+		{"NO_COLOR=1", "auto", "1", "never"},
+		{"NO_COLOR set but empty is unset", "auto", "", "auto"},
+		{"NO_COLOR with any non-empty value", "auto", "0", "never"},
+		{"--color=never", "never", "", "never"},
+		{"--color=always beats NO_COLOR", "always", "1", "always"},
+		{"--color=never with NO_COLOR", "never", "1", "never"},
+		{"--color=always alone", "always", "", "always"},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Reset global state
-			Global = Options{NoColor: tt.noColor}
-
-			// Handle NO_COLOR env var
-			oldVal, hadVal := os.LookupEnv("NO_COLOR")
-			if tt.envSet {
-				os.Setenv("NO_COLOR", "1")
-			} else {
-				os.Unsetenv("NO_COLOR")
-			}
-			defer func() {
-				if hadVal {
-					os.Setenv("NO_COLOR", oldVal)
-				} else {
-					os.Unsetenv("NO_COLOR")
-				}
-			}()
-
-			result := IsColorEnabled()
-			assert.Equal(t, tt.expected, result)
+			assert.Equal(t, tt.want, ColorMode(tt.flag, tt.noColor))
 		})
 	}
 }
 
+func TestIsColorEnabled(t *testing.T) {
+	for _, tt := range []struct {
+		flag, env string
+		want      bool
+	}{
+		{"auto", "", true},
+		{"never", "", false},
+		{"always", "1", true},
+		{"auto", "1", false},
+	} {
+		t.Setenv("NO_COLOR", tt.env)
+		Global = Options{Color: tt.flag}
+		assert.Equal(t, tt.want, IsColorEnabled(), "--color=%s NO_COLOR=%q", tt.flag, tt.env)
+	}
+	Global = Options{}
+}
+
 func TestOptions_DefaultValues(t *testing.T) {
 	opts := Options{}
-	assert.False(t, opts.NoColor, "NoColor should be false by default")
+	assert.Empty(t, opts.Color, "Color should be empty (auto) by default")
 	assert.Nil(t, opts.Offline, "Offline is unset by default")
 	assert.Empty(t, opts.Registry, "Registry should be empty by default")
 }
 
 func TestConfigureLipgloss(t *testing.T) {
 	tests := []struct {
-		name           string
-		noColor        bool
-		envSet         bool
-		expectNoStyles bool
+		name  string
+		flag  string
+		env   string
+		color bool // a styled string carries ANSI codes
 	}{
-		{
-			name:           "colors enabled - styles should render",
-			noColor:        false,
-			envSet:         false,
-			expectNoStyles: false,
-		},
-		{
-			name:           "flag disables colors - styles should not render",
-			noColor:        true,
-			envSet:         false,
-			expectNoStyles: true,
-		},
-		{
-			name:           "env disables colors - styles should not render",
-			noColor:        false,
-			envSet:         true,
-			expectNoStyles: true,
-		},
+		{"never", "never", "", false},
+		{"NO_COLOR with auto", "auto", "1", false},
+		{"always, even with NO_COLOR", "always", "1", true},
+		{"always", "always", "", true},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Reset global state
-			Global = Options{NoColor: tt.noColor}
+			t.Setenv("NO_COLOR", tt.env)
+			Global = Options{Color: tt.flag}
+			prev := lipgloss.ColorProfile()
+			t.Cleanup(func() { Global = Options{}; lipgloss.SetColorProfile(prev) })
 
-			// Handle NO_COLOR env var
-			oldVal, hadVal := os.LookupEnv("NO_COLOR")
-			if tt.envSet {
-				os.Setenv("NO_COLOR", "1")
-			} else {
-				os.Unsetenv("NO_COLOR")
-			}
-			defer func() {
-				if hadVal {
-					os.Setenv("NO_COLOR", oldVal)
-				} else {
-					os.Unsetenv("NO_COLOR")
-				}
-			}()
-
-			// Call ConfigureLipgloss - this should not panic
 			ConfigureLipgloss()
 
-			// Test that a styled string behaves correctly
-			style := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
-			styledText := style.Render("test")
-
-			if tt.expectNoStyles {
-				// When colors are disabled, the rendered text should be plain "test"
-				assert.Equal(t, "test", styledText, "styled text should be plain when colors disabled")
+			styled := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")).Render("test")
+			if tt.color {
+				assert.Contains(t, styled, "\x1b[", "styled text carries ANSI codes")
 			} else {
-				// When colors are enabled, we can't guarantee ANSI codes in CI environment
-				// but we can verify the function doesn't panic and returns something
-				assert.NotEmpty(t, styledText, "styled text should not be empty")
+				assert.Equal(t, "test", styled, "styled text is plain")
+			}
+		})
+	}
+}
+
+// mapEnviron is a fixed terminal environment for termenv.
+type mapEnviron map[string]string
+
+func (m mapEnviron) Getenv(k string) string { return m[k] }
+func (m mapEnviron) Environ() []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+// In auto mode only terminal detection decides: CLICOLOR_FORCE does not color a
+// pipe and CLICOLOR=0 does not strip color from a terminal.
+func TestConfigureLipgloss_AutoIgnoresCLICOLOR(t *testing.T) {
+	tests := []struct {
+		name  string
+		tty   bool
+		env   map[string]string
+		color bool
+	}{
+		{"terminal", true, map[string]string{"TERM": "xterm-256color"}, true},
+		{"pipe", false, map[string]string{"TERM": "xterm-256color"}, false},
+		{"CLICOLOR_FORCE=1 on a pipe stays plain", false, map[string]string{"TERM": "xterm-256color", "CLICOLOR_FORCE": "1"}, false},
+		{"CLICOLOR=0 on a terminal stays colored", true, map[string]string{"TERM": "xterm-256color", "CLICOLOR": "0"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("NO_COLOR", "")
+			Global = Options{Color: "auto"}
+			prev := lipgloss.ColorProfile()
+			t.Cleanup(func() { Global = Options{}; lipgloss.SetColorProfile(prev) })
+
+			configureLipgloss(termenv.NewOutput(io.Discard, termenv.WithEnvironment(mapEnviron(tt.env)), termenv.WithTTY(tt.tty)))
+
+			styled := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")).Render("test")
+			if tt.color {
+				assert.Contains(t, styled, "\x1b[")
+			} else {
+				assert.Equal(t, "test", styled)
 			}
 		})
 	}

@@ -33,6 +33,7 @@ type removedGlobalFlag struct {
 
 // removedGlobalFlags lists the removed root flags. Entries are deleted at the first release.
 var removedGlobalFlags = []removedGlobalFlag{
+	{name: "no-color", hint: "use --color=never"},
 	{name: "prefer-offline", hint: "--prefer-offline was removed; pass --offline=false to allow the network when offline mode is set elsewhere"},
 	{name: "quiet", shorthand: "q", hint: "--quiet was removed; the spinner shows only on a terminal, and TERM=dumb turns it off there"},
 }
