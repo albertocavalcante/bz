@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -162,5 +163,39 @@ func TestVersionlessDep(t *testing.T) {
 				require.EqualError(t, err, tt.want)
 			}
 		})
+	}
+}
+
+// A file registry reaches the resolver at the path registry.New parsed, not
+// the URL text minus "file://": localhost names this machine and a
+// percent-escape is decoded.
+func TestResolverRegistryFilePath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my registry")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	slashed := filepath.ToSlash(dir)
+	escaped := (&url.URL{Path: slashed}).EscapedPath()
+	for _, raw := range []string{
+		"file://" + escaped,
+		"file://localhost" + escaped,
+		dir,
+	} {
+		reg, err := registry.New(raw)
+		require.NoError(t, err, raw)
+
+		resolverURL, cacheDir, err := resolverRegistry("sbom", false, reg, raw)
+
+		require.NoError(t, err, raw)
+		assert.Empty(t, cacheDir, raw)
+		assert.Equal(t, fileURL(dir), resolverURL, raw)
+	}
+}
+
+func TestFileURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"/opt/my registry":        "file:///opt/my%20registry",
+		`\\server\share\registry`: "file://server/share/registry",
+		`\\server\share\a b`:      "file://server/share/a%20b",
+	} {
+		assert.Equal(t, want, fileURL(in), in)
 	}
 }

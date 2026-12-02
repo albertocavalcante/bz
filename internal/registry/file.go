@@ -31,6 +31,11 @@ func NewCacheRegistry(root string) *FileRegistry {
 	return &FileRegistry{root: root, bounded: true}
 }
 
+// Root returns the registry's directory.
+func (r *FileRegistry) Root() string {
+	return r.root
+}
+
 // Type returns the registry type identifier.
 func (r *FileRegistry) Type() string {
 	return TypeFile
