@@ -272,28 +272,36 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// recordingClient answers every request with an empty result and records its URL.
+func recordingClient(gotURL *string) *http.Client {
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		*gotURL = r.URL.String()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: http.Header{}}, nil
+	})}
+}
+
 func TestQuery_UsesTheConfiguredURLAndHTTPClient(t *testing.T) {
 	t.Parallel()
 	var gotURL string
-	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		gotURL = r.URL.String()
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: http.Header{}}, nil
-	})}
 
-	_, err := NewClient(WithAPIURL("https://custom.osv.test/api"), WithHTTPClient(hc)).
+	_, err := NewClient(WithAPIURL("https://custom.osv.test/api"), WithHTTPClient(recordingClient(&gotURL))).
 		Query(context.Background(), "pkg", "1.0.0", "Go")
 
 	require.NoError(t, err)
 	assert.Equal(t, "https://custom.osv.test/api", gotURL)
 }
 
+// Without options a client queries the public OSV API, and each request has a
+// timeout of its own.
 func TestNewClient_Defaults(t *testing.T) {
 	t.Parallel()
-	client := NewClient()
+	var gotURL string
 
-	assert.Equal(t, DefaultAPIURL, client.apiURL)
-	assert.NotSame(t, http.DefaultClient, client.httpClient)
-	assert.Equal(t, requestTimeout, client.httpClient.Timeout)
+	_, err := NewClient(WithHTTPClient(recordingClient(&gotURL))).Query(context.Background(), "pkg", "1.0.0", "Go")
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://api.osv.dev/v1/query", gotURL)
+	assert.Equal(t, requestTimeout, NewClient().httpClient.Timeout)
 }
 
 func TestHTTPClient_Query_SendsPackageAsGiven(t *testing.T) {
