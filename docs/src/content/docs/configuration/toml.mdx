@@ -58,10 +58,9 @@ When a known key is within two edits, a `help:` line suggests it, for example
 per file.
 A malformed file, an invalid value, an untrusted file or a problem locating the
 project file stops the command before it runs. The `Error:` line names the file
-or variable, and a `help:` line follows when there is a concrete fix. Invalid values include an unknown `mode`, a `timeout` or
-`ttl` that is not a Go duration (`"30s"`, `"24h"`), a `registry` or
-`fallback_registries` entry that is not an `https://`, `http://` or `file://`
-URL or an absolute path, and an unparsable `BZ_OFFLINE`. The command does not
+or variable, and a `help:` line follows when there is a concrete fix. Invalid values include an unknown `mode`, a `registry`
+that is not an `https://`, `http://` or `file://` URL or an absolute path, an
+empty `[cache] dir`, and an unparsable `BZ_OFFLINE`. The command does not
 run, so a typo can never quietly drop the rest of the file, such as
 `[commands] disabled`. `help`, `version`, `completion` and bare group commands
 such as `bz mod` still run with a broken file and show the error as a warning.
@@ -72,14 +71,17 @@ failed check.
 <Aside type="note" title="Not applied yet">
 Every key is read and validated, but in this release commands do not use all of
 them:
-- `registry` and `fallback_registries`: only strict-offline `bz mod info` uses a
-  registry set in a file. Other commands take the registry from `--registry` or
-  `BZ_REGISTRY`.
-- `timeout`, `[cache] dir`, `ttl` and `BZ_CACHE_DIR` are not used yet. Cache
-  commands take `--cache-dir`.
+- `registry`: only strict-offline `bz mod info` uses a registry set in a file.
+  Other commands take the registry from `--registry` or `BZ_REGISTRY`.
+- `[cache] dir` and `BZ_CACHE_DIR` are not used yet. Cache commands take
+  `--cache-dir`.
 - `[commands] disabled` entries match the name each command checks, such as
   `ping` for `bz registry ping`, and some commands do not check the list yet.
 </Aside>
+
+Earlier releases documented `[network] fallback_registries`, `[network] timeout`
+and `[cache] ttl`, but nothing applied them. They are no longer settings: a file
+that still sets them gets an unknown-key warning and otherwise works as before.
 
 ## Full Example
 
@@ -90,15 +92,10 @@ them:
 [network]
 mode = "prefer-offline"           # "online", "prefer-offline", or "offline"
 registry = "https://bcr.bazel.build"
-fallback_registries = [
-    "https://mirror.internal.com/bcr",
-]
-timeout = "30s"
 
 # Cache settings
 [cache]
 dir = "~/.cache/bz"               # Cache directory
-ttl = "24h"                       # Cache time-to-live (optional)
 
 # Command settings
 [commands]
@@ -114,9 +111,7 @@ Controls how bz accesses registries.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `mode` | string | `"online"` | Network mode: `online`, `prefer-offline`, or `offline` |
-| `registry` | string | `"https://bcr.bazel.build"` | Primary registry URL |
-| `fallback_registries` | array | `[]` | Backup registries to try if primary fails |
-| `timeout` | string | `"30s"` | Request timeout (Go duration format) |
+| `registry` | string | `"https://bcr.bazel.build"` | Registry URL |
 
 **Network modes:**
 
@@ -139,12 +134,10 @@ Controls the local module cache.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `dir` | string | `~/.cache/bz` | Cache directory path |
-| `ttl` | string | `""` | Cache entry time-to-live (empty = never expire). Values are Go durations using `h`, `m` and `s` (for example `"168h"` for a week); `"7d"` is not accepted. Validated, not yet applied |
 
 ```toml
 [cache]
 dir = "/var/cache/bz"
-ttl = "168h"                      # Go duration; "7d" is not accepted
 ```
 
 ### `[commands]`
@@ -231,8 +224,8 @@ Configuration is merged in this order (later overrides earlier):
 
 Each layer overrides only the keys it sets. A project file that sets only
 `[cache] dir` keeps the user file's `mode`. A higher layer can also set a key back
-to its default. A list (`fallback_registries`, `disabled`) set by a higher layer
-replaces the lower layer's list; lists are not merged. The system file provides
+to its default. A `disabled` list set by a higher layer replaces the lower
+layer's list; lists are not merged. The system file provides
 defaults that higher layers can override; it is not a lock.
 
 A mode flag beats `BZ_OFFLINE`, `BZ_PREFER_OFFLINE` and every file, so
@@ -272,7 +265,6 @@ For build servers:
 [network]
 mode = "prefer-offline"
 registry = "https://internal-mirror.company.com/bcr"
-timeout = "60s"
 
 [cache]
 dir = "/tmp/bz-cache"
@@ -300,7 +292,6 @@ mode = "prefer-offline"
 
 [cache]
 dir = "~/.cache/bz"
-ttl = "24h"
 ```
 
 ### Restricted Environment

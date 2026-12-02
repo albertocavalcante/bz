@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -246,7 +247,7 @@ func TestCheckCommandAllowed_InvalidConfigFailsClosed(t *testing.T) {
 
 	configContent := `
 [network]
-timeout = "30"
+mode = "ofline"
 
 [commands]
 disabled = ["audit"]
@@ -255,7 +256,7 @@ disabled = ["audit"]
 
 	err := CheckCommandAllowed("audit")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `invalid network timeout "30"`)
+	assert.Contains(t, err.Error(), `invalid network mode "ofline"`)
 
 	t.Setenv("BZ_OFFLINE", "ture")
 	ResetCachedConfig()
@@ -303,41 +304,66 @@ func TestLoadEffective_Precedence(t *testing.T) {
 	}
 	configHome, ws, systemDir := t.TempDir(), t.TempDir(), t.TempDir()
 	systemPath := filepath.Join(systemDir, "config.toml")
-	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nfallback_registries = [\"https://system.example\"]\ntimeout = \"10s\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(systemPath, []byte("[network]\nregistry = \"https://system.example\"\n[commands]\ndisabled = [\"sbom\"]\n"), 0o600))
 	userPath := filepath.Join(configHome, "bz", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0o700))
-	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\ntimeout = \"20s\"\n[cache]\nttl = \"1h\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(userPath, []byte("[network]\nmode = \"offline\"\nregistry = \"https://user.example\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(ws, "MODULE.bazel"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nregistry = \"https://project.example\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bz.toml"), []byte("[network]\nmode = \"online\"\n[cache]\ndir = \"/from/project\"\n"), 0o600))
 	t.Chdir(ws)
-	env := bzconfig.OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
-		bzconfig.EnvCacheDir: "/from/env", bzconfig.EnvOffline: "", bzconfig.EnvPreferOffline: "", bzconfig.EnvRegistry: "",
-		bzconfig.EnvDisableCommands: "",
-		// The test's system file is not root's, so its directory is trusted explicitly.
-		bzconfig.EnvTrustedConfigDirs: systemDir,
-	})
-	env.SystemConfigPath = systemPath
-	t.Cleanup(SetEnvironment(env))
-	Global = Options{PreferOffline: true}
-	t.Cleanup(func() { Global = Options{} })
 
-	eff, warnings, err := LoadEffective()
-	require.NoError(t, err)
-	assert.Empty(t, warnings)
-	for key, want := range map[bzconfig.Key]bzconfig.LayerKind{
-		bzconfig.KeyFallbackRegistries: bzconfig.LayerSystem,
-		bzconfig.KeyTimeout:            bzconfig.LayerUser, // beats system
-		bzconfig.KeyCacheTTL:           bzconfig.LayerUser,
-		bzconfig.KeyRegistry:           bzconfig.LayerProject, // beats user
-		bzconfig.KeyCacheDir:           bzconfig.LayerEnv,     // beats project
-		bzconfig.KeyMode:               bzconfig.LayerFlag,    // beats user
-	} {
-		assert.Equal(t, want, eff.Source(key).Layer, key)
+	type want struct {
+		layer bzconfig.LayerKind
+		value string
 	}
-	assert.Equal(t, []string{"https://system.example"}, eff.Network.FallbackRegistries)
-	assert.Equal(t, "20s", eff.Network.Timeout)
-	assert.Equal(t, "1h", eff.Cache.TTL)
-	assert.Equal(t, "https://project.example", eff.Network.Registry)
-	assert.Equal(t, "/from/env", eff.Cache.Dir)
-	assert.Equal(t, bzconfig.NetworkModePreferOffline, eff.Network.Mode)
+	tests := []struct {
+		name     string
+		cacheDir string // BZ_CACHE_DIR
+		flags    Options
+		want     map[bzconfig.Key]want
+	}{
+		{
+			name: "files only",
+			want: map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
+				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"}, // beats system
+				bzconfig.KeyMode:     {bzconfig.LayerProject, "online"},            // beats user, back to the default
+				bzconfig.KeyCacheDir: {bzconfig.LayerProject, "/from/project"},
+			},
+		},
+		{
+			name: "environment and flag", cacheDir: "/from/env", flags: Options{PreferOffline: true},
+			want: map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {bzconfig.LayerSystem, "sbom"},
+				bzconfig.KeyRegistry: {bzconfig.LayerUser, "https://user.example"},
+				bzconfig.KeyMode:     {bzconfig.LayerFlag, "prefer-offline"}, // beats project
+				bzconfig.KeyCacheDir: {bzconfig.LayerEnv, "/from/env"},       // beats project
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := bzconfig.OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
+				bzconfig.EnvCacheDir: tt.cacheDir, bzconfig.EnvOffline: "", bzconfig.EnvPreferOffline: "", bzconfig.EnvRegistry: "",
+				bzconfig.EnvDisableCommands: "",
+				// The test's system file is not root's, so its directory is trusted explicitly.
+				bzconfig.EnvTrustedConfigDirs: systemDir,
+			})
+			env.SystemConfigPath = systemPath
+			t.Cleanup(SetEnvironment(env))
+			Global = tt.flags
+			t.Cleanup(func() { Global = Options{} })
+
+			eff, warnings, err := LoadEffective()
+			require.NoError(t, err)
+			assert.Empty(t, warnings)
+			got := map[bzconfig.Key]want{
+				bzconfig.KeyDisabled: {eff.Source(bzconfig.KeyDisabled).Layer, strings.Join(eff.Commands.Disabled, ",")},
+				bzconfig.KeyRegistry: {eff.Source(bzconfig.KeyRegistry).Layer, eff.Network.Registry},
+				bzconfig.KeyMode:     {eff.Source(bzconfig.KeyMode).Layer, string(eff.Network.Mode)},
+				bzconfig.KeyCacheDir: {eff.Source(bzconfig.KeyCacheDir).Layer, eff.Cache.Dir},
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

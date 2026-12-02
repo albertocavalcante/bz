@@ -78,25 +78,10 @@ func settings() []setting {
 			get:  func(e *Effective) string { return e.Network.Registry },
 		},
 		{
-			key: KeyFallbackRegistries, low: "https://a.example", high: "https://b.example,https://c.example", def: "",
-			toml: func(v string) string { return fmt.Sprintf("[network]\nfallback_registries = %s\n", quotedList(v)) },
-			get:  func(e *Effective) string { return strings.Join(e.Network.FallbackRegistries, ",") },
-		},
-		{
-			key: KeyTimeout, low: "5s", high: "2m", def: DefaultTimeout,
-			toml: func(v string) string { return fmt.Sprintf("[network]\ntimeout = %q\n", v) },
-			get:  func(e *Effective) string { return e.Network.Timeout },
-		},
-		{
 			key: KeyCacheDir, low: "/low/cache", high: "/high/cache", def: defaultTestCacheDir,
 			toml: func(v string) string { return fmt.Sprintf("[cache]\ndir = %q\n", v) },
 			env:  func(v string) map[string]string { return map[string]string{EnvCacheDir: v} },
 			get:  func(e *Effective) string { return e.Cache.Dir },
-		},
-		{
-			key: KeyCacheTTL, low: "1h", high: "24h", def: DefaultTTL,
-			toml: func(v string) string { return fmt.Sprintf("[cache]\nttl = %q\n", v) },
-			get:  func(e *Effective) string { return e.Cache.TTL },
 		},
 		{
 			key: KeyDisabled, low: "audit", high: "sbom,registry ping", def: "",
@@ -208,17 +193,16 @@ func TestLoad_LowerLayerSurvivesUnrelatedHigherFile(t *testing.T) {
 }
 
 // Regression: merge skipped values equal to the default, so a project file
-// could not set the registry or timeout back to the default.
+// could not set the registry back to the default.
 func TestLoad_HigherLayerSetsValueBackToDefault(t *testing.T) {
 	f := newFakeEnv()
-	f.files[userFile] = "[network]\nregistry = \"https://mirror.example\"\ntimeout = \"5s\"\nmode = \"offline\"\n"
-	f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\ntimeout = %q\nmode = \"online\"\n", DefaultRegistry, DefaultTimeout)
+	f.files[userFile] = "[network]\nregistry = \"https://mirror.example\"\nmode = \"offline\"\n"
+	f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\nmode = \"online\"\n", DefaultRegistry)
 
 	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 	assert.Equal(t, DefaultRegistry, eff.Network.Registry)
-	assert.Equal(t, DefaultTimeout, eff.Network.Timeout)
 	assert.Equal(t, NetworkModeOnline, eff.Network.Mode)
-	for _, k := range []Key{KeyRegistry, KeyTimeout, KeyMode} {
+	for _, k := range []Key{KeyRegistry, KeyMode} {
 		assert.Equal(t, LayerProject, eff.Source(k).Layer, "%s", k)
 	}
 }
@@ -283,19 +267,13 @@ func TestLoad_InvalidValuesNameTheirSource(t *testing.T) {
 		wantSub []string
 	}{
 		{name: "mode", file: "[network]\nmode = \"ofline\"\n", wantSub: []string{"ofline", "user config " + userFile}},
-		{name: "timeout", file: "[network]\ntimeout = \"thirty\"\n", wantSub: []string{"thirty", userFile}},
-		{name: "negative timeout", file: "[network]\ntimeout = \"-1s\"\n", wantSub: []string{"-1s"}},
 		{name: "empty registry", file: "[network]\nregistry = \"\"\n", wantSub: []string{"empty registry", userFile}},
 		{name: "wrong type", file: "[network]\nmode = 1\n", wantSub: []string{userFile}},
 		{name: "malformed", file: "[network\n", wantSub: []string{userFile}},
 		{name: "bad bool env", vars: map[string]string{EnvOffline: "ture"}, wantSub: []string{EnvOffline, "ture"}},
-		{name: "timeout without unit", file: "[network]\ntimeout = \"30\"\n", wantSub: []string{`"30"`}},
 		{name: "relative registry", file: "[network]\nregistry = \"foo\"\n", wantSub: []string{`"foo"`, userFile}},
 		{name: "registry without host", file: "[network]\nregistry = \"https://\"\n", wantSub: []string{"missing host"}},
 		{name: "bad registry env", vars: map[string]string{EnvRegistry: "bcr.example"}, wantSub: []string{"environment BZ_REGISTRY"}},
-		{name: "bad fallback entry", file: "[network]\nfallback_registries = [\"https://ok.example\", \"mirror\"]\n", wantSub: []string{"fallback_registries", `"mirror"`}},
-		{name: "ttl", file: "[cache]\nttl = \"7d\"\n", wantSub: []string{`invalid cache ttl "7d"`, userFile}},
-		{name: "negative ttl", file: "[cache]\nttl = \"-1h\"\n", wantSub: []string{`"-1h"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,7 +296,7 @@ func TestLoad_InvalidValuesNameTheirSource(t *testing.T) {
 func TestLoad_AcceptedRegistryForms(t *testing.T) {
 	for _, reg := range []string{"https://bcr.bazel.build", "http://internal:8080/bcr", "file:///opt/registry", "/opt/registry", `C:\registry`, "D:/registry"} {
 		f := newFakeEnv()
-		f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\nfallback_registries = [%q]\n", reg, reg)
+		f.files[projectFile] = fmt.Sprintf("[network]\nregistry = %q\n", reg)
 		eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 		assert.Equal(t, reg, eff.Network.Registry)
 	}
@@ -329,14 +307,6 @@ func TestLoad_DisabledEntriesFromFilesAreTrimmed(t *testing.T) {
 	f.files[projectFile] = "[commands]\ndisabled = [\" audit \", \"\", \"registry ping\"]\n"
 	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 	assert.Equal(t, []string{"audit", "registry ping"}, eff.Commands.Disabled)
-}
-
-func TestLoad_EmptyTTLIsAllowed(t *testing.T) {
-	f := newFakeEnv()
-	f.files[projectFile] = "[cache]\nttl = \"\"\n"
-	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
-	assert.Equal(t, "", eff.Cache.TTL)
-	assert.Equal(t, LayerProject, eff.Source(KeyCacheTTL).Layer)
 }
 
 func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
@@ -368,6 +338,14 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 			name: "repeated array of tables warns once", data: "[[comands]]\nx = 1\n[[comands]]\nx = 2\n",
 			want: []string{where + `unknown key "comands" ignored` + "\n" + `help: did you mean "commands"?`},
 		},
+		{
+			name: "removed keys", data: "[network]\ntimeout = \"30s\"\nfallback_registries = []\n[cache]\nttl = \"24h\"\n",
+			want: []string{
+				where + `unknown key "network.timeout" ignored`,
+				where + `unknown key "network.fallback_registries" ignored`,
+				where + `unknown key "cache.ttl" ignored`,
+			},
+		},
 		{name: "control characters are escaped", data: "\"a\\u001bb\" = 1\n", want: []string{where + `unknown key "a\x1bb" ignored`}},
 		{
 			name: "long keys are truncated", data: strings.Repeat("k", 100) + " = 1\n",
@@ -396,8 +374,7 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 }
 
 func TestParseFile_NoWarningsForKnownKeys(t *testing.T) {
-	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\nfallback_registries = []\ntimeout = \"30s\"\n" +
-		"[cache]\ndir = \"/c\"\nttl = \"\"\n[commands]\ndisabled = []\n"
+	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\n[cache]\ndir = \"/c\"\n[commands]\ndisabled = []\n"
 	_, warnings, err := ParseFile(LayerProject, projectFile, []byte(data), "/home/u")
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
