@@ -31,20 +31,20 @@ func TestPrintError_Lists(t *testing.T) {
 			fmt.Errorf("search failed: %w", registrylib.NewOfflineListingError("https://example.com/reg")),
 			"Error: search failed: You are in offline mode and listing a registry's modules needs the network.\n" +
 				"  registry: https://example.com/reg\n" +
-				"  help: Search a local registry:\n" +
+				"  help: search a local registry:\n" +
 				"        bz --registry=/path/to/registry mod search <query>\n" +
-				"  help: Rerun with --prefer-offline to allow the network\n",
+				"  help: rerun with --prefer-offline to allow the network\n",
 		},
 		{
 			"offline error with text after it keeps that text",
 			fmt.Errorf("%w (see docs)", registrylib.NewOfflineCacheMissError("rules_go", "https://example.com/reg")),
 			"Error: You are in offline mode but 'rules_go' is not cached. (see docs)\n" +
 				"  registry: https://example.com/reg\n" +
-				"  help: Cache the module first (on a connected machine):\n" +
+				"  help: cache the module first (on a connected machine):\n" +
 				"        bz cache download rules_go\n" +
-				"  help: Use a local registry:\n" +
+				"  help: use a local registry:\n" +
 				"        bz --registry=file:///path/to/registry mod info rules_go\n" +
-				"  help: Disable offline mode:\n" +
+				"  help: disable offline mode:\n" +
 				"        bz --prefer-offline mod info rules_go\n",
 		},
 	} {

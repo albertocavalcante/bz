@@ -705,8 +705,8 @@ func TestNetworkAwareRegistry_ListModules_OfflineWithoutCache(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrListingNotSupported)
 	assert.Equal(t, "You are in offline mode and listing a registry's modules needs the network.", netErr.Operation)
 	assert.Equal(t, []string{
-		"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-		"Rerun with --prefer-offline to allow the network",
+		"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+		"rerun with --prefer-offline to allow the network",
 	}, netErr.Suggestions)
 }
 
@@ -715,8 +715,8 @@ func TestNewOfflineListingError_DefaultRegistryPointsAtTheBrowser(t *testing.T) 
 	err := NewOfflineListingError(DefaultBCR)
 
 	assert.Equal(t, []string{
-		"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-		"Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`",
+		"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+		"browse https://registry.bazel.build to find a module, then use `bz mod info <module>`",
 	}, err.Suggestions)
 }
 
@@ -737,13 +737,13 @@ func TestNetworkError_Help(t *testing.T) {
 		{
 			"registry and suggestions",
 			&NetworkError{URL: "https://user:pw@example.com/reg?token=abc", Suggestions: []string{
-				"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
-				"Rerun with --prefer-offline to allow the network",
+				"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+				"rerun with --prefer-offline to allow the network",
 			}},
 			"  registry: https://xxxxx@example.com/reg\n" +
-				"  help: Search a local registry:\n" +
+				"  help: search a local registry:\n" +
 				"        bz --registry=/path/to/registry mod search <query>\n" +
-				"  help: Rerun with --prefer-offline to allow the network\n",
+				"  help: rerun with --prefer-offline to allow the network\n",
 		},
 		{"no suggestions", &NetworkError{URL: "https://example.com"}, "  registry: https://example.com\n"},
 		{"no url", &NetworkError{Suggestions: []string{"Try again"}}, "  help: Try again\n"},
