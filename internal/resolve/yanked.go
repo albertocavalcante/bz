@@ -3,6 +3,7 @@ package resolve
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"strings"
 
 	gobzlmod "github.com/albertocavalcante/go-bzlmod"
@@ -14,6 +15,13 @@ import (
 // AllowYankedEnv is the environment variable Bazel reads for yanked versions
 // to allow, besides its --allow_yanked_versions flag.
 const AllowYankedEnv = "BZLMOD_ALLOW_YANKED_VERSIONS"
+
+// AllowedYankedVersions reads the yanked versions to allow from
+// BZLMOD_ALLOW_YANKED_VERSIONS and then from flags, the values of the
+// command's flagName; see ParseAllowedYankedVersions.
+func AllowedYankedVersions(flags []string, flagName string) ([]string, error) {
+	return ParseAllowedYankedVersions(os.Getenv(AllowYankedEnv), flags, flagName)
+}
 
 // ParseAllowedYankedVersions reads the yanked versions to allow, as Bazel's
 // YankedVersionsUtil.parseAllowedYankedVersions does (Bazel 9.3.3): the

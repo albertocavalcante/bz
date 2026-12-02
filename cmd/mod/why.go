@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -96,7 +95,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	allowedYanked, err := resolve.ParseAllowedYankedVersions(os.Getenv(resolve.AllowYankedEnv), nil, "")
+	allowedYanked, err := resolve.AllowedYankedVersions(nil, "")
 	if err != nil {
 		return err
 	}

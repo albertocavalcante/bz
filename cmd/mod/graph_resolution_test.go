@@ -258,3 +258,18 @@ bazel_dep(name = "b", version = "1.0.0")
 	_, stderr = runGraphOn(t, mods, files, nil)
 	assert.Equal(t, "note: 1 selected version is yanked, so a Bazel build fails:\n  b@1.0.0: no reason given\n"+yankedHelp, stderr)
 }
+
+// A malformed BZLMOD_ALLOW_YANKED_VERSIONS fails the command with Bazel's
+// parse error, as bazel mod graph does, before any registry access.
+func TestGraph_MalformedAllowYankedEnvFails(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"a": {Versions: []string{"1.0.0"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
+	t.Setenv(resolve.AllowYankedEnv, "a")
+	graphCmd.SetOut(&bytes.Buffer{})
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
+
+	err := graphCmd.RunE(graphCmd, nil)
+
+	require.EqualError(t, err, "parsing environment variable BZLMOD_ALLOW_YANKED_VERSIONS=a failed, "+
+		"module versions must be of the form '<module name>@<version>'")
+}

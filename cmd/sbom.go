@@ -131,7 +131,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	allowedYanked, err := resolve.ParseAllowedYankedVersions(os.Getenv(resolve.AllowYankedEnv), sbomAllowYanked, "--"+allowYankedFlag)
+	allowedYanked, err := resolve.AllowedYankedVersions(sbomAllowYanked, "--"+allowYankedFlag)
 	if err != nil {
 		return err
 	}
