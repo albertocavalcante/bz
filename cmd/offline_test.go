@@ -154,13 +154,15 @@ func TestOfflineCacheWithoutDependencies(t *testing.T) {
 
 // bz cache download fills the cache with every module file an offline
 // resolution of the workspace reads: an override's pin on a transitive
-// module, and the modules bazel_tools requires for the Bazel release.
+// module, a dev_dependency module, and the modules bazel_tools requires for
+// the Bazel release.
 func TestOfflineWorkspaceDownloadServesOfflineResolution(t *testing.T) {
 	syncEnv(t)
 	t.Setenv("USE_BAZEL_VERSION", "")
 	mods := map[string]testutil.TestModule{
 		"parent": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"child@1.0.0"}}},
 		"child":  {Versions: []string{"1.0.0", "2.0.0"}},
+		"tool":   {Versions: []string{"1.0.0"}},
 	}
 	for _, dep := range bazeltools.LookupDeps("8.4.0") {
 		mods[dep.Name] = testutil.TestModule{Versions: []string{dep.Version}}
@@ -168,6 +170,7 @@ func TestOfflineWorkspaceDownloadServesOfflineResolution(t *testing.T) {
 	origin := testutil.SetupTestRegistry(t, mods)
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte("module(name = \"app\")\n"+
 		"bazel_dep(name = \"parent\", version = \"1.0.0\")\n"+
+		"bazel_dep(name = \"tool\", version = \"1.0.0\", dev_dependency = True)\n"+
 		"single_version_override(module_name = \"child\", version = \"2.0.0\")\n"), 0o644))
 	require.NoError(t, os.WriteFile(".bazelversion", []byte("8.4.0\n"), 0o644))
 	_, stderr, code := runCLI(t, "cache", "download", "--registry", origin)
@@ -180,7 +183,7 @@ func TestOfflineWorkspaceDownloadServesOfflineResolution(t *testing.T) {
 	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "app\n└── parent@1.0.0\n    └── child@2.0.0 (was 1.0.0) [overridden (single_version)]\n", stdout)
+	assert.Equal(t, "app\n├── parent@1.0.0\n│   └── child@2.0.0 (was 1.0.0) [overridden (single_version)]\n└── tool@1.0.0 (dev)\n", stdout)
 	assert.Zero(t, transport.requests.Load(), "offline mod graph attempted HTTP")
 }
 

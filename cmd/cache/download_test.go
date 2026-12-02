@@ -686,7 +686,7 @@ func TestDownloadCmd_OverridesApplyAsInResolution(t *testing.T) {
 	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"viareg": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
 	})
-	stdout, err := runDownloadIn(t, map[string]string{"ws/MODULE.bazel": `module(name = "m")
+	files := map[string]string{"ws/MODULE.bazel": `module(name = "m")
 bazel_dep(name = "pinned", version = "1.0.0")
 bazel_dep(name = "multi", version = "1.0.0")
 bazel_dep(name = "viareg", version = "1.0.0")
@@ -695,7 +695,8 @@ single_version_override(module_name = "pinned", version = "2.0.0")
 multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 single_version_override(module_name = "viareg", registry = "` + (&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String() + `")
 local_path_override(module_name = "inner", path = "../inner")
-`, "inner/MODULE.bazel": "module(name = \"inner\")\n"}, registryDir)
+`, "inner/MODULE.bazel": "module(name = \"inner\")\n"}
+	stdout, err := runDownloadIn(t, files, registryDir)
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "Downloaded pinned@2.0.0")
 	assert.NotContains(t, stdout, "pinned@1.0.0", "the pin replaces the version before discovery")
@@ -707,6 +708,14 @@ local_path_override(module_name = "inner", path = "../inner")
 	assert.Contains(t, stdout, "Skipping inner: overridden (local_path) at MODULE.bazel:9:1; its source does not come from a registry\n")
 	assert.NotContains(t, stdout, "Downloaded inner@")
 	assert.NotContains(t, stdout, "Downloaded viareg@")
+	assert.Equal(t, 2, strings.Count(stdout, "Skipping "), "a pin or multiple_version_override keeps its module in the registry")
+
+	stdout, err = runDownloadIn(t, files, registryDir, "--json")
+	require.NoError(t, err)
+	var got downloadResult
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	assert.Equal(t, []string{"leaf@1.0.0", "multi@1.0.0", "pinned@2.0.0", "top@1.0.0"}, got.Modules)
+	assert.Equal(t, []string{"inner (local_path)", "viareg (single_version_registry)"}, got.Overridden)
 }
 
 // A module the registry cannot serve fails the download before anything is
