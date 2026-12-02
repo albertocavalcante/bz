@@ -264,6 +264,8 @@ help: check --registry and your network connection, then retry (the table above 
 JSON output carries the number of failed lookups in the
 top-level `failed` field, and each failed entry has an `error` field.
 
+With `--offline`, `bz mod outdated` never asks the registry, so every dependency fails the same way: the table says `You are in offline mode but '<module>' is not cached.` and the help is to rerun without `--offline` or with `--prefer-offline`.
+
 ```bash
 bz mod outdated
 bz mod outdated --format=json

@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/version"
 )
 
@@ -51,6 +53,10 @@ type OutdatedDep struct {
 	// module's version. The registry is not asked, so Latest is empty and
 	// UpdateType is Unknown.
 	Override string `json:"override,omitempty"`
+
+	// offline marks an Error that came from offline mode, where the registry
+	// is never asked.
+	offline bool
 }
 
 func runOutdated(cmd *cobra.Command, args []string) error {
@@ -98,7 +104,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 					od.Latest, od.UpdateType, err = version.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
 				}
 				if err != nil {
-					od.Error = err.Error()
+					od.Error, od.offline = lookupError(err)
 				}
 			}
 			deps = append(deps, od)
@@ -122,10 +128,36 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 	}
 
 	if failed := lookupFailures(deps); len(failed) > 0 {
-		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedFormat == cmdutil.FormatJSON))
+		fmt.Fprint(cmd.ErrOrStderr(), lookupFailureReport(failed, len(deps), outdatedFormat == cmdutil.FormatJSON, allOffline(deps)))
 		return cmdutil.AlreadyReported(fmt.Errorf("could not check %d of %d dependencies", len(failed), len(deps)))
 	}
 	return nil
+}
+
+// lookupError renders a failed lookup for the table and the JSON. An offline
+// error is its operation sentence, without the registry URL and cause the
+// error's own text repeats.
+func lookupError(err error) (text string, offline bool) {
+	var netErr *registry.NetworkError
+	if errors.As(err, &netErr) {
+		return netErr.Operation, true
+	}
+	return err.Error(), false
+}
+
+// allOffline reports whether every failed lookup was refused by offline mode.
+func allOffline(deps []OutdatedDep) bool {
+	found := false
+	for _, dep := range deps {
+		if dep.Error == "" {
+			continue
+		}
+		if !dep.offline {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func lookupFailures(deps []OutdatedDep) []string {
@@ -138,7 +170,7 @@ func lookupFailures(deps []OutdatedDep) []string {
 	return names
 }
 
-func lookupFailureReport(failed []string, total int, asJSON bool) string {
+func lookupFailureReport(failed []string, total int, asJSON, offline bool) string {
 	noun := "dependencies"
 	if total == 1 {
 		noun = "dependency"
@@ -146,6 +178,12 @@ func lookupFailureReport(failed []string, total int, asJSON bool) string {
 	where := "the table above shows each error"
 	if asJSON {
 		where = `each failed entry has an "error" field`
+	}
+	if offline {
+		return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
+			"note: offline mode never asks the registry, so %s may be outdated\n"+
+			"help: rerun without --offline, or with --prefer-offline (%s)\n",
+			len(failed), total, noun, strings.Join(failed, ", "), pluralThey(len(failed)), where)
 	}
 	return fmt.Sprintf("Error: could not check %d of %d %s: %s\n"+
 		"note: the registry lookup failed, so %s may be outdated\n"+

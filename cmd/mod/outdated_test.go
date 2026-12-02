@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -380,4 +381,29 @@ func TestOutdatedCmd_ReportsATextFirstCurrentVersionAsWritten(t *testing.T) {
 
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"a","current":"snapshot+b","latest":"snapshot+b","update_type":0}]}`, buf.String())
+}
+
+func TestOutdatedCmd_OfflineSaysSoOnceAndHelpsAccordingly(t *testing.T) {
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	tmpDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"),
+		[]byte("module(name = \"app\", version = \"1.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
+	t.Chdir(tmpDir)
+	t.Setenv("BZ_OFFLINE", "1")
+	outdatedJSON = false
+	var stdout, stderr bytes.Buffer
+	outdatedCmd.SetOut(&stdout)
+	outdatedCmd.SetErr(&stderr)
+	defer outdatedCmd.SetOut(os.Stdout)
+	defer outdatedCmd.SetErr(os.Stderr)
+
+	err := outdatedCmd.RunE(outdatedCmd, []string{})
+
+	require.Error(t, err)
+	assert.Contains(t, stdout.String(), "You are in offline mode but 'rules_go' is not cached.\n")
+	assert.NotContains(t, stdout.String(), "bcr.bazel.build")
+	assert.Equal(t, "Error: could not check 1 of 1 dependency: rules_go\n"+
+		"note: offline mode never asks the registry, so it may be outdated\n"+
+		"help: rerun without --offline, or with --prefer-offline (the table above shows each error)\n", stderr.String())
 }
