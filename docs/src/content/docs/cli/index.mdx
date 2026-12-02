@@ -13,7 +13,6 @@ These flags are available for all commands:
 
 | Flag | Description |
 |------|-------------|
-| `-q`, `--quiet` | Reduce output, only show errors and essential info |
 | `--no-color` | Disable colored output (auto-detected when not a TTY) |
 | `--offline` | Disable all network access, use cache only |
 | `--prefer-offline` | Prefer cached data, fallback to network if needed |
@@ -22,12 +21,15 @@ These flags are available for all commands:
 | `-v`, `--version` | Show version information (on root command) |
 
 ```bash
-bz mod list --quiet              # minimal output
 bz mod info rules_go --no-color  # no ANSI colors
 bz mod list --offline            # cache only
 bz mod outdated --prefer-offline # cache first
 bz mod search --registry=https://my.registry rules_go
 ```
+
+### Progress spinner
+
+Commands that wait on the network show a spinner on stderr, only when stderr is a terminal. Set `TERM=dumb` to turn it off on a terminal. There is no `--quiet` flag (it was removed): redirect stderr, or pipe the output, and nothing animates.
 
 ### Arguments
 

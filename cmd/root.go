@@ -205,7 +205,6 @@ func configureRootCmd() {
 	registerRemovedGlobalFlags(rootCmd, removedGlobalFlags)
 
 	// Global flags
-	rootCmd.PersistentFlags().BoolVarP(&cli.Global.Quiet, "quiet", "q", false, "Reduce output, only show errors and essential info")
 	rootCmd.PersistentFlags().BoolVar(&cli.Global.NoColor, "no-color", false, "Disable colored output")
 
 	// Network/offline flags for air-gapped environments

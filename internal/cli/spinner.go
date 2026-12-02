@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/term"
 )
 
 // spinnerModel is the bubbletea model for the spinner.
@@ -68,6 +69,12 @@ func (m spinnerModel) View() string {
 	return m.spinner.View() + " " + m.message
 }
 
+// spinnerEnabled reports whether to animate: only when the output is a terminal
+// and TERM does not say the terminal cannot animate.
+func spinnerEnabled(isTerminal bool, termName string) bool {
+	return isTerminal && termName != "dumb"
+}
+
 // WithSpinner runs a function while displaying a spinner with the given message.
 // The spinner is displayed on stderr to not interfere with command output.
 func WithSpinner(message string, fn func() error) error {
@@ -77,18 +84,9 @@ func WithSpinner(message string, fn func() error) error {
 // WithSpinnerWriter runs a function while displaying a spinner with the given message.
 // The spinner is written to the provided writer.
 func WithSpinnerWriter(w io.Writer, message string, fn func() error) error {
-	// In quiet mode, just run the function without spinner
-	if IsQuiet() {
-		return fn()
-	}
-
-	// Check if we're in a TTY - if not, just run without spinner
-	if f, ok := w.(*os.File); ok {
-		if !isTerminal(f) {
-			return fn()
-		}
-	} else {
-		// Not a file, just run without spinner
+	// The spinner shows only on a terminal, and not when TERM=dumb.
+	f, ok := w.(*os.File)
+	if !ok || !spinnerEnabled(isTerminal(f), os.Getenv("TERM")) {
 		return fn()
 	}
 
@@ -113,11 +111,9 @@ func WithSpinnerWriter(w io.Writer, message string, fn func() error) error {
 	return final.err
 }
 
-// isTerminal checks if the file is a terminal.
+// isTerminal reports whether f is a terminal. A character device is not enough:
+// /dev/null is one, and a spinner on "2>/dev/null" would start bubbletea for
+// nothing.
 func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
+	return term.IsTerminal(f.Fd())
 }

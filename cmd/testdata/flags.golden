@@ -66,6 +66,6 @@ bz version | --json | bool | false | Output as JSON |
 bz | --no-color | bool | false | Disable colored output | 
 bz | --offline | bool | false | Disable all network access, use cache only (for air-gapped environments) | 
 bz | --prefer-offline | bool | false | Prefer cached data, fallback to network if needed | 
-bz | --quiet -q | bool | false | Reduce output, only show errors and essential info | 
+bz | --quiet -q | bool | false | removed | hidden
 bz | --registry | string |  | Override registry URL | 
 bz | --version -v | bool | false | Print version information | 

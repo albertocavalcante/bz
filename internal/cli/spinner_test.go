@@ -58,22 +58,19 @@ func TestWithSpinnerWriter_WritesToProvidedWriter(t *testing.T) {
 		return nil
 	})
 	assert.NoError(t, err)
-	// In quiet mode or non-TTY, nothing might be written
+	// Not a terminal, so nothing is written
 	// The important thing is that it doesn't panic
 }
 
-func TestWithSpinner_RespectsQuietMode(t *testing.T) {
-	// Set quiet mode
-	Global = Options{Quiet: true}
-	defer func() { Global = Options{} }()
-
+func TestWithSpinnerWriter_NonTerminalWritesNothing(t *testing.T) {
 	var buf bytes.Buffer
+	ran := 0
 	err := WithSpinnerWriter(&buf, "Should not show...", func() error {
-		time.Sleep(10 * time.Millisecond)
+		ran++
 		return nil
 	})
 	assert.NoError(t, err)
-	// In quiet mode, spinner should not output anything
+	assert.Equal(t, 1, ran)
 	assert.Empty(t, buf.String())
 }
 
