@@ -45,12 +45,12 @@ func TestColorAlwaysDoesNotChangeMachineOutput(t *testing.T) {
 	t.Cleanup(func() { lipgloss.SetColorProfile(prev) })
 
 	for _, args := range [][]string{
-		{"version", "--json"},
-		{"mod", "list", "--json"},
+		{"version", "--format=json"},
+		{"mod", "list", "--format=json"},
 		{"mod", "graph", "--format=json"},
 		{"mod", "graph", "--format=dot"},
 		{"mod", "graph", "--format=mermaid"},
-		{"mod", "stats", "--json"},
+		{"mod", "stats", "--format=json"},
 		{"sbom", "--format=spdx"},
 		{"sbom", "--format=cyclonedx"},
 	} {
