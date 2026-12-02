@@ -16,6 +16,14 @@ import (
 // huge file must not hang or exhaust memory.
 const maxRcBytes = 1 << 20
 
+// maxRcItems bounds the options doctor reads from rc files, and maxRcImports
+// the imports. Files that each import the next one twice double the work per
+// file; Bazel has the same blowup, but doctor must stop.
+const (
+	maxRcItems   = 100_000
+	maxRcImports = 10_000
+)
+
 // bzlmodSetting is what the workspace .bazelrc says about --enable_bzlmod for
 // the build command.
 type bzlmodSetting struct {
@@ -59,6 +67,8 @@ type rcReader struct {
 	root      string
 	stack     map[string]bool // files being read, to detect import cycles
 	opts      []rcOption
+	items     int // options read, bounded by maxRcItems
+	imports   int // imports followed, bounded by maxRcImports
 	uncertain string
 }
 
@@ -105,6 +115,10 @@ func (r *rcReader) parse(path string, data []byte) error {
 				r.uncertain = where + " imports a file only for some Bazel versions, which bz does not evaluate"
 			}
 		default:
+			r.items += len(words) - 1
+			if r.items > maxRcItems {
+				return fmt.Errorf("%s: the rc files hold more than %d options", where, maxRcItems)
+			}
 			for i := 1; i < len(words); i++ {
 				word := words[i]
 				if word == "--config" && i+1 < len(words) {
@@ -123,6 +137,10 @@ func (r *rcReader) parse(path string, data []byte) error {
 func (r *rcReader) include(where, path string, optional bool) error {
 	if r.stack[path] {
 		return fmt.Errorf("%s: import cycle through %s", where, rcDisplayName(r.root, path))
+	}
+	r.imports++
+	if r.imports > maxRcImports {
+		return fmt.Errorf("%s: the rc files import more than %d files", where, maxRcImports)
 	}
 	data, err := readRcBytes(path)
 	if err != nil {

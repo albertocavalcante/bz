@@ -65,6 +65,9 @@ func TestReadBzlmodSetting(t *testing.T) {
 		{"oversized import", files{".bazelrc": "import %workspace%/big.bazelrc", "big.bazelrc": strings.Repeat("#", maxRcBytes+1)}, "error: .bazelrc:1: cannot read big.bazelrc: larger than 1048576 bytes"},
 		{"workspace prefix needs a slash", files{".bazelrc": "try-import %workspace%x.bazelrc", "x.bazelrc": "common --noenable_bzlmod"}, "not set"},
 		{"invalid import declaration", files{".bazelrc": "import a b"}, "error: .bazelrc:1: invalid import declaration"},
+		{"too many options", files{".bazelrc": strings.Repeat("import %workspace%/i1.bazelrc\n", 6), "i1.bazelrc": strings.Repeat("import %workspace%/leaf.bazelrc\n", 20),
+			"leaf.bazelrc": "common" + strings.Repeat(" --jobs=1", 1000)}, "error: leaf.bazelrc:1: the rc files hold more than 100000 options"},
+		{"too many imports", doublingImports(18), "error: f2.bazelrc:2: the rc files import more than 10000 files"},
 		{"import cycle", files{".bazelrc": "import %workspace%/b.bazelrc", "b.bazelrc": "\nimport %workspace%/.bazelrc"}, "error: b.bazelrc:2: import cycle through .bazelrc"},
 		{"version-conditional import", files{".bazelrc": "try-import-if-bazel-version >=8.0.0 %workspace%/v8.bazelrc", "v8.bazelrc": "common --noenable_bzlmod"}, "uncertain: .bazelrc:1 imports a file only for some Bazel versions, which bz does not evaluate"},
 		{"version-conditional import of a missing file", files{".bazelrc": "try-import-if-bazel-version >=8.0.0 %workspace%/v8.bazelrc\ncommon --enable_bzlmod"}, "enabled by .bazelrc:2"},
@@ -105,6 +108,16 @@ func TestReadBzlmodSetting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// doublingImports returns rc files where each imports the next twice, so
+// following them all means 2^n imports.
+func doublingImports(n int) map[string]string {
+	files := map[string]string{"f0.bazelrc": "common --enable_bzlmod", ".bazelrc": fmt.Sprintf("import %%workspace%%/f%d.bazelrc", n)}
+	for k := 1; k <= n; k++ {
+		files[fmt.Sprintf("f%d.bazelrc", k)] = strings.Repeat(fmt.Sprintf("import %%workspace%%/f%d.bazelrc\n", k-1), 2)
+	}
+	return files
 }
 
 func FuzzRcWords(f *testing.F) {
