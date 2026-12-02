@@ -2,6 +2,7 @@ package module
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -67,12 +68,13 @@ type depStmt struct {
 	nameArgs, versionArgs int
 }
 
-// findDeps parses src with buildtools and returns every top-level
-// bazel_dep() call whose name argument is a string literal. Spans come from
-// the real syntax tree, so strings and comments containing parentheses are
-// handled correctly.
-func findDeps(src []byte) ([]depStmt, error) {
-	f, err := build.ParseModule("MODULE.bazel", src)
+// findDeps parses src, the contents of file, with buildtools and returns
+// every top-level bazel_dep() call that has a name argument. A name that is
+// not a string literal is an error, since no edit can tell which module that
+// call declares. Spans come from the real syntax tree, so strings and comments
+// containing parentheses are handled correctly.
+func findDeps(file string, src []byte) ([]depStmt, error) {
+	f, err := build.ParseModule(file, src)
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +103,12 @@ func findDeps(src []byte) ([]depStmt, error) {
 			switch key.Name {
 			case "name":
 				d.nameArgs++
-				if val != nil {
-					d.name = val.Value
-					haveName = true
+				if val == nil {
+					p, _ := as.RHS.Span()
+					return nil, fmt.Errorf("%s:%d:%d: bazel_dep has a name that is not a string literal", file, p.Line, p.LineRune)
 				}
+				d.name = val.Value
+				haveName = true
 			case "version":
 				d.versionArgs++
 				if val != nil {
@@ -155,13 +159,13 @@ func DetectEOL(src []byte) string {
 // the line terminator. Everything else is preserved byte for byte. The result
 // is re-parsed; an unparsable result is an error. It returns the names that
 // were removed; a requested name that cannot be located is an error and
-// nothing is returned.
-func RemoveDeps(src []byte, names []string) ([]byte, []string, error) {
+// nothing is returned. file names src in error messages.
+func RemoveDeps(file string, src []byte, names []string) ([]byte, []string, error) {
 	want := make(map[string]bool, len(names))
 	for _, n := range names {
 		want[n] = true
 	}
-	deps, err := findDeps(src)
+	deps, err := findDeps(file, src)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -198,9 +202,12 @@ func RemoveDeps(src []byte, names []string) ([]byte, []string, error) {
 	out.Write(src[pos:])
 	res := out.Bytes()
 
-	// Preserve a missing final newline.
+	// Preserve a missing final newline: drop a line ending that removing the
+	// last line left behind, but never a \r the kept text ends with.
 	if len(src) > 0 && src[len(src)-1] != '\n' {
-		res = bytes.TrimSuffix(bytes.TrimSuffix(res, []byte("\n")), []byte("\r"))
+		if r, ok := bytes.CutSuffix(res, []byte("\n")); ok {
+			res = bytes.TrimSuffix(r, []byte("\r"))
+		}
 	}
 	if err := validate(res); err != nil {
 		return nil, nil, err
@@ -210,15 +217,18 @@ func RemoveDeps(src []byte, names []string) ([]byte, []string, error) {
 
 // removalSpan widens a statement span to whole lines when the statement is
 // alone on its lines, swallowing a trailing comment and the line terminator.
+// As in buildtools (build/lex.go) and Bazel's Lexer.java, a line ends only at
+// \n: a \r is whitespace, and a comment runs to the \n.
 func removalSpan(src []byte, start, end int) (s struct{ start, end int }) {
 	s.start, s.end = start, end
 
+	blank := func(c byte) bool { return c == ' ' || c == '\t' || c == '\r' }
 	e := end
-	for e < len(src) && (src[e] == ' ' || src[e] == '\t') {
+	for e < len(src) && blank(src[e]) {
 		e++
 	}
 	if e < len(src) && src[e] == '#' {
-		for e < len(src) && src[e] != '\n' && src[e] != '\r' {
+		for e < len(src) && src[e] != '\n' {
 			e++
 		}
 	}
@@ -226,14 +236,12 @@ func removalSpan(src []byte, start, end int) (s struct{ start, end int }) {
 	case e >= len(src):
 	case src[e] == '\n':
 		e++
-	case src[e] == '\r' && e+1 < len(src) && src[e+1] == '\n':
-		e += 2
 	default:
 		return s // other code follows on the same line: remove only the call
 	}
 
 	b := start
-	for b > 0 && (src[b-1] == ' ' || src[b-1] == '\t') {
+	for b > 0 && blank(src[b-1]) {
 		b--
 	}
 	if b > 0 && src[b-1] != '\n' {
@@ -247,7 +255,7 @@ func setDepVersion(src []byte, edit VersionEdit) ([]byte, bool, error) {
 	if err := coord.ValidateVersion(edit.Version); err != nil {
 		return nil, false, &InvalidDepError{Module: edit.Name, Err: err}
 	}
-	deps, err := findDeps(src)
+	deps, err := findDeps(cmp.Or(edit.Rel, "MODULE.bazel"), src)
 	if err != nil {
 		return nil, false, err
 	}
@@ -281,7 +289,7 @@ func setDepVersion(src []byte, edit VersionEdit) ([]byte, bool, error) {
 // PreviewVersionAt edits the single call at the selected origin. name and
 // version must already have been validated by ValidateDep.
 func PreviewVersionAt(src []byte, name, version string, origin Origin) (updated []byte, current string, err error) {
-	deps, err := findDeps(src)
+	deps, err := findDeps(origin.File, src)
 	if err != nil {
 		return nil, "", err
 	}

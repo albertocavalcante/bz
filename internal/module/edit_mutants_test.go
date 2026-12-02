@@ -21,7 +21,7 @@ func TestEdits_IgnoreCallsThatAreNotBazelDep(t *testing.T) {
 
 	t.Run("RemoveDeps removes only the bazel_dep", func(t *testing.T) {
 		t.Parallel()
-		got, removed, err := RemoveDeps([]byte(src), []string{"x"})
+		got, removed, err := RemoveDeps("MODULE.bazel", []byte(src), []string{"x"})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"x"}, removed)
 		assert.Equal(t, "module(name = \"x\", version = \"1\")\nhttp_archive(name = \"x\", url = \"u\")\n", string(got))
@@ -36,7 +36,7 @@ func TestEdits_IgnoreCallsThatAreNotBazelDep(t *testing.T) {
 	t.Run("a name only another call carries is not a dependency", func(t *testing.T) {
 		t.Parallel()
 		const only = "module(name = \"x\", version = \"1\")\nhttp_archive(name = \"y\", url = \"u\")\n"
-		_, _, err := RemoveDeps([]byte(only), []string{"y"})
+		_, _, err := RemoveDeps("MODULE.bazel", []byte(only), []string{"y"})
 		assert.ErrorIs(t, err, ErrDepNotFound)
 		_, _, err = setDepVersion([]byte(only), VersionEdit{Name: "y", Version: "2"})
 		assert.ErrorIs(t, err, ErrDepNotFound)
@@ -53,10 +53,23 @@ func TestEdits_NonLiteralVersion(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrNoVersionArgument), "got %v", err)
 
-	got, removed, err := RemoveDeps([]byte(src), []string{"a"})
+	got, removed, err := RemoveDeps("MODULE.bazel", []byte(src), []string{"a"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, removed)
 	assert.Equal(t, "bazel_dep(name = \"b\", version = \"1\")\n", string(got))
+}
+
+// A name that is not a string literal is reported where it is in the input,
+// instead of the edit blaming its own result.
+func TestEdits_NonLiteralName(t *testing.T) {
+	t.Parallel()
+	const src = "bazel_dep(name = NAME, version = \"1\")\nbazel_dep(name = \"b\", version = \"1\")\n"
+	const want = "d/x.MODULE.bazel:1:18: bazel_dep has a name that is not a string literal"
+
+	_, _, err := setDepVersion([]byte(src), VersionEdit{Rel: "d/x.MODULE.bazel", Name: "b", Version: "2"})
+	assert.EqualError(t, err, want)
+	_, _, err = RemoveDeps("d/x.MODULE.bazel", []byte(src), []string{"b"})
+	assert.EqualError(t, err, want)
 }
 
 func TestLoad_GarbageIsAnError(t *testing.T) {
@@ -121,11 +134,43 @@ func TestRemoveDeps_TrailingCommentAtEndOfFile(t *testing.T) {
 			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\") # why\r\n",
 			want: "bazel_dep(name = \"x\", version = \"1\")\r\n",
 		},
+		{
+			name: "crlf line endings, no final newline",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\r\nbazel_dep(name = \"y\", version = \"2\")",
+			want: "bazel_dep(name = \"x\", version = \"1\")",
+		},
+		// To buildtools (build/lex.go) and Bazel's Lexer.java a line ends
+		// only at \n: a \r is whitespace and a comment runs to the \n.
+		{
+			name: "lone carriage return after a comment at end of file",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\nbazel_dep(name = \"y\", version = \"2\") # why\r",
+			want: "bazel_dep(name = \"x\", version = \"1\")",
+		},
+		{
+			name: "lone carriage return after the call at end of file",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\nbazel_dep(name = \"y\", version = \"2\")\r",
+			want: "bazel_dep(name = \"x\", version = \"1\")",
+		},
+		{
+			name: "carriage return inside the comment",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\nbazel_dep(name = \"y\", version = \"2\") # a\rb\n",
+			want: "bazel_dep(name = \"x\", version = \"1\")\n",
+		},
+		{
+			name: "lone carriage return ending the kept last line",
+			in:   "bazel_dep(name = \"y\", version = \"2\")\nbazel_dep(name = \"x\", version = \"1\")\r",
+			want: "bazel_dep(name = \"x\", version = \"1\")\r",
+		},
+		{
+			name: "carriage return before the call",
+			in:   "bazel_dep(name = \"x\", version = \"1\")\n\rbazel_dep(name = \"y\", version = \"2\")\n",
+			want: "bazel_dep(name = \"x\", version = \"1\")\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, _, err := RemoveDeps([]byte(tt.in), []string{"y"})
+			got, _, err := RemoveDeps("MODULE.bazel", []byte(tt.in), []string{"y"})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got))
 		})

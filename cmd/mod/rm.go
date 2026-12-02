@@ -196,7 +196,7 @@ func removalEdits(ws *module.Workspace, deps []depInfo) ([]module.FileEdit, erro
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", file, err)
 		}
-		newContent, _, err := module.RemoveDeps(content, namesByFile[file])
+		newContent, _, err := module.RemoveDeps(file, content, namesByFile[file])
 		if err != nil {
 			return nil, fmt.Errorf("failed to remove from %s: %w", file, err)
 		}

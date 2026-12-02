@@ -27,7 +27,7 @@ func FuzzSetDepVersion(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		deps, err := findDeps(src)
+		deps, err := findDeps(path, src)
 		if err != nil || len(deps) == 0 {
 			f.Fatalf("%s: %d dependencies, %v", path, len(deps), err)
 		}
@@ -54,11 +54,11 @@ func FuzzSetDepVersion(f *testing.F) {
 		if coord.ValidateVersion(version) != nil {
 			t.Fatalf("invalid version %q accepted", version)
 		}
-		inDeps, err := findDeps(src)
+		inDeps, err := findDeps("MODULE.bazel", src)
 		if err != nil {
 			t.Fatalf("input does not parse but edit succeeded: %v", err)
 		}
-		outDeps, err := findDeps(res)
+		outDeps, err := findDeps("MODULE.bazel", res)
 		if err != nil {
 			t.Fatalf("result does not parse: %v", err)
 		}
@@ -89,7 +89,7 @@ func editable(src []byte, name, version string) bool {
 	if _, err := label.NewVersion(version); err != nil {
 		return false
 	}
-	deps, err := findDeps(src)
+	deps, err := findDeps("MODULE.bazel", src)
 	if err != nil {
 		return false
 	}
