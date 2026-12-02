@@ -613,6 +613,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
 | `--include-dev` | Include the root module's `dev_dependency` modules (default: false: an SBOM describes what ships, so unlike `bz mod graph` it leaves them out) |
+| `--allow-yanked-versions` | Yanked versions to allow, as comma-separated `<module name>@<version>` or `all`; repeatable. Maps to Bazel's `--allow_yanked_versions`; `BZLMOD_ALLOW_YANKED_VERSIONS` is read too (default: none) |
 | `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 | `--registry` | Registry URL |
 

@@ -1,0 +1,66 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-02T03:04:05Z",
+    "tools": [
+      {
+        "vendor": "bz",
+        "name": "bz",
+        "version": "1.4.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "app",
+      "version": "1.0",
+      "bom-ref": "app@1.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "base",
+      "version": "1.0",
+      "purl": "pkg:bazel/base@1.0",
+      "bom-ref": "base@1.0",
+      "properties": [
+        {
+          "name": "bz:yanked",
+          "value": "no reason given"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "lib",
+      "version": "1.0",
+      "purl": "pkg:bazel/lib@1.0",
+      "bom-ref": "lib@1.0",
+      "properties": [
+        {
+          "name": "bz:yanked",
+          "value": "broken \"release\"\nuse 1.1"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "app@1.0",
+      "dependsOn": [
+        "lib@1.0"
+      ]
+    },
+    {
+      "ref": "base@1.0"
+    },
+    {
+      "ref": "lib@1.0",
+      "dependsOn": [
+        "base@1.0"
+      ]
+    }
+  ]
+}

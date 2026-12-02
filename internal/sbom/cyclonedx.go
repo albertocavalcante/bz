@@ -36,7 +36,17 @@ type CycloneDXComponent struct {
 	PURL               string                       `json:"purl,omitempty"`
 	BOMRef             string                       `json:"bom-ref,omitempty"`
 	ExternalReferences []CycloneDXExternalReference `json:"externalReferences,omitempty"`
+	Properties         []CycloneDXProperty          `json:"properties,omitempty"`
 }
+
+// CycloneDXProperty is a name-value pair on a component.
+type CycloneDXProperty struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// yankedProperty names the property that records an allowed yanked version.
+const yankedProperty = "bz:yanked"
 
 // CycloneDXExternalReference points at a component's source archive
 // ("distribution") or repository ("vcs").
@@ -82,6 +92,9 @@ func CycloneDX(g Graph, meta Meta) (CycloneDXBOM, error) {
 
 	for _, m := range g.Deps {
 		comp := cycloneDXComponent(m, "library")
+		if m.Yanked {
+			comp.Properties = []CycloneDXProperty{{Name: yankedProperty, Value: YankReason(m)}}
+		}
 		bom.Components = append(bom.Components, comp)
 		if g.Transitive && !m.DepsUnknown {
 			bom.Dependencies = append(bom.Dependencies, CycloneDXDependency{Ref: comp.BOMRef, DependsOn: m.DirectDeps})

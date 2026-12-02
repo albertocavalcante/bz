@@ -39,6 +39,15 @@ type SPDXPackage struct {
 	LicenseDeclared  string            `json:"licenseDeclared,omitempty"`
 	CopyrightText    string            `json:"copyrightText,omitempty"`
 	ExternalRefs     []SPDXExternalRef `json:"externalRefs,omitempty"`
+	Annotations      []SPDXAnnotation  `json:"annotations,omitempty"`
+}
+
+// SPDXAnnotation is a comment on a package (SPDX 2.3 clause 12).
+type SPDXAnnotation struct {
+	AnnotationDate string `json:"annotationDate"`
+	AnnotationType string `json:"annotationType"`
+	Annotator      string `json:"annotator"`
+	Comment        string `json:"comment"`
 }
 
 // SPDXExternalRef represents an external reference in SPDX.
@@ -90,7 +99,16 @@ func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
 		ids[m.Key()] = spdxID(m)
 	}
 	for _, m := range append([]Module{g.Root}, g.Deps...) {
-		doc.Packages = append(doc.Packages, spdxPackage(m))
+		pkg := spdxPackage(m)
+		if m.Yanked {
+			pkg.Annotations = []SPDXAnnotation{{
+				AnnotationDate: doc.CreationInfo.Created,
+				AnnotationType: "OTHER",
+				Annotator:      doc.CreationInfo.Creators[0],
+				Comment:        yankedComment(m),
+			}}
+		}
+		doc.Packages = append(doc.Packages, pkg)
 		for _, dep := range m.DirectDeps {
 			doc.Relationships = append(doc.Relationships, SPDXRelationship{spdxID(m), "DEPENDS_ON", ids[dep]})
 		}
