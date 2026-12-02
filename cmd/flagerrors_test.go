@@ -161,3 +161,19 @@ func TestRemovedGlobalFlags(t *testing.T) {
 		assert.True(t, *ran)
 	})
 }
+
+// The real root wires checkRemovedGlobalFlags into its PersistentPreRunE; this
+// uses the real tree, treating the existing --offline flag as removed.
+func TestRealRootRejectsRemovedGlobalFlagsBeforeAndAfterTheSubcommand(t *testing.T) {
+	old := removedGlobalFlags
+	t.Cleanup(func() { removedGlobalFlags = old })
+	removedGlobalFlags = []removedGlobalFlag{{name: "offline", hint: "x"}}
+
+	for _, args := range [][]string{{"--offline", "mod", "list"}, {"mod", "list", "--offline"}} {
+		stdout, stderr, code := runCLI(t, args...)
+
+		assert.Equal(t, 1, code, args)
+		assert.Empty(t, stdout, args)
+		assert.Equal(t, "Error: unknown flag: --offline\nhelp: x\nRun 'bz mod list --help' for usage.\n", stderr, args)
+	}
+}
