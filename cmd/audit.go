@@ -29,10 +29,16 @@ var (
 	auditAllowUnchecked bool
 )
 
-// osvClient is the OSV API client, can be overridden for testing. It is built
-// at package init, so its transport is cloned before a test replaces
-// http.DefaultTransport; tests that count OSV requests must set osvClient.
-var osvClient osv.Client = osv.NewClient()
+// osvClient replaces the OSV API client in tests. It is nil in production, where
+// the client is built when an audit runs, so nothing is created at package init.
+var osvClient osv.Client
+
+func auditOSVClient() osv.Client {
+	if osvClient != nil {
+		return osvClient
+	}
+	return osv.NewClient()
+}
 
 var auditCmd = &cobra.Command{
 	Use:   "audit",
@@ -228,12 +234,14 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	var fixes []AuditFix
 	summary := AuditSummary{Scope: auditScope, Ecosystem: ecosystem, Total: len(f.Deps)}
 
+	osvAPI := auditOSVClient()
+
 	for _, dep := range f.Deps {
 		cov := planQuery(ctx, f, reg, ecosystem, dep.Name.String(), dep.VersionArg.Value)
 		var vulns []osv.Vulnerability
 		if cov.Query != nil {
 			var err error
-			if vulns, err = osvClient.Query(ctx, cov.Query.Name, cov.Query.Version, cov.Query.Ecosystem); err != nil {
+			if vulns, err = osvAPI.Query(ctx, cov.Query.Name, cov.Query.Version, cov.Query.Ecosystem); err != nil {
 				cov.Status, cov.Reason = statusFailed, "query failed: "+err.Error()
 			} else {
 				cov.Status = statusChecked

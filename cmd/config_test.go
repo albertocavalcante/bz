@@ -477,6 +477,9 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	env.GOOS = "windows"
 	env.SystemConfigPath = bzconfig.SystemConfigPath(env.GOOS)
 	t.Cleanup(cli.SetEnvironment(env))
+	oldRunner := commandRunner
+	commandRunner = &MockCommandRunner{Output: "bazel 7.4.1\n"}
+	t.Cleanup(func() { commandRunner = oldRunner })
 	// The ignored file sets offline mode; the registry check must still run.
 	registry := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer registry.Close()

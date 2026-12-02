@@ -2,15 +2,30 @@ package mod
 
 import (
 	"bytes"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
+// useAddRegistry points add's registry validation at a local registry.
+func useAddRegistry(t *testing.T) {
+	t.Helper()
+	useRegistry(t, map[string]testutil.TestModule{
+		"rules_go":     {Versions: []string{"0.50.1"}},
+		"gazelle":      {Versions: []string{"0.38.0"}},
+		"rules_python": {Versions: []string{"0.35.0"}},
+	})
+	addNoVerify, addDryRun = false, false
+}
+
 func TestAddCmd_AddsNewDependency(t *testing.T) {
+	useAddRegistry(t)
 	tmpDir := t.TempDir()
 	moduleContent := `module(name = "test_module", version = "1.0.0")
 `
@@ -30,10 +45,11 @@ func TestAddCmd_AddsNewDependency(t *testing.T) {
 	content, err := os.ReadFile(modulePath)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(content), `bazel_dep(name = "rules_go", version = "0.50.1")`)
+	assert.Equal(t, "module(name = \"test_module\", version = \"1.0.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n", string(content))
 }
 
 func TestAddCmd_AddsDevDependency(t *testing.T) {
+	useAddRegistry(t)
 	tmpDir := t.TempDir()
 	moduleContent := `module(name = "test_module", version = "1.0.0")
 `
@@ -53,7 +69,7 @@ func TestAddCmd_AddsDevDependency(t *testing.T) {
 	content, err := os.ReadFile(modulePath)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(content), `bazel_dep(name = "gazelle", version = "0.38.0", dev_dependency = True)`)
+	assert.Equal(t, "module(name = \"test_module\", version = \"1.0.0\")\nbazel_dep(name = \"gazelle\", version = \"0.38.0\", dev_dependency = True)\n", string(content))
 }
 
 func TestAddCmd_SkipsExistingDependency(t *testing.T) {
@@ -111,6 +127,7 @@ func TestAddCmd_NoModuleFile(t *testing.T) {
 }
 
 func TestAddCmd_MultipleModules(t *testing.T) {
+	useAddRegistry(t)
 	tmpDir := t.TempDir()
 	moduleContent := `module(name = "test_module", version = "1.0.0")
 `
@@ -128,8 +145,7 @@ func TestAddCmd_MultipleModules(t *testing.T) {
 	content, err := os.ReadFile(modulePath)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(content), `bazel_dep(name = "rules_go", version = "0.50.1")`)
-	assert.Contains(t, string(content), `bazel_dep(name = "rules_python", version = "0.35.0")`)
+	assert.Equal(t, "module(name = \"test_module\", version = \"1.0.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\nbazel_dep(name = \"rules_python\", version = \"0.35.0\")\n", string(content))
 }
 
 func TestAddCmd_ValidatesModuleExistsInRegistry(t *testing.T) {
@@ -431,4 +447,10 @@ func TestAddCmd_RequiresVersionMessage(t *testing.T) {
 		require.EqualError(t, err, `invalid module argument "`+arg+`": version is missing`+
 			"\nhelp: write <module>@<version>, for example rules_go@0.50.1")
 	}
+}
+
+func TestTestsCannotReachTheInternet(t *testing.T) {
+	_, err := http.Get("https://bcr.bazel.build/") //nolint:bodyclose // the request never leaves
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "test network guard: connection to bcr.bazel.build:443 refused")
 }

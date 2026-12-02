@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/bz/internal/testenv"
 )
 
 // TestMain isolates every git subprocess started by this package's tests
@@ -17,7 +19,10 @@ import (
 // the tests safe when run inside a git hook, which exports GIT_DIR and
 // GIT_INDEX_FILE for the repository being committed to.
 func TestMain(m *testing.M) {
-	os.Exit(runIsolated(m))
+	restore := testenv.BlockExternalNetwork()
+	code := runIsolated(m)
+	restore()
+	os.Exit(code)
 }
 
 func runIsolated(m *testing.M) int {

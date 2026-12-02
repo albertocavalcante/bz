@@ -3,7 +3,10 @@
 package testenv
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +60,35 @@ func Isolate() (dir string, restore func(), err error) {
 	}, nil
 }
 
+// BlockExternalNetwork makes http.DefaultTransport refuse every connection
+// except to loopback addresses and "localhost", and drops its proxy
+// configuration, so a test that reaches the internet fails at once with a clear
+// error instead of passing or hanging on a live service. bz's HTTP clients
+// start from a copy of http.DefaultTransport (see httpclient.Transport), so
+// the guard covers them. The returned function restores the transport.
+func BlockExternalNetwork() (restore func()) {
+	prev := http.DefaultTransport
+	base, ok := prev.(*http.Transport)
+	if !ok {
+		return func() {}
+	}
+	guarded := base.Clone()
+	guarded.Proxy = nil
+	var dialer net.Dialer
+	guarded.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			host = addr
+		}
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return nil, fmt.Errorf("test network guard: connection to %s refused; tests may only reach loopback (use httptest or a local registry)", addr)
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
+	http.DefaultTransport = guarded
+	return func() { http.DefaultTransport = prev }
+}
+
 // Run is a TestMain body (m is the *testing.M): it isolates the
 // environment, applies each setup to the temporary home directory and runs
 // the tests. Each setup returns its own undo, run in reverse order.
@@ -67,6 +99,7 @@ func Run(m interface{ Run() int }, setups ...func(home string) (undo func())) in
 		return 1
 	}
 	defer restore()
+	defer BlockExternalNetwork()()
 	var undos []func()
 	// Registered before the setups run, so a panicking setup still undoes
 	// the ones before it.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,24 +18,22 @@ import (
 )
 
 func TestPingCmd_DefaultRegistry(t *testing.T) {
-	// This is an integration test - skip in CI if needed
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+	}))
+	defer server.Close()
+	old := defaultRegistryURL
+	defaultRegistryURL = server.URL
+	t.Cleanup(func() { defaultRegistryURL = old })
 	pingJSON = false
-
 	var stdout bytes.Buffer
 	pingCmd.SetOut(&stdout)
 
-	err := pingCmd.RunE(pingCmd, []string{})
-	// May fail if BCR is unreachable, but should not panic
-	if err == nil {
-		output := stdout.String()
-		assert.Contains(t, output, "Registry:")
-		assert.Contains(t, output, "Status:")
-		assert.Contains(t, output, "Response time:")
-	}
+	require.NoError(t, pingCmd.RunE(pingCmd, []string{}))
+
+	assert.Equal(t, []string{"HEAD /bazel_registry.json"}, paths)
+	assert.Regexp(t, "^Registry: "+regexp.QuoteMeta(server.URL)+"\nStatus: OK\nResponse time: [0-9]+ms\n$", stdout.String())
 }
 
 func TestPingCmd_HealthyRegistry(t *testing.T) {

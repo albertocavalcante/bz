@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -332,4 +333,16 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	stdout, _, code = runCLI(t, "audit", "--ecosystem=Go", "--severity=low")
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, "LOW")
+}
+
+// The OSV client is built when an audit runs, after TestMain installed the
+// network guard, so an audit test that forgets to set osvClient cannot reach
+// the live API.
+func TestAudit_DefaultOSVClientIsGuarded(t *testing.T) {
+	require.Nil(t, osvClient, "tests must not leave a client behind")
+
+	_, err := auditOSVClient().Query(context.Background(), "github.com/x/y", "1.0.0", "GIT")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "test network guard: connection to api.osv.dev:443 refused")
 }
