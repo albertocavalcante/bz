@@ -46,7 +46,11 @@ func registerRemovedGlobalFlags(root *cobra.Command, flags []removedGlobalFlag) 
 func checkRemovedGlobalFlags(cmd *cobra.Command, flags []removedGlobalFlag) error {
 	for _, r := range flags {
 		if f := cmd.Flags().Lookup(r.name); f != nil && f.Changed {
-			return fmt.Errorf("unknown flag: --%s\nhelp: %s\n%s", r.name, r.hint, usageHint(cmd))
+			spelled := "--" + r.name
+			if r.shorthand != "" {
+				spelled += " (-" + r.shorthand + ")"
+			}
+			return fmt.Errorf("unknown flag: %s\nhelp: %s\n%s", spelled, r.hint, usageHint(cmd))
 		}
 	}
 	return nil
@@ -104,12 +108,11 @@ func didYouMean(f *pflag.Flag, got string) string {
 
 // removedFlagHint returns the hint for a flag that does not exist, or "".
 func removedFlagHint(c *cobra.Command, e *pflag.NotExistError) string {
-	var typed []string
-	if name := e.GetSpecifiedName(); name != "" {
-		typed = append(typed, "--"+name)
-	}
-	for _, r := range e.GetSpecifiedShortnames() {
-		typed = append(typed, "-"+string(r))
+	// For an unknown shorthand, GetSpecifiedName is that one letter and
+	// GetSpecifiedShortnames the group it was in ("-zq" reports "z").
+	typed := []string{"--" + e.GetSpecifiedName()}
+	if e.GetSpecifiedShortnames() != "" {
+		typed = []string{"-" + e.GetSpecifiedName()}
 	}
 	path := commandPathWithoutRoot(c)
 	for _, flag := range typed {

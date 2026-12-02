@@ -179,10 +179,13 @@ type docCommand struct {
 	args  []string
 }
 
-// commandsIn extracts the invocations from text: lines in code blocks, or (for
-// help text) any line, that start with "bz", after an optional "$ " and
-// KEY=value words. In help text only indented lines count. Words stop at a pipe, redirect, comment or "&&".
-func commandsIn(where, text string, inFencesOnly bool) []docCommand {
+var inlineBz = regexp.MustCompile("`((?:\\./)?bz [^`]+)`")
+
+// commandsIn extracts the invocations from text. For documentation (docs true)
+// that is every line inside a code block and every backticked `bz ...` span in
+// the prose; for help text, every indented line (a prose line may start with
+// "bz"). A line may start with "$ " and KEY=value words; ./bz counts as bz.
+func commandsIn(where, text string, docs bool) []docCommand {
 	var out []docCommand
 	inFence := false
 	for i, line := range strings.Split(text, "\n") {
@@ -190,46 +193,78 @@ func commandsIn(where, text string, inFencesOnly bool) []docCommand {
 			inFence = !inFence
 			continue
 		}
-		if inFencesOnly && !inFence {
-			continue
-		}
-		if !inFencesOnly && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
-			continue // help text: examples are indented; a prose line may start with "bz"
-		}
-		words := strings.Fields(strings.TrimSpace(line))
-		if len(words) > 0 && words[0] == "$" {
-			words = words[1:]
-		}
-		for len(words) > 0 && envAssign.MatchString(words[0]) {
-			words = words[1:]
-		}
-		if len(words) < 2 || words[0] != "bz" {
-			continue
-		}
-		var args []string
-		for _, w := range words[1:] {
-			if strings.ContainsAny(w[:1], "|>#;&") || w == "\\" {
-				break
+		var candidates [][]string
+		switch {
+		case docs && inFence:
+			candidates = append(candidates, strings.Fields(line))
+		case docs:
+			for _, span := range inlineBz.FindAllStringSubmatch(line, -1) {
+				candidates = append(candidates, strings.Fields(span[1]))
 			}
-			args = append(args, strings.Trim(w, `"'`))
+		case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
+			candidates = append(candidates, strings.Fields(line))
 		}
-		out = append(out, docCommand{fmt.Sprintf("%s:%d", where, i+1), args})
+		for _, words := range candidates {
+			if args, ok := invocation(words); ok {
+				out = append(out, docCommand{fmt.Sprintf("%s:%d", where, i+1), args})
+			}
+		}
 	}
 	return out
 }
 
+// invocation returns the words after "bz" when words is an invocation of it.
+// Words stop at a pipe, redirect, comment or "&&".
+func invocation(words []string) ([]string, bool) {
+	if len(words) > 0 && words[0] == "$" {
+		words = words[1:]
+	}
+	for len(words) > 0 && envAssign.MatchString(words[0]) {
+		words = words[1:]
+	}
+	if len(words) < 2 || (words[0] != "bz" && words[0] != "./bz") {
+		return nil, false
+	}
+	var args []string
+	for _, w := range words[1:] {
+		if strings.ContainsAny(w[:1], "|>#;&") || w == "\\" {
+			break
+		}
+		args = append(args, strings.Trim(w, `"'`))
+	}
+	return args, true
+}
+
 // checkDocCommand reports what is wrong with one invocation, or "".
 func checkDocCommand(root *cobra.Command, c docCommand) string {
+	if len(c.args) > 0 && placeholder.MatchString(c.args[0]) {
+		return "" // "bz <command> --help": a placeholder, not a command
+	}
+	if len(c.args) > 0 && c.args[0] == "help" {
+		// cobra adds its help command when a command runs, so the tree has none yet.
+		if len(c.args) == 1 {
+			return ""
+		}
+		c.args = append(c.args[1:], "--help")
+	}
 	cmd, rest, err := root.Find(c.args)
 	if err != nil || cmd == nil {
 		return fmt.Sprintf("%s: bz %s: %v", c.where, strings.Join(c.args, " "), err)
 	}
+	// Flags() holds the command's own flags; InheritedFlags merges the parents'
+	// persistent flags into it, so root flags such as --registry resolve too.
 	flags := cmd.Flags()
 	_ = cmd.InheritedFlags()
+	if cmd.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") && rest[0] != "help" {
+		return fmt.Sprintf("%s: %s has no subcommand %q (in: bz %s)", c.where, cmd.CommandPath(), rest[0], strings.Join(c.args, " "))
+	}
 	for i := 0; i < len(rest); i++ {
 		word := rest[i]
 		if word == "--" {
 			break
+		}
+		if word == "--help" || word == "-h" {
+			continue // cobra adds the help flag to every command when it runs
 		}
 		var f *pflag.Flag
 		var value string
@@ -323,6 +358,9 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 	list.Flags().Var(cmdutil.NewEnum(&format, "text", "text", "json"), "format", "Output format")
 	list.Flags().BoolP("all", "a", false, "All")
 	root.AddCommand(list)
+	group := &cobra.Command{Use: "group"}
+	group.AddCommand(&cobra.Command{Use: "leaf", Run: func(*cobra.Command, []string) {}})
+	root.AddCommand(group)
 
 	tests := []struct {
 		args []string
@@ -334,6 +372,11 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 		{[]string{"list", "--all", "extra"}, ""},
 		{[]string{"list", "--format", "<fmt>"}, ""},
 		{[]string{"nope"}, "unknown command"},
+		{[]string{"group", "leaf"}, ""},
+		{[]string{"group", "lief"}, `bz group has no subcommand "lief"`},
+		{[]string{"group", "--help"}, ""},
+		{[]string{"help"}, ""},
+		{[]string{"help", "list"}, ""},
 		{[]string{"list", "--nope"}, "bz list has no flag --nope"},
 		{[]string{"list", "-Z"}, "bz list has no flag -Z"},
 		{[]string{"list", "--format=svg"}, `--format "svg" is not one of [text json]`},
@@ -350,9 +393,11 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 }
 
 func TestCommandsInExtractsInvocations(t *testing.T) {
-	text := "prose bz mod list is ignored\n```bash\nbz mod list --format=json | jq .\n$ BZ_OFFLINE=1 bz mod graph # comment\nbz\n```\nafter"
+	text := "prose bz mod list is ignored, run `bz mod stats --format=json` or `./bz version`\n```bash\nbz mod list --format=json | jq .\n$ BZ_OFFLINE=1 ./bz mod graph # comment\nbz\n```\nafter"
 	got := commandsIn("f.md", text, true)
 	assert.Equal(t, []docCommand{
+		{"f.md:1", []string{"mod", "stats", "--format=json"}},
+		{"f.md:1", []string{"version"}},
 		{"f.md:3", []string{"mod", "list", "--format=json"}},
 		{"f.md:4", []string{"mod", "graph"}},
 	}, got)
