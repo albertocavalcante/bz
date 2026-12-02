@@ -7,7 +7,7 @@ toolchain go1.26.11
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/albertocavalcante/go-bzlmod v0.0.0-20261202092024-340eb0ac64c2
-	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261202004803-0afaa7a12f00
+	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261202202520-2f52bdc8758c
 	github.com/bazelbuild/buildtools v0.0.0-20250602201422-b1e23f1025b8
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
