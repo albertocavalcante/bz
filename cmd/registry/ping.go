@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -74,16 +75,18 @@ func runPing(cmd *cobra.Command, args []string) error {
 	ctx := cmdutil.CommandContext(cmd)
 
 	// Determine registry URL
-	registryURL := defaultRegistryURL
+	registryURL, source := defaultRegistryURL, "the default registry"
 	if globalRegistry := cli.GetRegistry(); globalRegistry != "" {
-		registryURL = globalRegistry
+		registryURL, source = globalRegistry, "flag --registry or BZ_REGISTRY"
 	}
 	if len(args) > 0 {
-		registryURL = args[0]
+		registryURL, source = args[0], "the registry argument"
 	}
 
-	// Normalize URL - ensure it has a scheme
-	registryURL = normalizeURL(registryURL)
+	registryURL, err := normalizeURL(source, registryURL)
+	if err != nil {
+		return err
+	}
 
 	out := cmd.OutOrStdout()
 
@@ -96,15 +99,24 @@ func runPing(cmd *cobra.Command, args []string) error {
 	return printPingText(out, result)
 }
 
-// normalizeURL ensures the URL has a proper scheme
-func normalizeURL(url string) string {
-	// If already has a scheme, return as-is
-	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		return strings.TrimSuffix(url, "/")
+// normalizeURL checks the registry to ping with the rules for every
+// registry value (bzconfig.NormalizeRegistry), after giving a bare host name
+// the https:// scheme, and returns it without a trailing slash. Ping makes
+// HTTP requests, so a file registry is refused.
+func normalizeURL(source, raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if !strings.Contains(v, "://") && !strings.HasPrefix(v, "/") {
+		v = "https://" + v
 	}
-
-	// Add https:// by default
-	return "https://" + strings.TrimSuffix(url, "/")
+	v, err := bzconfig.NormalizeRegistry(source, v)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(v, "https://") && !strings.HasPrefix(v, "http://") {
+		return "", fmt.Errorf("invalid registry in %s: %q is not an http:// or https:// registry, and ping checks one over HTTP\n"+
+			"help: give https://host[:port]/path", source, httpclient.DisplayURL(v))
+	}
+	return strings.TrimSuffix(v, "/"), nil
 }
 
 // bazelRegistryJSON is the standard marker file for BCR-compatible registries
