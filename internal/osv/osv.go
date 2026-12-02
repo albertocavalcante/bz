@@ -25,11 +25,23 @@ const DefaultAPIURL = "https://api.osv.dev/v1/query"
 
 // HTTP client limits.
 const (
-	requestTimeout   = 30 * time.Second
-	maxResponseBytes = 32 << 20
+	requestTimeout = 30 * time.Second
 	// maxErrorBodyShown bounds the part of an error response put in a message.
 	maxErrorBodyShown = 512
+	// One query, across all its pages, is bounded in pages, time and bytes.
+	// Measured on 2026-12-01: Debian:12 linux@6.1.38-1 is 65 MB in 6 pages
+	// and 46 s, the largest answer that fits; Ubuntu's linux package is over
+	// 1.8 GB in more than 30 pages, which no limit here could hold. OSV caps
+	// a page at 32 MiB only over HTTP/1.1, and bz uses HTTP/2, so a single
+	// page may take the whole byte budget. Peak memory is about twice the
+	// budget, since a page is read whole and then decoded.
+	maxPages      = 100
+	maxQueryTime  = 5 * time.Minute
+	maxQueryBytes = 256 << 20
 )
+
+// errTooLarge marks a response that does not fit the bytes left to read.
+var errTooLarge = errors.New("response too large")
 
 // Severity levels for vulnerabilities.
 type Severity string
@@ -93,8 +105,9 @@ type Vulnerability struct {
 
 // QueryRequest represents a request to the OSV API.
 type QueryRequest struct {
-	Package Package `json:"package"`
-	Version string  `json:"version,omitempty"`
+	Package   Package `json:"package"`
+	Version   string  `json:"version,omitempty"`
+	PageToken string  `json:"page_token,omitempty"`
 }
 
 // Package identifies a package for vulnerability lookup.
@@ -105,7 +118,8 @@ type Package struct {
 
 // QueryResponse represents the OSV API response.
 type QueryResponse struct {
-	Vulns []osvVuln `json:"vulns"`
+	Vulns         []osvVuln `json:"vulns"`
+	NextPageToken string    `json:"next_page_token,omitempty"`
 }
 
 // osvVuln is the internal representation matching the OSV API schema.
@@ -164,6 +178,9 @@ type Client interface {
 type HTTPClient struct {
 	apiURL     string
 	httpClient *http.Client
+	// queryTime and queryBytes bound one query across its pages.
+	queryTime  time.Duration
+	queryBytes int
 }
 
 // ClientOption configures an HTTPClient.
@@ -186,7 +203,9 @@ func WithHTTPClient(hc *http.Client) ClientOption {
 // NewClient creates a new OSV API client.
 func NewClient(opts ...ClientOption) *HTTPClient {
 	c := &HTTPClient{
-		apiURL: DefaultAPIURL,
+		apiURL:     DefaultAPIURL,
+		queryTime:  maxQueryTime,
+		queryBytes: maxQueryBytes,
 		httpClient: &http.Client{
 			Timeout:       requestTimeout,
 			Transport:     httpclient.Transport(),
@@ -219,40 +238,74 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 		Version: version,
 	}
 
+	// OSV paginates a long answer, by size or after 20 seconds, so even an
+	// empty page may be followed by more
+	// (https://google.github.io/osv.dev/post-v1-query/#pagination).
+	qctx, cancel := context.WithTimeout(ctx, c.queryTime)
+	defer cancel()
+	var vulns []osvVuln
+	seen := map[string]bool{}
+	read := 0
+	for pages := 0; pages < maxPages; pages++ {
+		page, n, err := c.queryPage(qctx, req, c.queryBytes-read)
+		switch {
+		case errors.Is(err, errTooLarge):
+			return nil, fmt.Errorf("OSV API answer exceeds the %d MiB limit on page %d; the results would be incomplete", c.queryBytes>>20, pages+1)
+		case err != nil && ctx.Err() == nil && errors.Is(qctx.Err(), context.DeadlineExceeded):
+			return nil, fmt.Errorf("OSV API answer did not finish within %s, after %d of its pages; the results would be incomplete", c.queryTime, pages)
+		case err != nil:
+			return nil, err
+		}
+		read += n
+		vulns = append(vulns, page.Vulns...)
+		if page.NextPageToken == "" {
+			return convertVulns(vulns, req.Package), nil
+		}
+		if seen[page.NextPageToken] {
+			return nil, errors.New("OSV API repeated a page token, so its answer would never end")
+		}
+		seen[page.NextPageToken] = true
+		req.PageToken = page.NextPageToken
+	}
+	return nil, fmt.Errorf("OSV API answered with more than %d pages; the results would be incomplete", maxPages)
+}
+
+// queryPage sends one page of a query and reads at most limit bytes of it.
+// It returns the page and the bytes read.
+func (c *HTTPClient) queryPage(ctx context.Context, req QueryRequest, limit int) (QueryResponse, int, error) {
+	var queryResp QueryResponse
 	body, err := json.Marshal(req)
 	if err != nil {
-		return nil, fmt.Errorf("marshal request: %w", err)
+		return queryResp, 0, fmt.Errorf("marshal request: %w", err)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return queryResp, 0, fmt.Errorf("create request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("send request: %w", httpclient.RedactError(err))
+		return queryResp, 0, fmt.Errorf("send request: %w", httpclient.RedactError(err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, statusError(resp)
+		return queryResp, 0, statusError(resp)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return queryResp, 0, fmt.Errorf("read response: %w", err)
 	}
-	if len(data) > maxResponseBytes {
-		return nil, fmt.Errorf("OSV API response exceeds the %d-byte limit (a proxy or captive portal may be answering)", maxResponseBytes)
+	if len(data) > limit {
+		return queryResp, 0, errTooLarge
 	}
-	var queryResp QueryResponse
 	if err := json.Unmarshal(data, &queryResp); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+		return queryResp, 0, fmt.Errorf("decode response: %w", err)
 	}
-
-	return convertVulns(queryResp.Vulns, req.Package), nil
+	return queryResp, len(data), nil
 }
 
 // statusError describes a non-200 response. The body is untrusted text of

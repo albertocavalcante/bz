@@ -87,25 +87,24 @@ func TestQuery_ErrorBodyIsBoundedAndEscaped(t *testing.T) {
 func TestQuery_RejectsOversizedSuccessBody(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		chunk := []byte(strings.Repeat(" ", 1<<20))
-		for range maxResponseBytes>>20 + 1 {
-			if _, err := w.Write(chunk); err != nil {
-				return
-			}
-		}
-		_, _ = w.Write([]byte("{}"))
+		_, _ = w.Write([]byte(strings.Repeat(" ", 1<<20) + "{}"))
 	}))
 	t.Cleanup(srv.Close)
-	assert.EqualError(t, queryError(t, srv.URL), fmt.Sprintf("OSV API response exceeds the %d-byte limit (a proxy or captive portal may be answering)", maxResponseBytes))
+	c := NewClient(WithAPIURL(srv.URL))
+	c.queryBytes = 1 << 20
+	_, err := c.Query(context.Background(), "pkg", "1.0.0", "Go")
+	assert.EqualError(t, err, "OSV API answer exceeds the 1 MiB limit on page 1; the results would be incomplete")
 }
 
 func TestQuery_AcceptsBodyOfExactlyTheLimit(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(strings.Repeat(" ", maxResponseBytes-2) + "{}"))
+		_, _ = w.Write([]byte(strings.Repeat(" ", 1<<20-2) + "{}"))
 	}))
 	t.Cleanup(srv.Close)
-	vulns, err := NewClient(WithAPIURL(srv.URL)).Query(context.Background(), "pkg", "1.0.0", "Go")
+	c := NewClient(WithAPIURL(srv.URL))
+	c.queryBytes = 1 << 20
+	vulns, err := c.Query(context.Background(), "pkg", "1.0.0", "Go")
 	require.NoError(t, err)
 	assert.Empty(t, vulns)
 }

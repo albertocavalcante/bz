@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -344,6 +345,146 @@ func TestParseEcosystem(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// OSV may cut an answer into pages, even after an empty first page.
+func TestHTTPClient_Query_FollowsPages(t *testing.T) {
+	t.Parallel()
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		switch {
+		case !strings.Contains(string(b), "page_token"):
+			fmt.Fprint(w, `{"next_page_token":"p2"}`)
+		case strings.Contains(string(b), `"page_token":"p2"`):
+			fmt.Fprint(w, `{"vulns":[{"id":"A"}],"next_page_token":"p3"}`)
+		default:
+			fmt.Fprint(w, `{"vulns":[{"id":"B"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	vulns, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.NoError(t, err)
+	ids := make([]string, 0, len(vulns))
+	for _, v := range vulns {
+		ids = append(ids, v.ID)
+	}
+	assert.Equal(t, []string{"A", "B"}, ids)
+	assert.Equal(t, []string{
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0"}`,
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0","page_token":"p2"}`,
+		`{"package":{"name":"pkg","ecosystem":"Go"},"version":"1.0","page_token":"p3"}`,
+	}, bodies)
+}
+
+func TestHTTPClient_Query_StopsAfterMaxPages(t *testing.T) {
+	t.Parallel()
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}`, hits)
+	}))
+	defer server.Close()
+
+	vulns, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answered with more than 100 pages; the results would be incomplete")
+	assert.Nil(t, vulns)
+	assert.Equal(t, 100, hits)
+}
+
+func TestHTTPClient_Query_StopsOnARepeatedPageToken(t *testing.T) {
+	t.Parallel()
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprint(w, `{"next_page_token":"again"}`)
+	}))
+	defer server.Close()
+
+	_, err := NewClient(WithAPIURL(server.URL)).Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API repeated a page token, so its answer would never end")
+	assert.Equal(t, 2, hits)
+}
+
+func TestHTTPClient_Query_BoundsBytesAcrossPages(t *testing.T) {
+	t.Parallel()
+	var hits int
+	padding := strings.Repeat(" ", 400<<10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		fmt.Fprintf(w, `{"vulns":[{"id":"A"}],"next_page_token":"p%d"}%s`, hits, padding)
+	}))
+	defer server.Close()
+	c := NewClient(WithAPIURL(server.URL))
+	c.queryBytes = 1 << 20
+
+	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answer exceeds the 1 MiB limit on page 3; the results would be incomplete")
+	assert.Equal(t, 3, hits)
+}
+
+// stallingServer answers the first page and then holds every later request
+// open until the client gives up on it.
+func stallingServer(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "page_token") {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"next_page_token":"p2"}`)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func TestHTTPClient_Query_BoundsTimeAcrossPages(t *testing.T) {
+	t.Parallel()
+	c := NewClient(WithAPIURL(stallingServer(t)))
+	c.queryTime = 100 * time.Millisecond
+
+	start := time.Now()
+	_, err := c.Query(context.Background(), "pkg", "1.0", "Go")
+
+	require.EqualError(t, err, "OSV API answer did not finish within 100ms, after 1 of its pages; the results would be incomplete")
+	assert.Less(t, time.Since(start), time.Second, "the time limit must cut the page request short")
+}
+
+// A caller's cancellation or deadline is reported as such, not as bz's limit.
+func TestHTTPClient_Query_ReportsTheCallersContext(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		want error
+		ctx  func() (context.Context, context.CancelFunc)
+	}{
+		{"cancelled", context.Canceled, func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(100*time.Millisecond, cancel)
+			return ctx, cancel
+		}},
+		{"deadline", context.DeadlineExceeded, func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 100*time.Millisecond)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := tt.ctx()
+			defer cancel()
+
+			_, err := NewClient(WithAPIURL(stallingServer(t))).Query(ctx, "pkg", "1.0", "Go")
+
+			require.ErrorIs(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "did not finish")
 		})
 	}
 }
