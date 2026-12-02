@@ -2,17 +2,43 @@ package module
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/albertocavalcante/go-bzlmod-ast/label"
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/bz/internal/coord"
 )
 
-// FuzzSetDepVersion checks that setDepVersion either refuses and leaves the
-// input alone, or changes only the contents of the named dependency's
-// version literal.
+// FuzzSetDepVersion checks that setDepVersion leaves the input alone, refuses
+// only an edit it cannot make, and otherwise changes only the contents of the
+// named dependency's version literals. Seeds include real MODULE.bazel files
+// from the Bazel Central Registry, in testdata/bcr, with each of their
+// dependencies.
 func FuzzSetDepVersion(f *testing.F) {
+	paths, err := filepath.Glob(filepath.Join("testdata", "bcr", "*.MODULE.bazel"))
+	if err != nil || len(paths) == 0 {
+		f.Fatalf("no seed files in testdata/bcr: %v", err)
+	}
+	for _, path := range paths {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			f.Fatal(err)
+		}
+		deps, err := findDeps(src)
+		if err != nil || len(deps) == 0 {
+			f.Fatalf("%s: %d dependencies, %v", path, len(deps), err)
+		}
+		for _, d := range deps {
+			f.Add(src, d.name, "99.0.0-rc1")
+		}
+		f.Add(src, "absent", "1.0.0")
+		f.Add(src, deps[0].name, "1.0 0")
+		f.Add(src, deps[0].name, "A")
+	}
+
 	f.Fuzz(func(t *testing.T, src []byte, name, version string) {
 		orig := bytes.Clone(src)
 		res, _, err := setDepVersion(src, VersionEdit{Name: name, Version: version})
@@ -20,6 +46,9 @@ func FuzzSetDepVersion(f *testing.F) {
 			t.Fatal("input was modified")
 		}
 		if err != nil {
+			if editable(src, name, version) {
+				t.Fatalf("edit of %q to %q refused: %v", name, version, err)
+			}
 			return
 		}
 		if coord.ValidateVersion(version) != nil {
@@ -45,6 +74,34 @@ func FuzzSetDepVersion(f *testing.F) {
 			}
 		}
 	})
+}
+
+// editable reports whether setDepVersion must accept the edit: the version is
+// valid, src parses and validates, and it declares name at least once, always
+// with a literal version.
+func editable(src []byte, name, version string) bool {
+	if coord.ValidateVersion(version) != nil || validate(src) != nil {
+		return false
+	}
+	// The go-bzlmod-ast parser that checks the result accepts fewer versions
+	// than Bazel and coord do: none that starts with a letter, such as "A".
+	if _, err := label.NewVersion(version); err != nil {
+		return false
+	}
+	deps, err := findDeps(src)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, d := range deps {
+		if d.name == name {
+			if d.version == nil {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 func stmtCount(t *testing.T, src []byte) int {
