@@ -416,6 +416,12 @@ cache. Prefer-offline uses the selected registry. `mod list` reads the local
 MODULE.bazel and does not verify cached registry data. Metadata can advertise
 versions that were not downloaded; request a specific version to check it.
 
+Offline `mod graph`, `mod why`, `mod stats` and `sbom` refuse a
+`single_version_override` or `multiple_version_override` in your `MODULE.bazel`
+that names a remote `registry`, before any request: the cache stands in only
+for the default registry. The error names the override and its registry. An
+override that names a local (`file://`) registry is read as usual.
+
 ---
 
 ## CI/CD Integration
