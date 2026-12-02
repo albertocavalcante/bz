@@ -33,6 +33,7 @@ var removedFlags = map[removedFlag]string{
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
 	{"cache clear", "--force"}:               "use --yes (-y)",
 	{"cache clear", "-f"}:                    "use --yes (-y)",
+	{"tui", "--headless"}:                    "use bz mod list (with --format=json for scripts)",
 	{"cache clear", "--cache-dir"}:           cacheDirRemoved,
 	{"cache download", "--cache-dir"}:        cacheDirRemoved,
 	{"cache stats", "--cache-dir"}:           cacheDirRemoved,

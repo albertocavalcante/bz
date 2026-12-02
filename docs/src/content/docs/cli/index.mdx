@@ -876,12 +876,9 @@ Launch an interactive terminal UI for browsing the dependencies in MODULE.bazel 
 
 ```bash
 bz tui
-bz tui --headless    # non-interactive output, for scripts
 ```
 
-| Flag | Description |
-|------|-------------|
-| `--headless` | Run in headless (non-interactive) mode |
+`bz tui` has no flags and needs a terminal. For scripts, use `bz mod list --format=json`.
 
 ### `bz completion`
 

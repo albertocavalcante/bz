@@ -63,7 +63,6 @@ bz sbom | --bazel-version | string |  | Bazel release whose built-in module depe
 bz sbom | --dev-dependencies | include|exclude | exclude | Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). Listed dev modules are not marked as such | 
 bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON) | 
 bz sbom | --output | string |  | Output file path (default: stdout) | 
-bz tui | --headless | bool | false | Run in headless (non-interactive) mode | 
 bz version | --format | text|json | text | Output format | 
 bz | --color | auto|always|never | auto | When to color output; auto colors a terminal unless NO_COLOR is set | 
 bz | --no-color | bool | false | removed | hidden
