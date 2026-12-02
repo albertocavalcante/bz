@@ -48,10 +48,10 @@ func TestShortVInFrontOfASubcommand(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nRun 'bz mod list --help' for usage.\n", stderr)
 
-	// A group command stopped by it gets the hint too.
+	// A group command stopped by it gets the plain error: "bz mod -v" never meant the version.
 	_, stderr, code = runCLI(t, "mod", "-v")
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nhelp: use --version, or bz version\nRun 'bz mod --help' for usage.\n", stderr)
+	assert.Equal(t, "Error: unknown shorthand flag: 'v' in -v\nRun 'bz mod --help' for usage.\n", stderr)
 
 	// Commands that define -v still receive it.
 	stdout, stderr, code := runCLI(t, "-v", "mod", "sync", "-l")

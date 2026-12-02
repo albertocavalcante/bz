@@ -83,7 +83,11 @@ func addRemovedRootShorthand(c *cobra.Command) {
 // checkRemovedRootShorthand fails when "bz -v" ran the root command.
 func checkRemovedRootShorthand(cmd *cobra.Command) error {
 	if f := cmd.Flags().Lookup(removedRootShorthand); f != nil && f.Changed {
-		return fmt.Errorf("unknown shorthand flag: 'v' in -v\nhelp: use --version, or bz version\n%s", usageHint(cmd))
+		help := ""
+		if !cmd.HasParent() {
+			help = "help: use --version, or bz version\n" // "bz mod -v" never meant the version
+		}
+		return fmt.Errorf("unknown shorthand flag: 'v' in -v\n%s%s", help, usageHint(cmd))
 	}
 	return nil
 }
