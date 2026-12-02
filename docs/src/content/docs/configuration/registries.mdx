@@ -27,6 +27,8 @@ internal = registry.http("https://registry.internal.example.com")
 
 `bz` reads `metadata.json`, `MODULE.bazel`, `source.json`, `index.json`, directory listings and patch or overlay attachments from an HTTP registry. It follows a redirect only when it stays on the same scheme, host and port, or upgrades `http` to `https` (port 443) on the same host, as `http://bcr.bazel.build` does. A redirect to another host, a different port, or from `https` back to `http` fails with the original and target URLs (credentials, queries and fragments are left out). Source archives are never downloaded through the registry client, so a registry that serves archives from a CDN is not affected. To use a registry that redirects elsewhere, set the registry URL to the final location with `--registry`, `BZ_REGISTRY`, or the registry in the sync config.
 
+An HTTP registry URL with a query or fragment is refused when the setting is read: requests append their paths to the registry URL, in `bz` as in Bazel, so the path would end up in the query or fragment. The error leaves them out, since a query can hold a token.
+
 A response that ends before its announced length, or is larger than 50 MiB (10 MiB for a directory listing), is an error; `bz` never uses a shortened file. Real registry files are KiB-sized, so the limits only bound memory. Earlier versions silently cut a directory listing at 10 MiB and parsed the prefix; that case now fails.
 
 ### `file://` registry URLs

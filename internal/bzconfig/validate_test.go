@@ -109,6 +109,8 @@ func TestRedactURL(t *testing.T) {
 
 // TestMerge_RegistryErrorMessages: each failure class has a fixed message
 // that never shows credentials; malformed URLs end with a help line.
+const queryReason = "a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel"
+
 func TestMerge_RegistryErrorMessages(t *testing.T) {
 	good := "https://user:s3cret@registry.example/bcr"
 	eff, err := Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: "/p", Settings: Settings{Registry: &good}})
@@ -128,6 +130,9 @@ func TestMerge_RegistryErrorMessages(t *testing.T) {
 		{"words in the value do not pick the category", "https://[::1/invalid port", prefix + `"https://[::1/invalid port": not a valid URL` + help},
 		{"credentials and @ in the path", "ftp://user:s3cret@host/@scope/reg", prefix + `"ftp://xxxxx@host/@scope/reg": want an https://, http:// or file:// URL or an absolute path`},
 		{"unsupported scheme", "ftp://user:s3cret@host/registry", prefix + `"ftp://xxxxx@host/registry": want an https://, http:// or file:// URL or an absolute path`},
+		{"token in query", "https://user:s3cret@host/bcr?token=s3cret", prefix + `"https://xxxxx@host/bcr": ` + queryReason + help},
+		{"empty query", "https://host/bcr?", prefix + `"https://host/bcr": ` + queryReason + help},
+		{"fragment", "http://host/bcr#s3cret", prefix + `"http://host/bcr": ` + queryReason + help},
 		{"no scheme", "user:s3cret@host", prefix + `"<redacted>": want an https://, http:// or file:// URL or an absolute path`},
 		{"control character", "https://user:s3cret@host/a\nb", prefix + `"https://<redacted>": contains control or non-printable characters`},
 	}
@@ -150,4 +155,13 @@ func TestMerge_FallbackAndEnvRegistryMessages(t *testing.T) {
 	require.NoError(t, err)
 	_, err = Merge(Defaults("/c"), env)
 	require.EqualError(t, err, `invalid registry in environment BZ_REGISTRY: "<redacted>": want an https://, http:// or file:// URL or an absolute path`)
+}
+
+func TestMerge_RegistryAcceptsURLsWithoutQuery(t *testing.T) {
+	for _, in := range []string{"file:///opt/registry", "file://server/share/registry", "https://host/bcr/", "https://user:s3cret@host/bcr"} {
+		reg := in
+		eff, err := Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: "/p", Settings: Settings{Registry: &reg}})
+		require.NoError(t, err, in)
+		assert.Equal(t, in, eff.Network.Registry)
+	}
 }

@@ -1134,14 +1134,17 @@ bazel_dep(name = "lib", version = "1.0")
 			_ = conn.Close()
 		}
 	}
-	// The resolver appends request paths after the registry URL's query or
-	// fragment, so those requests go to the registry root.
-	dropped := func(requested string) func(registry, modulePath string) string {
-		return func(registry, modulePath string) string {
-			return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " +
-				registry + `/modules/lib/1.0/MODULE.bazel: Get "` + registry + requested + `": EOF` +
-				"\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
-		}
+	dropped := func(registry, modulePath string) string {
+		return "cannot resolve the dependencies in " + modulePath + `: build dependency graph: fetch lib@1.0: Get "` +
+			registry + `/modules/lib/1.0/MODULE.bazel": EOF` +
+			"\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+	}
+	// Requests append their paths to the registry URL, so a query or fragment
+	// is refused before any request, without showing it.
+	refused := func(registry, _ string) string {
+		return `invalid registry in flag --registry: "` + strings.Replace(registry, "http://", "http://xxxxx@", 1) +
+			`": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel` +
+			"\nhelp: want https://host[:port]/path, file:///abs/path or an absolute path"
 	}
 	tests := []struct {
 		name, userinfo, suffix string
@@ -1170,9 +1173,9 @@ bazel_dep(name = "lib", version = "1.0")
 					"\nhelp: check the registry URL and your access to it"
 			},
 		},
-		{name: "connection dropped, token in query", userinfo: "ci:SECRET@", suffix: "?token=SECRET", handler: dropConnection, want: dropped("")},
-		{name: "connection dropped, @ in password", userinfo: "ci:p@SECRET@", handler: dropConnection, want: dropped("/modules/lib/1.0/MODULE.bazel")},
-		{name: "connection dropped, token in fragment", suffix: "#tok=SECRET", handler: dropConnection, want: dropped("")},
+		{name: "token in query", userinfo: "ci:SECRET@", suffix: "?token=SECRET", handler: dropConnection, want: refused},
+		{name: "connection dropped, @ in password", userinfo: "ci:p@SECRET@", handler: dropConnection, want: dropped},
+		{name: "token in fragment", suffix: "#tok=SECRET", handler: dropConnection, want: refused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1192,6 +1195,20 @@ bazel_dep(name = "lib", version = "1.0")
 			assert.NotContains(t, err.Error(), "SECRET")
 		})
 	}
+}
+
+// A registry URL bz accepts but the resolver refuses, such as one with a
+// bracket in its path, points at bz's registry setting.
+func TestSBOMCmd_ResolverRefusesRegistryURL(t *testing.T) {
+	setupSBOMTest(t, "module(name = \"app\", version = \"1.0\")\n\nbazel_dep(name = \"lib\", version = \"1.0\")\n")
+	resetSBOMFlags()
+	cli.Global.Registry = "https://registry.example/a[b]"
+	t.Cleanup(resetSBOMFlags)
+
+	err := sbomCmd.RunE(sbomCmd, []string{})
+
+	require.ErrorContains(t, err, ": invalid options: registry URL https://registry.example/a[b] is not a valid URL\n"+
+		"help: fix the registry URL in --registry, BZ_REGISTRY or your bz configuration")
 }
 
 func TestUnfetchedOverridesNote(t *testing.T) {
@@ -1322,7 +1339,7 @@ bazel_dep(name = "lib", version = "1.0")
 		err := sbomCmd.RunE(sbomCmd, []string{})
 
 		require.EqualError(t, err, "cannot resolve the dependencies in "+filepath.Join(tmpDir, "MODULE.bazel")+
-			": build dependency graph: fetch lib@1.0 from "+from+`: Get "`+to+`": `+
+			`: build dependency graph: fetch lib@1.0: Get "`+to+`": `+
 			`redirect leaves the registry origin: "`+from+`" -> "`+to+`"`+"\n"+
 			"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
 			"help: change the registry URL to the redirect target if you trust it: "+
@@ -1338,16 +1355,16 @@ func TestSBOMCmd_OverrideRegistryRedaction(t *testing.T) {
 		}
 	}
 	tests := []struct {
-		name    string
-		handler http.HandlerFunc
-		want    func(registry, modulePath string) string
+		name, suffix string
+		handler      http.HandlerFunc
+		want         func(registry, modulePath string) string
 	}{
 		{
 			name:    "connection dropped",
 			handler: dropConnection,
 			want: func(registry, modulePath string) string {
-				return "cannot resolve the dependencies in " + modulePath + ": build dependency graph: fetch lib@1.0 from " + registry +
-					`: Get "` + registry + `": EOF` + "\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
+				return "cannot resolve the dependencies in " + modulePath + `: build dependency graph: fetch lib@1.0: Get "` + registry +
+					`/modules/lib/1.0/MODULE.bazel": EOF` + "\nhelp: check that the registry is reachable; offline, bz reads its cache instead (--offline)"
 			},
 		},
 		{
@@ -1356,6 +1373,19 @@ func TestSBOMCmd_OverrideRegistryRedaction(t *testing.T) {
 			want: func(registry, modulePath string) string {
 				return `module "lib@1.0" is not in registry ` + registry +
 					"\nhelp: check its version in " + modulePath + ", or in the module that requires it"
+			},
+		},
+		{
+			// Requests append their paths to the registry URL, so the
+			// resolver refuses a query or fragment; the help names the
+			// override.
+			name:    "token in query and fragment",
+			suffix:  "?t=SECRET#f=SECRET",
+			handler: dropConnection,
+			want: func(registry, modulePath string) string {
+				return "cannot resolve the dependencies in " + modulePath + ": single_version_override of lib: registry URL " + registry +
+					" cannot carry a query or fragment: requests append their paths to the registry URL, as Bazel does, so the path " +
+					"would end up in the query or fragment\nhelp: fix the registry attribute of the single_version_override at MODULE.bazel:4:1"
 			},
 		},
 	}
@@ -1371,9 +1401,8 @@ bazel_dep(name = "lib", version = "1.0")
 			module := filepath.Join(tmpDir, "MODULE.bazel")
 			content, err := os.ReadFile(module)
 			require.NoError(t, err)
-			// A second registry whose password contains '@', with tokens in
-			// the query and fragment.
-			override := `single_version_override(module_name = "lib", version = "1.0", registry = "http://ci:p@SECRET@` + host + `?t=SECRET#f=SECRET")` + "\n"
+			// A second registry whose password contains '@'.
+			override := `single_version_override(module_name = "lib", version = "1.0", registry = "http://ci:p@SECRET@` + host + tt.suffix + `")` + "\n"
 			require.NoError(t, os.WriteFile(module, append(content, override...), 0o644))
 			resetSBOMFlags()
 			cli.Global.Registry = setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{})
