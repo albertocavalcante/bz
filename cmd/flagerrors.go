@@ -1,0 +1,138 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/albertocavalcante/bz/internal/editdist"
+)
+
+// removedFlag names a flag that no longer exists, so the parse error can say
+// what to use instead. command is the command path below the root ("mod why"),
+// or "*" for every command; flag is spelled as typed ("--json", "-q").
+type removedFlag struct {
+	command, flag string
+}
+
+// removedFlags holds the hint for each removed flag. Hints last until the
+// first release tag, then the entries are deleted.
+var removedFlags = map[removedFlag]string{}
+
+// removedGlobalFlag is a removed root persistent flag. It stays registered, hidden
+// and never read, so cobra's parser does not take the word after it for a
+// command name ("bz --prefer-offline mod list" would end as an unknown
+// command). Using it fails with the hint.
+type removedGlobalFlag struct {
+	name, shorthand, hint string
+}
+
+// removedGlobalFlags is empty until a global flag is removed.
+var removedGlobalFlags []removedGlobalFlag
+
+// registerRemovedGlobalFlags adds the hidden flags to root.
+func registerRemovedGlobalFlags(root *cobra.Command, flags []removedGlobalFlag) {
+	for _, r := range flags {
+		root.PersistentFlags().BoolP(r.name, r.shorthand, false, "removed")
+		_ = root.PersistentFlags().MarkHidden(r.name)
+	}
+}
+
+// checkRemovedGlobalFlags fails with the hint when a removed global flag was
+// given.
+func checkRemovedGlobalFlags(cmd *cobra.Command, flags []removedGlobalFlag) error {
+	for _, r := range flags {
+		if f := cmd.Flags().Lookup(r.name); f != nil && f.Changed {
+			spelled := "--" + r.name
+			if r.shorthand != "" {
+				spelled += " (-" + r.shorthand + ")"
+			}
+			return fmt.Errorf("unknown flag: %s\nhelp: %s\n%s", spelled, r.hint, usageHint(cmd))
+		}
+	}
+	return nil
+}
+
+func usageHint(c *cobra.Command) string {
+	return fmt.Sprintf("Run '%s --help' for usage.", c.CommandPath())
+}
+
+// flagError turns a flag parsing error into one message in bz's diagnostic
+// shape: what is wrong, a "help:" line when there is a fix, and the usage
+// pointer last.
+func flagError(c *cobra.Command, err error) error {
+	msg, help := err.Error(), ""
+
+	var invalid *pflag.InvalidValueError
+	var unknown *pflag.NotExistError
+	switch {
+	case errors.As(err, &invalid):
+		f := invalid.GetFlag()
+		msg = fmt.Sprintf("invalid --%s %q: %v", f.Name, invalid.GetValue(), invalid.Unwrap())
+		help = didYouMean(f, invalid.GetValue())
+	case errors.As(err, &unknown):
+		help = removedFlagHint(c, unknown)
+	}
+
+	out := msg
+	if help != "" {
+		out += "\nhelp: " + help
+	}
+	return errors.New(out + "\n" + usageHint(c))
+}
+
+// didYouMean suggests the nearest value of an enum flag: a case-insensitive
+// match, or the closest one within edit distance 2.
+func didYouMean(f *pflag.Flag, got string) string {
+	enum, ok := f.Value.(interface{ Values() []string })
+	if !ok {
+		return ""
+	}
+	best, bestDist := "", 3
+	for _, v := range enum.Values() {
+		if strings.EqualFold(v, got) {
+			return "did you mean " + v + "?"
+		}
+		if d := editdist.Distance(strings.ToLower(got), v); d < bestDist {
+			best, bestDist = v, d
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return "did you mean " + best + "?"
+}
+
+// removedFlagHint returns the hint for a flag that does not exist, or "".
+func removedFlagHint(c *cobra.Command, e *pflag.NotExistError) string {
+	// For an unknown shorthand, GetSpecifiedName is that one letter and
+	// GetSpecifiedShortnames the group it was in ("-zq" reports "z").
+	typed := []string{"--" + e.GetSpecifiedName()}
+	if e.GetSpecifiedShortnames() != "" {
+		typed = []string{"-" + e.GetSpecifiedName()}
+	}
+	path := commandPathWithoutRoot(c)
+	for _, flag := range typed {
+		if hint, ok := removedFlags[removedFlag{path, flag}]; ok {
+			return hint
+		}
+		if hint, ok := removedFlags[removedFlag{"*", flag}]; ok {
+			return hint
+		}
+		if flag == "--json" {
+			if f := c.Flags().Lookup("format"); f != nil {
+				if enum, ok := f.Value.(interface{ Values() []string }); ok {
+					for _, v := range enum.Values() {
+						if v == "json" {
+							return "use --format=json"
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
