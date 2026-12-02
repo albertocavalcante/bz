@@ -1,7 +1,6 @@
 package mod
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -11,9 +10,8 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/depgraph"
 	"github.com/albertocavalcante/bz/internal/module"
-	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/resolve"
 )
 
 var (
@@ -25,18 +23,24 @@ var statsCmd = &cobra.Command{
 	Short: "Show dependency statistics",
 	Long: `Display statistics about module dependencies.
 
-Shows counts of direct and transitive dependencies, total modules,
-maximum dependency depth, and dev dependencies.
+The figures describe the graph bz mod graph shows: your MODULE.bazel resolved
+the way Bazel does, with minimal version selection and your overrides, so each
+module counts at the version Bazel selects. Your module's dev_dependency
+modules take part, as in Bazel. The modules Bazel's built-in bazel_tools
+requires take part only when bz knows the Bazel release (USE_BAZEL_VERSION or
+.bazelversion).
 
-Direct dependencies counts bazel_dep calls; total modules counts distinct
-name and version pairs, so one module under two repo names is two direct
-dependencies and one module.
+  Direct dependencies      bazel_dep calls; one module under two repo names
+                           counts twice
+  Transitive dependencies  modules in the graph that your module does not
+                           depend on directly
+  Total modules            modules in the graph, as name and version pairs
+  Max depth                the longest shortest path from your module
+  Dev dependencies         bazel_dep calls with dev_dependency = True
 
-A root dependency whose override takes the module from somewhere other than the
-registry (git, archive, local_path, or an override that names a registry), or
-that has no known version, is listed as overridden and left out of every figure
-except the direct count. A single_version_override that sets "version" is
-analyzed at that version.
+A git_override or archive_override module is not fetched: it counts as a
+module, but its dependencies are unknown, so it is listed as overridden. A
+module the registry cannot serve fails the command, as it fails Bazel.
 
 Examples:
   bz mod stats
@@ -57,9 +61,9 @@ type Stats struct {
 	TotalModules   int `json:"total_modules"`
 	MaxDepth       int `json:"max_depth"`
 	DevDeps        int `json:"dev_dependencies"`
-	// Overridden lists root dependencies, as "name (kind)", whose module does
-	// not come from the registry bz queries. They are counted in
-	// DirectDeps but excluded from the other figures.
+	// Overridden lists, as "name (kind)", the git_override and
+	// archive_override modules, which bz does not fetch: they count as
+	// modules, but their dependencies are unknown.
 	Overridden []string `json:"overridden"`
 }
 
@@ -73,23 +77,28 @@ func runStats(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	ctx := cmdutil.CommandContext(cmd)
-
-	// Create network-aware registry
-	reg, err := createNetworkAwareRegistry()
+	registryURL, err := resolvedRegistryURL()
 	if err != nil {
 		return err
 	}
 
-	var stats *Stats
+	var result *resolve.Result
 	err = cli.WithSpinner("Calculating statistics...", func() error {
-		stats = calculateStats(ctx, reg, f)
-		return nil
+		var err error
+		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
+			Command:          "mod stats",
+			RegistryURL:      registryURL,
+			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
+			RedirectHelp:     redirectHelp,
+			IncludeDev:       true,
+		})
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote)
+	stats := calculateStats(f, result)
 
 	out := cmd.OutOrStdout()
 
@@ -100,111 +109,27 @@ func runStats(cmd *cobra.Command, args []string) error {
 	return printStatsTable(out, stats)
 }
 
-func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) *Stats {
-	stats := &Stats{Overridden: []string{}}
-
-	// Count direct dependencies
-	stats.DirectDeps = len(f.Deps)
-
-	// Count dev dependencies
+// calculateStats counts the resolved graph. A module's depth is its shortest
+// path from the root, so depth 1 is a direct dependency.
+func calculateStats(f *module.File, result *resolve.Result) *Stats {
+	stats := &Stats{DirectDeps: len(f.Deps), TotalModules: len(result.Modules), Overridden: []string{}}
 	for _, dep := range f.Deps {
 		if dep.DevDependency {
 			stats.DevDeps++
 		}
 	}
-
-	// If no dependencies, return early
-	if stats.DirectDeps == 0 {
-		return stats
-	}
-
-	// Track all modules we've seen (to avoid counting duplicates)
-	allModules := make(map[depgraph.ModuleRef]bool)
-
-	// Add direct deps to all modules set
-	var roots []depgraph.ModuleRef
-	seenOverridden := make(map[string]bool)
-	for _, dep := range f.Deps {
-		name, version := dep.Name.String(), dep.VersionArg.Value
-		if ov, ok := f.VersionOverride(name); ok {
-			resolved, lookup := ov.LookupVersion(version)
-			if !lookup {
-				label := fmt.Sprintf("%s (%s)", name, ov.Kind())
-				if !seenOverridden[label] {
-					seenOverridden[label] = true
-					stats.Overridden = append(stats.Overridden, label)
-				}
-				continue
-			}
-			version = resolved
-		}
-		key := depgraph.ModuleRef{Name: name, Version: version}
-		allModules[key] = true
-		roots = append(roots, key)
-	}
-
-	distinctDirect := len(allModules)
-
-	// Calculate max depth and find all transitive deps
-	maxDepth := 0
-	visited := make(map[depgraph.ModuleRef]bool)
-
-	for _, key := range roots {
-		depth := resolveTransitiveDeps(ctx, reg, key, allModules, visited, 1)
-		if depth > maxDepth {
-			maxDepth = depth
+	for i := range result.Modules {
+		depth := result.Modules[i].Depth
+		stats.MaxDepth = max(stats.MaxDepth, depth)
+		if depth > 1 {
+			stats.TransitiveDeps++
 		}
 	}
-
-	stats.MaxDepth = maxDepth
-	stats.TotalModules = len(allModules)
-
-	// Several bazel_dep calls can name the same module and version under
-	// different repo names, so subtract distinct modules, not declarations.
-	stats.TransitiveDeps = stats.TotalModules - distinctDirect
-
+	for _, name := range result.UnfetchedOverrides {
+		ov, _ := f.VersionOverride(name)
+		stats.Overridden = append(stats.Overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
+	}
 	return stats
-}
-
-// resolveTransitiveDeps recursively resolves dependencies and returns the max depth.
-func resolveTransitiveDeps(
-	ctx context.Context,
-	reg registry.Registry,
-	key depgraph.ModuleRef,
-	allModules map[depgraph.ModuleRef]bool,
-	visited map[depgraph.ModuleRef]bool,
-	currentDepth int,
-) int {
-	// Avoid infinite loops for circular dependencies
-	if visited[key] {
-		return currentDepth
-	}
-	visited[key] = true
-
-	deps, err := depgraph.FetchDeps(ctx, reg, key)
-	if err != nil {
-		return currentDepth
-	}
-
-	// No dependencies means we're at a leaf
-	if len(deps) == 0 {
-		return currentDepth
-	}
-
-	maxDepth := currentDepth
-
-	for _, depKey := range deps {
-		// Track this module
-		allModules[depKey] = true
-
-		// Recursively resolve
-		depth := resolveTransitiveDeps(ctx, reg, depKey, allModules, visited, currentDepth+1)
-		if depth > maxDepth {
-			maxDepth = depth
-		}
-	}
-
-	return maxDepth
 }
 
 func printStatsTable(w io.Writer, stats *Stats) error {
@@ -218,7 +143,7 @@ func printStatsTable(w io.Writer, stats *Stats) error {
 	fmt.Fprintf(tw, "  Max depth:\t%d\n", stats.MaxDepth)
 	fmt.Fprintf(tw, "  Dev dependencies:\t%d\n", stats.DevDeps)
 	if len(stats.Overridden) > 0 {
-		fmt.Fprintf(tw, "  Not analyzed (overridden):\t%s\n", strings.Join(stats.Overridden, ", "))
+		fmt.Fprintf(tw, "  Overridden, dependencies unknown:\t%s\n", strings.Join(stats.Overridden, ", "))
 	}
 
 	return tw.Flush()

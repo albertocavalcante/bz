@@ -134,8 +134,7 @@ func runGraph(cmd *cobra.Command, args []string) error {
 			Command:          "mod graph",
 			RegistryURL:      registryURL,
 			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
-				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
+			RedirectHelp:     redirectHelp,
 			IncludeDev:       !graphIgnoreDev,
 			BazelVersion:     graphBazelVersion,
 			BazelVersionFlag: "--bazel-version",

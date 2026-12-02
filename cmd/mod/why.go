@@ -100,8 +100,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 			Command:          "mod why",
 			RegistryURL:      registryURL,
 			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
-				"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
+			RedirectHelp:     redirectHelp,
 			IncludeDev:       !whyIgnoreDev,
 			BazelVersion:     whyBazelVersion,
 			BazelVersionFlag: "--bazel-version",

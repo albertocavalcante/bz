@@ -15,6 +15,12 @@ import (
 
 // registryFlag is the registry URL (set via --registry flag)
 var registryFlag string
+
+// redirectHelp is the help line for a registry redirect that the commands
+// resolving the module graph refuse.
+const redirectHelp = "change the registry URL to the redirect target if you trust it: " +
+	"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel"
+
 var configureOnce sync.Once
 
 func resolvedRegistryURL() (string, error) {
