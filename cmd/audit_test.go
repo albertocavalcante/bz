@@ -33,7 +33,7 @@ func setupAuditTest(t *testing.T, moduleContent string) string {
 }
 
 func resetAuditFlags() {
-	auditJSON = false
+	auditFormat = "text"
 	auditSeverity = ""
 	auditFix = false
 	// Mock-backed tests exercise reporting, which needs modules to be queryable.
@@ -109,7 +109,7 @@ func TestAuditCmd_JSONOutput(t *testing.T) {
 bazel_dep(name = "rules_go", version = "0.46.0")
 `)
 	resetAuditFlags()
-	auditJSON = true
+	auditFormat = "json"
 
 	oldClient := osvClient
 	osvClient = &mockOSV{
@@ -167,7 +167,7 @@ func TestAuditCmd_SeverityFilter(t *testing.T) {
 		t.Run(cmp.Or(tt.threshold, "unset"), func(t *testing.T) {
 			setupAuditTest(t, `bazel_dep(name = "rules_go", version = "0.46.0")`)
 			resetAuditFlags()
-			auditJSON, auditSeverity = true, tt.threshold
+			auditFormat, auditSeverity = "json", tt.threshold
 			oldClient := osvClient
 			osvClient = &mockOSV{Vulnerabilities: map[string][]osv.Vulnerability{"rules_go@0.46.0": all}}
 			t.Cleanup(func() { osvClient = oldClient })
@@ -316,7 +316,7 @@ func TestAuditCmd_JSONOutput_FullStructure(t *testing.T) {
 bazel_dep(name = "rules_go", version = "0.46.0")
 `)
 	resetAuditFlags()
-	auditJSON = true
+	auditFormat = "json"
 
 	oldClient := osvClient
 	osvClient = &mockOSV{

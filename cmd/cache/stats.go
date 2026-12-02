@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	statsJSON     bool
+	statsFormat   string
 	statsCacheDir string
 )
 
@@ -31,7 +31,7 @@ Displays information including:
 
 Examples:
   bz cache stats
-  bz cache stats --json
+  bz cache stats --format=json
   bz cache stats --cache-dir=/path/to/cache`,
 	Args:          cmdutil.NoArgs,
 	RunE:          runStats,
@@ -40,7 +40,7 @@ Examples:
 }
 
 func configureStatsCmd() {
-	statsCmd.Flags().BoolVar(&statsJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(statsCmd, &statsFormat)
 	statsCmd.Flags().StringVar(&statsCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(statsCmd)
 }
@@ -67,7 +67,7 @@ func runStats(cmd *cobra.Command, args []string) error {
 	stats := calculateCacheStats(cacheDir)
 	stats.CacheDir = cacheDir
 
-	if statsJSON {
+	if statsFormat == cmdutil.FormatJSON {
 		return printStatsJSON(out, stats)
 	}
 	return printStatsText(out, stats)

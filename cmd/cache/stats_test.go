@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 )
 
 // resetStatsCmd resets the stats command state for testing.
@@ -23,13 +25,13 @@ func resetStatsCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.Flags().BoolVar(&statsJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(cmd, &statsFormat)
 	cmd.Flags().StringVar(&statsCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
 func TestStatsCmd_Help(t *testing.T) {
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 
 	var stdout bytes.Buffer
@@ -49,7 +51,7 @@ func TestStatsCmd_EmptyCache(t *testing.T) {
 	modulesDir := filepath.Join(cacheDir, "modules")
 	require.NoError(t, os.MkdirAll(modulesDir, 0o755))
 
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 
 	var stdout bytes.Buffer
@@ -72,7 +74,7 @@ func TestStatsCmd_WithModules(t *testing.T) {
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
 
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 
 	var stdout bytes.Buffer
@@ -95,12 +97,12 @@ func TestStatsCmd_JSONOutput(t *testing.T) {
 	// Create some mock cache entries
 	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
 
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--json"})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -118,7 +120,7 @@ func TestStatsCmd_JSONOutput(t *testing.T) {
 func TestStatsCmd_NonExistentCache(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "nonexistent")
 
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 
 	var stdout bytes.Buffer
@@ -157,7 +159,7 @@ func createMockCacheEntry(t *testing.T, cacheDir, name, version string, size int
 }
 
 func TestStatsCmd_RejectsArguments(t *testing.T) {
-	statsJSON = false
+	statsFormat = "text"
 	cmd := resetStatsCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetArgs([]string{"/some/cache"})

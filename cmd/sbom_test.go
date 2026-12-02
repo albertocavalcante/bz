@@ -376,20 +376,6 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	assert.Equal(t, "SPDX-2.3", spdx.SPDXVersion)
 }
 
-func TestSBOMCmd_InvalidFormat(t *testing.T) {
-	setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.50.1")
-`)
-
-	resetSBOMFlags()
-	sbomFormat = "invalid"
-
-	err := sbomCmd.RunE(sbomCmd, []string{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "format")
-}
-
 func TestSBOMCmd_NoModuleFile(t *testing.T) {
 	tmpDir := t.TempDir()
 

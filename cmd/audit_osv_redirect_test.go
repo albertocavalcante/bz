@@ -41,7 +41,7 @@ func TestAudit_JSONFailureReasonCarriesTheOriginalBody(t *testing.T) {
 	auditProject(t, mappedModules)
 	osvServer(t, http.StatusBadGateway, "upstream \x1b[2J\u009b down")
 
-	stdout, _, code := runCLI(t, "audit", "--json", "--ecosystem=Go")
+	stdout, _, code := runCLI(t, "audit", "--format=json", "--ecosystem=Go")
 
 	assert.Equal(t, 1, code)
 	assert.NotContains(t, stdout, "\x1b")

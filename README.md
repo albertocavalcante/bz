@@ -21,10 +21,10 @@ Manage MODULE.bazel dependencies, query the Bazel Central Registry, and streamli
 ## Installation
 
 Choose a published `v0.1.0-rc.N` from [GitHub Releases](https://github.com/albertocavalcante/bz/releases).
-Download the archive for your platform or install the same tag with Go. For example, for `v0.1.0-rc.1`:
+Download the archive for your platform or install the same tag with Go, in place of `<version>`:
 
 ```bash
-go install github.com/albertocavalcante/bz@v0.1.0-rc.1
+go install github.com/albertocavalcante/bz@<version>
 ```
 
 See the [installation guide](https://albertocavalcante.github.io/bz/installation/) for checksum verification and source builds.

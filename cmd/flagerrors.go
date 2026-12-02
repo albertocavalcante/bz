@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/editdist"
 )
 
@@ -140,7 +141,7 @@ func removedFlagHint(c *cobra.Command, e *pflag.NotExistError) string {
 			if f := c.Flags().Lookup("format"); f != nil {
 				if enum, ok := f.Value.(interface{ Values() []string }); ok {
 					for _, v := range enum.Values() {
-						if v == "json" {
+						if v == cmdutil.FormatJSON {
 							return "use --format=json"
 						}
 					}

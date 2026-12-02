@@ -110,7 +110,7 @@ func TestAudit_AllQueriesFailJSON(t *testing.T) {
 	auditProject(t, mappedModules)
 	osvServer(t, http.StatusInternalServerError, "boom")
 
-	stdout, stderr, code := runCLI(t, "audit", "--json", "--ecosystem=Go")
+	stdout, stderr, code := runCLI(t, "audit", "--format=json", "--ecosystem=Go")
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, 1, countErrorLines(stderr), stderr)
@@ -160,7 +160,7 @@ func TestAudit_PartialFailureJSON(t *testing.T) {
 	auditProject(t, mappedModules)
 	firstQueryOnlyOSV(t)
 
-	stdout, stderr, code := runCLI(t, "audit", "--json", "--ecosystem=Go")
+	stdout, stderr, code := runCLI(t, "audit", "--format=json", "--ecosystem=Go")
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Error: lookups failed for 1 of 2 direct dependencies\n", stderr)
@@ -265,7 +265,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	// A LOW finding (CVSS 3.1 3.1) is below the HIGH threshold.
 	osvServer(t, http.StatusOK, `{"vulns":[{"id":"A","severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"}]}]}`)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high", "--json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--severity=high", "--format=json")
 
 	assert.Equal(t, 0, code)
 	var got AuditResult

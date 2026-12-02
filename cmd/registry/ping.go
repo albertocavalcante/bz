@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	pingJSON bool
+	pingFormat string
 )
 
 // HTTP client configuration for ping
@@ -48,7 +48,7 @@ refused.
 Examples:
   bz registry ping                          # Check default BCR
   bz registry ping https://my.registry      # Check specific registry
-  bz registry ping --json                   # Output as JSON`,
+  bz registry ping --format=json            # Output as JSON`,
 	Args:          cobra.MaximumNArgs(1),
 	RunE:          runPing,
 	SilenceUsage:  true,
@@ -56,7 +56,7 @@ Examples:
 }
 
 func configurePingCmd() {
-	pingCmd.Flags().BoolVar(&pingJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(pingCmd, &pingFormat)
 	Cmd.AddCommand(pingCmd)
 }
 
@@ -97,7 +97,7 @@ func runPing(cmd *cobra.Command, args []string) error {
 	// Perform the ping
 	result := ping(ctx, registryURL)
 
-	if pingJSON {
+	if pingFormat == cmdutil.FormatJSON {
 		return printPingJSON(out, result)
 	}
 	return printPingText(out, result)

@@ -20,7 +20,7 @@ import (
 )
 
 var (
-	clearJSON     bool
+	clearFormat   string
 	clearForce    bool
 	clearCacheDir string
 )
@@ -40,14 +40,14 @@ Examples:
   bz cache clear                  # Clear entire cache (with confirmation)
   bz cache clear --force          # Clear without confirmation
   bz cache clear rules_go         # Clear only rules_go from cache
-  bz cache clear --json           # Output as JSON`,
+  bz cache clear --format=json    # Output as JSON`,
 	RunE:          runClear,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
 
 func configureClearCmd() {
-	clearCmd.Flags().BoolVar(&clearJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(clearCmd, &clearFormat)
 	clearCmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
 	clearCmd.Flags().StringVar(&clearCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(clearCmd)
@@ -100,7 +100,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
 			return notCachedError(modulesDir, args)
 		}
-		if clearJSON {
+		if clearFormat == cmdutil.FormatJSON {
 			return printClearJSON(out, clearResult{})
 		}
 		fmt.Fprintln(out, "Cache already empty or does not exist.")
@@ -120,13 +120,13 @@ func runClear(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if skipped > 0 && !clearJSON {
+	if skipped > 0 && clearFormat != cmdutil.FormatJSON {
 		fmt.Fprintf(out, "Skipping %d entr%s in %s that %s not module names.\n",
 			skipped, plural(skipped, "y", "ies"), modulesDir, plural(skipped, "is", "are"))
 	}
 
 	if len(modulesToClear) == 0 {
-		if clearJSON {
+		if clearFormat == cmdutil.FormatJSON {
 			return printClearJSON(out, clearResult{Skipped: skipped})
 		}
 		fmt.Fprintln(out, "Cache already empty.")
@@ -139,9 +139,10 @@ func runClear(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// --json cannot prompt, so it never implies consent.
-	if !clearForce && clearJSON {
-		return fmt.Errorf("refusing to clear %d module(s) without confirmation: pass --force with --json", len(modulesToClear))
+	// The prompt is written to stdout, which --format=json keeps for the
+	// document, so JSON output never implies consent.
+	if !clearForce && clearFormat == cmdutil.FormatJSON {
+		return fmt.Errorf("refusing to clear %d module(s) without confirmation: pass --force with --format=json", len(modulesToClear))
 	}
 
 	// Confirm if not forced
@@ -160,7 +161,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 	result := removeTargets(root, modulesDir, modulesToClear)
 	result.Skipped = skipped
 
-	if clearJSON {
+	if clearFormat == cmdutil.FormatJSON {
 		if err := printClearJSON(out, result); err != nil {
 			return err
 		}

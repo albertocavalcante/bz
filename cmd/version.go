@@ -22,7 +22,7 @@ func buildInfo() bzversion.Info {
 	return bzversion.Current(version, commit, date)
 }
 
-var versionJSON bool
+var versionFormat string
 
 var versionCmd = &cobra.Command{
 	Use:   "version",
@@ -31,7 +31,7 @@ var versionCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		out := cmd.OutOrStdout()
 		info := buildInfo()
-		if versionJSON {
+		if versionFormat == cmdutil.FormatJSON {
 			payload := struct {
 				Version   string `json:"version"`
 				Commit    string `json:"commit"`
@@ -49,6 +49,6 @@ var versionCmd = &cobra.Command{
 }
 
 func configureVersionCmd() {
-	versionCmd.Flags().BoolVar(&versionJSON, "json", false, "Output as JSON")
+	cmdutil.AddFormatFlag(versionCmd, &versionFormat)
 	rootCmd.AddCommand(versionCmd)
 }

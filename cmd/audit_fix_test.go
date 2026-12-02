@@ -289,7 +289,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","0.9.1","0.10.0","0.11.0"]}`)
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--format=json")
 
 	assert.Equal(t, 1, code)
 	var got struct {
@@ -314,7 +314,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	t.Setenv("BZ_REGISTRY", "")
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "--registry", reg, "audit", "--ecosystem=Go", "--fix", "--json")
+	stdout, _, code := runCLI(t, "--registry", reg, "audit", "--ecosystem=Go", "--fix", "--format=json")
 
 	assert.Equal(t, 1, code)
 	var got struct {
@@ -335,7 +335,7 @@ single_version_override(module_name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","0.9.1","0.10.0","0.11.0"]}`)
 	osvServer(t, http.StatusOK, fixRecord)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--json")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix", "--format=json")
 
 	assert.Equal(t, 1, code)
 	var got struct {
