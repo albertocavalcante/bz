@@ -36,36 +36,23 @@ func (e *NetworkError) Unwrap() error {
 	return e.Err
 }
 
-// UserFriendlyError returns a formatted error message with suggestions.
-// This is suitable for display to users in the terminal.
-func (e *NetworkError) UserFriendlyError() string {
+// Help renders the registry and the suggestions as indented lines for the
+// command-line error layout: "  registry: <url>" then one "  help:" line per
+// suggestion, continuation lines indented under it.
+func (e *NetworkError) Help() string {
 	var sb strings.Builder
-
-	// Header with error icon
-	sb.WriteString(cli.ErrorIcon())
-	sb.WriteString(" Cannot reach registry")
 	if e.URL != "" {
-		sb.WriteString(" (")
-		sb.WriteString(httpclient.DisplayURL(e.URL))
-		sb.WriteString(")")
+		sb.WriteString("  registry: " + httpclient.DisplayURL(e.URL) + "\n")
 	}
-	sb.WriteString("\n\n")
-
-	// Context about the error
-	if e.Operation != "" {
-		sb.WriteString("  ")
-		sb.WriteString(e.Operation)
-		sb.WriteString("\n\n")
-	}
-
-	// Suggestions
-	if len(e.Suggestions) > 0 {
-		sb.WriteString("  Options:\n")
-		for i, suggestion := range e.Suggestions {
-			sb.WriteString(fmt.Sprintf("    %d. %s\n", i+1, suggestion))
+	for _, suggestion := range e.Suggestions {
+		first, rest, _ := strings.Cut(suggestion, "\n")
+		sb.WriteString("  help: " + first + "\n")
+		for line := range strings.SplitSeq(rest, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				sb.WriteString("        " + line + "\n")
+			}
 		}
 	}
-
 	return sb.String()
 }
 
@@ -77,9 +64,9 @@ func NewOfflineCacheMissError(module, registryURL string) *NetworkError {
 		URL:       registryURL,
 		Err:       ErrModuleNotFound,
 		Suggestions: []string{
-			fmt.Sprintf("Cache the module first (on a connected machine):\n       bz cache download %s", module),
-			fmt.Sprintf("Use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
-			fmt.Sprintf("Disable offline mode:\n       bz --prefer-offline mod info %s", module),
+			fmt.Sprintf("cache the module first (on a connected machine):\n       bz cache download %s", module),
+			fmt.Sprintf("use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
+			fmt.Sprintf("disable offline mode:\n       bz --prefer-offline mod info %s", module),
 		},
 	}
 }
@@ -93,16 +80,16 @@ var ErrOfflineListing = errors.New("module listing needs the network")
 func NewOfflineListingError(registryURL string) *NetworkError {
 	// The default registry has no listing even online, so going online would
 	// only end in "cannot search".
-	online := "Rerun with --prefer-offline to allow the network"
+	online := "rerun with --prefer-offline to allow the network"
 	if registryURL == DefaultBCR {
-		online = "Browse https://registry.bazel.build to find a module, then use `bz mod info <module>`"
+		online = "browse https://registry.bazel.build to find a module, then use `bz mod info <module>`"
 	}
 	return &NetworkError{
 		Operation: "You are in offline mode and listing a registry's modules needs the network.",
 		URL:       registryURL,
 		Err:       ErrOfflineListing,
 		Suggestions: []string{
-			"Search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
+			"search a local registry:\n       bz --registry=/path/to/registry mod search <query>",
 			online,
 		},
 	}
@@ -116,9 +103,9 @@ func NewOfflineVersionMissError(module, version, registryURL string) *NetworkErr
 		URL:       registryURL,
 		Err:       ErrVersionNotFound,
 		Suggestions: []string{
-			fmt.Sprintf("Cache the module first (on a connected machine):\n       bz cache download %s@%s", module, version),
-			fmt.Sprintf("Use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
-			fmt.Sprintf("Disable offline mode:\n       bz --prefer-offline mod info %s", module),
+			fmt.Sprintf("cache the module first (on a connected machine):\n       bz cache download %s@%s", module, version),
+			fmt.Sprintf("use a local registry:\n       bz --registry=file:///path/to/registry mod info %s", module),
+			fmt.Sprintf("disable offline mode:\n       bz --prefer-offline mod info %s", module),
 		},
 	}
 }

@@ -94,8 +94,8 @@ func TestModInfo_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 			shown := out.String() + err.Error()
 			var netErr *registry.NetworkError
 			if errors.As(err, &netErr) {
-				shown += netErr.UserFriendlyError()
-				assert.Contains(t, shown, "Cannot reach registry (https://xxxxx@registry.invalid)")
+				shown += netErr.Help()
+				assert.Contains(t, shown, "registry: https://xxxxx@registry.invalid")
 			}
 			assert.NotContains(t, shown, flagSecret)
 		})
