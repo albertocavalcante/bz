@@ -235,21 +235,55 @@ func TestPingCmd_HeadNotSupported(t *testing.T) {
 
 func TestNormalizeURL(t *testing.T) {
 	tests := []struct {
-		input    string
-		expected string
+		name, input, want, wantErr string
 	}{
-		{"https://bcr.bazel.build", "https://bcr.bazel.build"},
-		{"http://example.com", "http://example.com"},
-		{"bcr.bazel.build", "https://bcr.bazel.build"},
-		{"my.registry.com/path", "https://my.registry.com/path"},
-		{"https://example.com/", "https://example.com"},
-		{"example.com/", "https://example.com"},
+		{name: "https", input: "https://bcr.bazel.build", want: "https://bcr.bazel.build"},
+		{name: "http", input: "http://example.com", want: "http://example.com"},
+		{name: "bare host", input: "bcr.bazel.build", want: "https://bcr.bazel.build"},
+		{name: "bare host with path", input: "my.registry.com/path", want: "https://my.registry.com/path"},
+		{name: "trailing slash", input: "https://example.com/", want: "https://example.com"},
+		{name: "bare host with trailing slash", input: "example.com/", want: "https://example.com"},
+		{
+			name:    "query",
+			input:   "https://user:pw@example.com/reg?token=abc",
+			wantErr: "invalid registry in the registry argument: \"https://xxxxx@example.com/reg\": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\nhelp: give https://host[:port]/path, or a bare host name",
+		},
+		{
+			name:    "fragment",
+			input:   "bcr.bazel.build/#x",
+			wantErr: "invalid registry in the registry argument: \"https://bcr.bazel.build/\": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\nhelp: give https://host[:port]/path, or a bare host name",
+		},
+		{
+			name:    "file URL",
+			input:   "file:///var/registry",
+			wantErr: "invalid registry in the registry argument: \"file:///var/registry\" is not an http:// or https:// registry, and ping checks one over HTTP\nhelp: give https://host[:port]/path, or a bare host name",
+		},
+		{
+			name:    "path with a fragment character",
+			input:   "/var/reg#1",
+			wantErr: "invalid registry in the registry argument: \"/var/reg#1\" is not an http:// or https:// registry, and ping checks one over HTTP\nhelp: give https://host[:port]/path, or a bare host name",
+		},
+		{
+			name:    "windows drive path",
+			input:   `C:\reg`,
+			wantErr: "invalid registry in the registry argument: \"C:\\\\reg\" is not an http:// or https:// registry, and ping checks one over HTTP\nhelp: give https://host[:port]/path, or a bare host name",
+		},
+		{
+			name:    "path",
+			input:   "/var/registry",
+			wantErr: "invalid registry in the registry argument: \"/var/registry\" is not an http:// or https:// registry, and ping checks one over HTTP\nhelp: give https://host[:port]/path, or a bare host name",
+		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			result := normalizeURL(tt.input)
-			assert.Equal(t, tt.expected, result)
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := normalizeURL("the registry argument", tt.input)
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result)
 		})
 	}
 }
@@ -449,4 +483,19 @@ func TestPing_ShowsTheRegistryWithoutSecrets(t *testing.T) {
 		assert.Equal(t, "http://<redacted>", result.Registry)
 		assert.Equal(t, `failed to create request: parse "http://<redacted>": net/url: invalid control character in URL`, result.Error)
 	})
+}
+
+func TestPingCmd_RefusesAQueryBeforeAnyRequest(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer server.Close()
+	pingJSON = false
+	var stdout bytes.Buffer
+	pingCmd.SetOut(&stdout)
+
+	err := pingCmd.RunE(pingCmd, []string{server.URL + "/reg?token=abc"})
+
+	require.EqualError(t, err, "invalid registry in the registry argument: \""+server.URL+"/reg\": a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\nhelp: give https://host[:port]/path, or a bare host name")
+	assert.Zero(t, requests)
+	assert.Empty(t, stdout.String())
 }

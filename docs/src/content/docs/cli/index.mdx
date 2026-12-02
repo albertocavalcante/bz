@@ -832,6 +832,8 @@ bz registry ping https://my.registry   # check specific registry
 bz registry ping --json
 ```
 
+The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check appends `/bazel_registry.json` to it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
+
 | Flag | Description |
 |------|-------------|
 | `--json` | Output as JSON |
