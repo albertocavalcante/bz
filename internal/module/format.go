@@ -168,15 +168,15 @@ func overrideToSummary(o ast.Override) Override {
 	case *ast.SingleVersionOverride:
 		ov.Type = OverrideSingleVersion
 		ov.Registry = v.Registry
-		if v.Version.String() != "" {
-			ov.Detail = v.Version.String()
+		if !v.BazelVersion.IsEmpty() {
+			ov.Detail = v.BazelVersion.String()
 			ov.Pins = true
 		}
 	case *ast.MultipleVersionOverride:
 		ov.Type = OverrideMultipleVersion
 		ov.Registry = v.Registry
-		versions := make([]string, 0, len(v.Versions))
-		for _, ver := range v.Versions {
+		versions := make([]string, 0, len(v.BazelVersions))
+		for _, ver := range v.BazelVersions {
 			versions = append(versions, ver.String())
 		}
 		ov.Detail = strings.Join(versions, ", ")

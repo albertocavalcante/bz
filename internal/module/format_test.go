@@ -49,3 +49,44 @@ local_path_override(module_name = "local_mod", path = "../local_mod")
 		},
 	}, f.ToSummary())
 }
+
+// Text-first override versions load, show in the summary and take part in
+// lookups, which label.Version could not do.
+func TestOverridesWithTextFirstVersions(t *testing.T) {
+	t.Parallel()
+	f, err := LoadContent("MODULE.bazel", []byte(`module(name = "m")
+bazel_dep(name = "a")
+bazel_dep(name = "b")
+single_version_override(module_name = "a", version = "snapshot")
+multiple_version_override(module_name = "b", versions = ["1.0", "snapshot", "2.0.0-rc1"])
+`))
+	require.NoError(t, err)
+	byModule := map[string]Override{}
+	for _, ov := range f.ToSummary().Overrides {
+		byModule[ov.Module] = ov
+	}
+	assert.Equal(t, "snapshot", byModule["a"].Detail)
+	assert.Equal(t, "1.0, snapshot, 2.0.0-rc1", byModule["b"].Detail)
+
+	ov, ok := f.VersionOverride("a")
+	require.True(t, ok)
+	assert.True(t, ov.Pins)
+	version, lookup := ov.LookupVersion("")
+	assert.Equal(t, "snapshot", version)
+	assert.True(t, lookup)
+}
+
+// The displayed pin is the normalized version: build metadata is dropped, as
+// Bazel ignores it when comparing versions.
+func TestPinnedOverrideDetailDropsBuildMetadata(t *testing.T) {
+	t.Parallel()
+	f, err := LoadContent("MODULE.bazel", []byte(`module(name = "m")
+bazel_dep(name = "a")
+single_version_override(module_name = "a", version = "1.0+y")
+`))
+	require.NoError(t, err)
+	ov, ok := f.VersionOverride("a")
+	require.True(t, ok)
+	assert.True(t, ov.Pins)
+	assert.Equal(t, "1.0", ov.Detail)
+}
