@@ -66,6 +66,9 @@ func (r *runner) close() {
 
 // run executes the workflow.
 func (r *runner) run(ctx context.Context) *Result {
+	// A mirror copies the source registry as it is: entries keep their own
+	// directory names, build metadata included.
+	ctx = registry.WithLiteralVersions(ctx)
 	result := &Result{}
 
 	// Get list of modules to sync (from override or workflow)

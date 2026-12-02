@@ -950,3 +950,29 @@ func TestReconcileYanksDeduplicatesNormalizedVersions(t *testing.T) {
 		})
 	}
 }
+
+// A mirror copies a registry as it is: a "1.1.0+abc" directory is read from
+// and written to that name, byte for byte, not under the normalized "1.1.0".
+func TestFileMirrorKeepsBuildMetadataDirectoryNames(t *testing.T) {
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"example": {Versions: []string{"1.1.0+abc"}}})
+	dest := t.TempDir()
+	workflow := &config.Workflow{Versions: &config.VersionSelector{Type: "all"}, Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}}
+	svc := NewService(&config.Config{Workflows: []*config.Workflow{workflow}})
+	result, err := svc.Run(context.Background(), "mirror", Options{})
+	if err != nil || len(result.Errors) > 0 {
+		t.Fatalf("sync = %+v, %v", result, err)
+	}
+	for _, file := range []string{registry.ModuleBazelFile} {
+		want, err := os.ReadFile(filepath.Join(origin, "modules", "example", "1.1.0+abc", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dest, "modules", "example", "1.1.0+abc", file))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s mirrored = %q, %v; want %q", file, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dest, "modules", "example", "1.1.0")); !os.IsNotExist(err) {
+		t.Fatalf("normalized directory was written: %v", err)
+	}
+}

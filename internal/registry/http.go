@@ -128,7 +128,7 @@ func (r *HTTPRegistry) GetModuleBazel(ctx context.Context, module, version strin
 		return nil, err
 	}
 
-	url, err := r.url(ModuleBazelPath(module, version))
+	url, err := r.url(moduleBazelPathFor(ctx, module, version))
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +347,7 @@ func (r *HTTPRegistry) GetSource(ctx context.Context, module, version string) ([
 		return nil, err
 	}
 
-	url, err := r.url(SourcePath(module, version))
+	url, err := r.url(sourcePathFor(ctx, module, version))
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func (r *HTTPRegistry) GetSource(ctx context.Context, module, version string) ([
 
 // GetVersionFile fetches an auxiliary file from the version directory.
 func (r *HTTPRegistry) GetVersionFile(ctx context.Context, module, version, name string) ([]byte, error) {
-	rel, err := versionFilePath(module, version, name)
+	rel, err := versionFilePath(ctx, module, version, name)
 	if err != nil {
 		return nil, err
 	}

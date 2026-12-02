@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -453,4 +454,23 @@ func TestTestsCannotReachTheInternet(t *testing.T) {
 	_, err := http.Get("https://bcr.bazel.build/") //nolint:bodyclose // the request never leaves
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "test network guard: connection to bcr.bazel.build:443 refused")
+}
+
+// A version is the same version with or without build metadata, so foo@1.0
+// is in a registry that lists 1.0+a, and its yank applies to it.
+func TestValidateModule_MatchesVersionsIgnoringBuildMetadata(t *testing.T) {
+	dir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"foo": {Versions: []string{"1.0+a", "2.0+b"}, YankedVersions: map[string]string{"2.0+b": "broken"}},
+	})
+	reg := registry.NewFileRegistry(dir)
+
+	var warn bytes.Buffer
+	require.NoError(t, validateModule(t.Context(), &warn, reg, "foo", "1.0"))
+	assert.Empty(t, warn.String())
+
+	warn.Reset()
+	require.NoError(t, validateModule(t.Context(), &warn, reg, "foo", "2.0"))
+	assert.Contains(t, warn.String(), "foo@2.0 is yanked: broken")
+
+	require.Error(t, validateModule(t.Context(), &warn, reg, "foo", "3.0"))
 }

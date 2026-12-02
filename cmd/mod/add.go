@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,6 +15,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
+	bzversion "github.com/albertocavalcante/bz/internal/version"
 )
 
 var (
@@ -158,13 +158,13 @@ func validateModule(ctx context.Context, warn io.Writer, reg registry.Registry, 
 	}
 
 	// Check if the requested version exists
-	versionExists := slices.Contains(meta.Versions, version)
+	versionExists := registry.HasVersion(meta.Versions, version)
 
 	if !versionExists {
 		return newVersionNotFoundError(name, version, meta.Versions)
 	}
 
-	if reason, yanked := meta.YankedVersions[version]; yanked {
+	if reason, yanked := bzversion.YankLookup(meta.YankedVersions)(version); yanked {
 		if reason != "" {
 			fmt.Fprintf(warn, "Warning: %s@%s is yanked: %s\n", name, version, reason)
 		} else {
