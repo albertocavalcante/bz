@@ -341,9 +341,9 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 		{
 			name: "removed keys", data: "[network]\ntimeout = \"30s\"\nfallback_registries = []\n[cache]\nttl = \"24h\"\n",
 			want: []string{
-				where + `unknown key "network.timeout" ignored`,
-				where + `unknown key "network.fallback_registries" ignored`,
-				where + `unknown key "cache.ttl" ignored`,
+				where + `unknown key "network.timeout" ignored` + "\nhelp: network.timeout was removed and never had an effect; delete it",
+				where + `unknown key "network.fallback_registries" ignored` + "\nhelp: network.fallback_registries was removed and never had an effect; delete it",
+				where + `unknown key "cache.ttl" ignored` + "\nhelp: cache.ttl was removed and never had an effect; delete it",
 			},
 		},
 		{name: "control characters are escaped", data: "\"a\\u001bb\" = 1\n", want: []string{where + `unknown key "a\x1bb" ignored`}},

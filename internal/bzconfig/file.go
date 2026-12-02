@@ -114,6 +114,9 @@ const (
 	maxUnknownWarnings = 10 // unknown keys reported per file
 )
 
+// removedKeys were documented in earlier releases but never applied.
+var removedKeys = map[string]bool{"network.timeout": true, "network.fallback_registries": true, "cache.ttl": true}
+
 // schemaKeys lists every table and dotted key fileSchema accepts.
 var schemaKeys = func() []string {
 	var keys []string
@@ -158,7 +161,9 @@ func unknownKeyWarnings(kind LayerKind, path string, undecoded []toml.Key) []str
 			break
 		}
 		msg := fmt.Sprintf("%s %s: unknown key %q ignored", kind, DisplayPath(path), truncateKey(key))
-		if known := suggestKey(key); known != "" {
+		if removedKeys[key] {
+			msg += fmt.Sprintf("\nhelp: %s was removed and never had an effect; delete it", key)
+		} else if known := suggestKey(key); known != "" {
 			msg += fmt.Sprintf("\nhelp: did you mean %q?", known)
 		}
 		warnings = append(warnings, msg)
