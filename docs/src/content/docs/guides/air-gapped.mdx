@@ -145,12 +145,11 @@ bz cache clear rules_go gazelle
 
 ## Network Modes
 
-bz supports three network modes:
+bz has two network modes:
 
 | Mode | Description | Use Case |
 |------|-------------|----------|
 | `online` | Always fetch from network (default) | Normal development |
-| `prefer-offline` | Use the selected registry | Connected use |
 | `offline` | Never access network, fail if not cached | Air-gapped machines |
 
 ### Setting Network Mode
@@ -159,14 +158,13 @@ bz supports three network modes:
 <TabItem label="CLI Flag">
 ```bash
 bz mod info rules_go --offline
-bz mod info rules_go --prefer-offline
+bz mod info rules_go --offline=false   # online, even if BZ_OFFLINE=1 or a config file says offline
 ```
 </TabItem>
 <TabItem label="Environment Variable">
 ```bash
 export BZ_OFFLINE=1
-# or
-export BZ_PREFER_OFFLINE=1
+# BZ_OFFLINE=0 forces online mode
 ```
 </TabItem>
 <TabItem label="Config File">
@@ -179,7 +177,7 @@ mode = "offline"
 </Tabs>
 
 <Aside type="note">
-Passing both `--offline` and `--prefer-offline` is an error. If both `BZ_OFFLINE` and `BZ_PREFER_OFFLINE` are set, `BZ_OFFLINE` wins.
+`--offline=false` and `BZ_OFFLINE=0` allow the network when a config file sets offline mode. The flag beats the variable. The old `--prefer-offline` flag and `BZ_PREFER_OFFLINE` variable were removed; they behaved like online mode.
 </Aside>
 
 ---
@@ -412,7 +410,7 @@ Strict offline `mod info` reads use the default cache only when no registry
 is configured or specified. Cache entries do not record their origin, so an
 explicit or configured remote registry does not use this cache. A local registry
 is read directly. Other module commands do not automatically read the download
-cache. Prefer-offline uses the selected registry. `mod list` reads the local
+cache. `mod list` reads the local
 MODULE.bazel and does not verify cached registry data. Metadata can advertise
 versions that were not downloaded; request a specific version to check it.
 
@@ -443,13 +441,12 @@ jobs:
         run: bazel build //...
 ```
 
-For runners with internet access but slow connections:
+For runners with internet access but slow connections, restore the cache and
+stay online (the default):
 
 ```yaml
 jobs:
   build:
-    env:
-      BZ_PREFER_OFFLINE: "1"
     steps:
       - name: Restore cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -91,7 +91,7 @@ as before.
 
 # Network settings
 [network]
-mode = "prefer-offline"           # "online", "prefer-offline", or "offline"
+mode = "online"                   # "online" or "offline"
 registry = "https://bcr.bazel.build"
 
 # Cache settings
@@ -111,16 +111,18 @@ Controls how bz accesses registries.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `mode` | string | `"online"` | Network mode: `online`, `prefer-offline`, or `offline` |
+| `mode` | string | `"online"` | Network mode: `online` or `offline` |
 | `registry` | string | `"https://bcr.bazel.build"` | Registry URL |
 
 **Network modes:**
 
 | Mode | Behavior |
 |------|----------|
-| `online` | Always fetch from network (default) |
-| `prefer-offline` | Use cache if available, fallback to network |
-| `offline` | Never access network, fail if not cached |
+| `online` | Use the network (default) |
+| `offline` | Use no network: read only bz's cache and local registries, fail if not cached |
+
+The `prefer-offline` mode was removed. It used the network exactly like `online`,
+so a file that still says `mode = "prefer-offline"` is an error that tells you to write `online`.
 
 ```toml
 [network]
@@ -181,8 +183,7 @@ Environment variables provide another way to configure bz, especially useful in 
 
 | Variable | Equivalent Config | Description |
 |----------|-------------------|-------------|
-| `BZ_OFFLINE` | `network.mode = "offline"` | Enable offline mode |
-| `BZ_PREFER_OFFLINE` | `network.mode = "prefer-offline"` | Enable prefer-offline mode |
+| `BZ_OFFLINE` | `network.mode` | `1` sets `"offline"`, `0` sets `"online"` |
 | `BZ_REGISTRY` | `network.registry` | Override registry URL |
 | `BZ_CACHE_DIR` | `cache.dir` | Override cache directory |
 | `BZ_DISABLE_COMMANDS` | `commands.disabled` | Disable commands (comma-separated) |
@@ -193,7 +194,7 @@ Environment variables provide another way to configure bz, especially useful in 
 
 This is the complete list of variables that affect configuration.
 
-**Boolean values:** `BZ_OFFLINE` and `BZ_PREFER_OFFLINE` accept `1`, `true`, `yes`
+**Boolean values:** `BZ_OFFLINE` accepts `1`, `true`, `yes`
 or `on` for true and `0`, `false`, `no`, `off` or an empty value for false
 (case-insensitive). Any other value is an error that stops the command.
 
@@ -221,7 +222,7 @@ Configuration is merged in this order (later overrides earlier):
 | 3 | User config | `~/.config/bz/config.toml` or `$XDG_CONFIG_HOME/bz/config.toml` (Windows: `%AppData%\bz\config.toml`) |
 | 4 | Project config | `.bz.toml` or `.bzconfig.toml`, nearest from the current directory up to the workspace root |
 | 5 | Environment variables | see above |
-| 6 | Command-line flags | `--offline`, `--prefer-offline`, `--registry` |
+| 6 | Command-line flags | `--offline`, `--offline=false`, `--registry` |
 
 Each layer overrides only the keys it sets. A project file that sets only
 `[cache] dir` keeps the user file's `mode`. A higher layer can also set a key back
@@ -229,10 +230,13 @@ to its default. A `disabled` list set by a higher layer replaces the lower
 layer's list; lists are not merged. The system file provides
 defaults that higher layers can override; it is not a lock.
 
-A mode flag beats `BZ_OFFLINE`, `BZ_PREFER_OFFLINE` and every file, so
-`--prefer-offline` allows network access even when offline mode is set
-elsewhere. `--offline=false` and `--prefer-offline=false` set nothing, so the
-lower layers decide.
+`--offline` beats `BZ_OFFLINE` and every file, and `--offline=false` forces online
+mode the same way: it allows network access even when offline mode is set
+elsewhere. `BZ_OFFLINE=0` does the same against the config files. Leave the
+flag and the variable unset and the files decide.
+
+`BZ_PREFER_OFFLINE` is no longer read. bz warns when it is set; unset it, or set
+`BZ_OFFLINE=0` to force online mode.
 
 ---
 
@@ -264,7 +268,7 @@ For build servers:
 # .bz.toml (project config)
 
 [network]
-mode = "prefer-offline"
+mode = "online"
 registry = "https://internal-mirror.company.com/bcr"
 
 [cache]
@@ -276,7 +280,6 @@ Or via environment variables in your CI config:
 ```yaml
 # .github/workflows/build.yml
 env:
-  BZ_PREFER_OFFLINE: "1"
   BZ_REGISTRY: "https://internal-mirror.company.com/bcr"
   BZ_CACHE_DIR: "/tmp/bz-cache"
 ```
@@ -289,7 +292,7 @@ For developers who want fast local builds:
 # ~/.config/bz/config.toml
 
 [network]
-mode = "prefer-offline"
+mode = "online"
 
 [cache]
 dir = "~/.cache/bz"

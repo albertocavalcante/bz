@@ -30,23 +30,18 @@ var rootCmd = &cobra.Command{
 It helps you manage MODULE.bazel dependencies, query the Bazel Central Registry,
 and streamline your Bazel module workflow.
 
-Air-gapped/Offline Usage:
-  Use --offline to disable all network access and rely solely on cached data.
-  Use --prefer-offline to prefer cached data but fall back to network if needed.
-  Use --registry to override the default registry URL for custom registries.
+Air-gapped use:
+  --offline          use no network: bz's cache and local registries only
+  --offline=false    allow the network when BZ_OFFLINE or a config file sets offline mode
+  --registry URL     use another registry
 
-Environment Variables:
-  BZ_OFFLINE=1         Same as --offline flag
-  BZ_PREFER_OFFLINE=1  Same as --prefer-offline flag
-  BZ_REGISTRY=<url>    Same as --registry flag`,
+Environment:
+  BZ_OFFLINE=1|0     same as --offline / --offline=false
+  BZ_REGISTRY=<url>  same as --registry`,
 	// Enable typo suggestions with minimum edit distance of 2
 	SuggestionsMinimumDistance: 2,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if err := checkRemovedGlobalFlags(cmd, removedGlobalFlags); err != nil {
-			return err
-		}
-		// Validate mutually exclusive flags
-		if err := cli.ValidateOfflineFlags(); err != nil {
 			return err
 		}
 		// Configure lipgloss color profile based on --no-color flag
@@ -215,8 +210,7 @@ func configureRootCmd() {
 	rootCmd.PersistentFlags().BoolVar(&cli.Global.NoColor, "no-color", false, "Disable colored output")
 
 	// Network/offline flags for air-gapped environments
-	rootCmd.PersistentFlags().BoolVar(&cli.Global.Offline, "offline", false, "Disable all network access, use cache only (for air-gapped environments)")
-	rootCmd.PersistentFlags().BoolVar(&cli.Global.PreferOffline, "prefer-offline", false, "Prefer cached data, fallback to network if needed")
+	rootCmd.PersistentFlags().Var(cmdutil.NewOptionalBool(&cli.Global.Offline), "offline", "Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files")
 	rootCmd.PersistentFlags().StringVar(&cli.Global.Registry, "registry", "", "Override registry URL")
 
 	// Version flag as shorthand alias for 'bz version'

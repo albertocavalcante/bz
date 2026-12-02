@@ -68,7 +68,7 @@ func TestMerge_HigherLayerSetsValueBackToDefault(t *testing.T) {
 
 func TestMerge_EnvBeatsProject(t *testing.T) {
 	project := parse(t, LayerProject, "/p/.bzconfig.toml",
-		"[network]\nmode = \"prefer-offline\"\nregistry = \"https://file.example\"\n")
+		"[network]\nmode = \"online\"\nregistry = \"https://file.example\"\n")
 	env := envLayer(t, map[string]string{EnvOffline: "1", EnvRegistry: "https://env.example"})
 
 	eff, err := Merge(Defaults("/c"), project, env)
@@ -121,7 +121,7 @@ func TestMerge_InvalidValuesAreSkippedAndReported(t *testing.T) {
 func TestParseFile_CompleteFileDecodesEveryField(t *testing.T) {
 	l := parse(t, LayerProject, "/p/.bzconfig.toml", `
 [network]
-mode = "prefer-offline"
+mode = "offline"
 registry = "https://internal-registry.example.com"
 
 [cache]
@@ -132,7 +132,7 @@ disabled = ["audit", "search"]
 `)
 	eff, err := Merge(Defaults("/c"), l)
 	require.NoError(t, err)
-	assert.Equal(t, NetworkModePreferOffline, eff.Network.Mode)
+	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
 	assert.Equal(t, "https://internal-registry.example.com", eff.Network.Registry)
 	assert.Equal(t, "/custom/cache/path", eff.Cache.Dir)
 	assert.Equal(t, []string{"audit", "search"}, eff.Commands.Disabled)
@@ -175,27 +175,51 @@ func TestEnvLayer(t *testing.T) {
 
 	t.Run("values and origins", func(t *testing.T) {
 		l := envLayer(t, map[string]string{
-			EnvPreferOffline: "YES", EnvRegistry: " https://r.example ",
+			EnvOffline: "YES", EnvRegistry: " https://r.example ",
 			EnvCacheDir: "~/c", EnvDisableCommands: "audit, registry ping",
 		})
 		require.NotNil(t, l.Settings.Mode)
-		assert.Equal(t, NetworkModePreferOffline, *l.Settings.Mode)
+		assert.Equal(t, NetworkModeOffline, *l.Settings.Mode)
 		assert.Equal(t, "https://r.example", *l.Settings.Registry)
 		assert.Equal(t, "/home/u/c", *l.Settings.CacheDir)
 		assert.Equal(t, []string{"audit", "registry ping"}, *l.Settings.Disabled)
 		assert.Equal(t, "environment BZ_CACHE_DIR", l.source(KeyCacheDir).String())
-		assert.Equal(t, "environment BZ_PREFER_OFFLINE", l.source(KeyMode).String())
+		assert.Equal(t, "environment BZ_OFFLINE", l.source(KeyMode).String())
 	})
 
-	t.Run("BZ_OFFLINE wins over BZ_PREFER_OFFLINE", func(t *testing.T) {
-		l := envLayer(t, map[string]string{EnvOffline: "true", EnvPreferOffline: "1"})
-		assert.Equal(t, NetworkModeOffline, *l.Settings.Mode)
+	t.Run("BZ_OFFLINE is a tri-state boolean", func(t *testing.T) {
+		tests := []struct {
+			value    string
+			set      bool
+			wantMode NetworkMode
+		}{
+			{value: "", set: false},
+			{value: " ", set: false},
+			{value: "1", set: true, wantMode: NetworkModeOffline},
+			{value: "TRUE", set: true, wantMode: NetworkModeOffline},
+			{value: "yes", set: true, wantMode: NetworkModeOffline},
+			{value: " on ", set: true, wantMode: NetworkModeOffline},
+			{value: "0", set: true, wantMode: NetworkModeOnline},
+			{value: "False", set: true, wantMode: NetworkModeOnline},
+			{value: "no", set: true, wantMode: NetworkModeOnline},
+			{value: "off", set: true, wantMode: NetworkModeOnline},
+		}
+		for _, tt := range tests {
+			l := envLayer(t, map[string]string{EnvOffline: tt.value})
+			if !tt.set {
+				assert.Nil(t, l.Settings.Mode, "%q", tt.value)
+				continue
+			}
+			require.NotNil(t, l.Settings.Mode, "%q", tt.value)
+			assert.Equal(t, tt.wantMode, *l.Settings.Mode, "%q", tt.value)
+			assert.Equal(t, "environment BZ_OFFLINE", l.source(KeyMode).String())
+		}
 	})
 
-	t.Run("invalid boolean is reported and read as false", func(t *testing.T) {
+	t.Run("invalid boolean is reported and read as unset", func(t *testing.T) {
 		l, err := EnvLayer(lookupFrom(map[string]string{EnvOffline: "ture", EnvRegistry: "https://r.example"}), "")
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), EnvOffline)
+		assert.EqualError(t, err, `BZ_OFFLINE: invalid boolean "ture" (use 1, true, yes, on or 0, false, no, off)`)
 		assert.Nil(t, l.Settings.Mode)
 		assert.Equal(t, "https://r.example", *l.Settings.Registry, "other variables still apply")
 	})

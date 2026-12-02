@@ -82,7 +82,7 @@ func StarlarkEnvPolicy() (builtins.EnvPolicy, error) {
 }
 
 func flagLayer() bzconfig.Layer {
-	return bzconfig.FlagLayer(Global.Offline, Global.PreferOffline, Global.Registry)
+	return bzconfig.FlagLayer(Global.Offline, Global.Registry)
 }
 
 // LoadEffective reads every configuration layer afresh and returns the
@@ -173,22 +173,22 @@ func (e *OfflineModeError) Error() string {
 }
 
 func (e *OfflineModeError) help() string {
-	const prefer = "pass --prefer-offline to allow network access for this run"
+	const forRun = "or pass --offline=false for this run"
 	switch e.Source.Layer {
 	case bzconfig.LayerFlag:
 		return "run it without --offline"
 	case bzconfig.LayerEnv:
-		return "unset " + e.Source.Origin + ", or " + prefer
+		return "set " + e.Source.Origin + "=0 or unset it, " + forRun
 	case bzconfig.LayerDefault:
-		return "remove --offline, unset BZ_OFFLINE, or " + prefer
+		return "remove --offline, unset BZ_OFFLINE, " + forRun
 	case bzconfig.LayerSystem:
 		where := "your user config"
 		if e.UserConfig != "" {
 			where += " " + bzconfig.DisplayPath(e.UserConfig)
 		}
-		return `set [network] mode = "online" in ` + where + ", which overrides the system file, or " + prefer
+		return `set [network] mode = "online" in ` + where + ", which overrides the system file, " + forRun
 	default:
-		return `set [network] mode = "online" in that file, or ` + prefer
+		return `set [network] mode = "online" in that file, ` + forRun
 	}
 }
 

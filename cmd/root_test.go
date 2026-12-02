@@ -6,17 +6,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/albertocavalcante/bz/internal/cli"
 )
+
+// resetOfflineFlag puts --offline back to unset: pflag cannot "unset" a
+// flag, so the OptionalBool is reset through its own value.
+func resetOfflineFlag() {
+	cli.Global.Offline = nil
+	rootCmd.PersistentFlags().Lookup("offline").Changed = false
+}
 
 func resetFlags() {
 	// Reset the global CLI options
 	cli.Global = cli.Options{}
 	// Reset the flags to their default values
 	rootCmd.PersistentFlags().Set("no-color", "false")
-	rootCmd.PersistentFlags().Set("offline", "false")
-	rootCmd.PersistentFlags().Set("prefer-offline", "false")
+	resetOfflineFlag()
 	rootCmd.PersistentFlags().Set("registry", "")
 }
 
@@ -43,7 +50,8 @@ func TestRootCmd_BothFlags(t *testing.T) {
 
 	err := rootCmd.PersistentFlags().Parse([]string{"--offline", "--no-color"})
 	assert.NoError(t, err)
-	assert.True(t, cli.Global.Offline, "Offline flag should be set")
+	require.NotNil(t, cli.Global.Offline)
+	assert.True(t, *cli.Global.Offline, "Offline flag should be set")
 	assert.True(t, cli.Global.NoColor, "NoColor flag should be set")
 }
 
@@ -156,15 +164,28 @@ func TestRootCmd_OfflineFlag(t *testing.T) {
 
 	err := rootCmd.PersistentFlags().Parse([]string{"--offline"})
 	assert.NoError(t, err)
-	assert.True(t, cli.Global.Offline, "Offline flag should be set")
+	require.NotNil(t, cli.Global.Offline)
+	assert.True(t, *cli.Global.Offline, "Offline flag should be set")
 }
 
-func TestRootCmd_PreferOfflineFlag(t *testing.T) {
-	resetFlags()
-
-	err := rootCmd.PersistentFlags().Parse([]string{"--prefer-offline"})
-	assert.NoError(t, err)
-	assert.True(t, cli.Global.PreferOffline, "PreferOffline flag should be set")
+func TestRootCmd_OfflineFlagIsTriState(t *testing.T) {
+	for _, tt := range []struct {
+		arg  string
+		want *bool
+	}{
+		{"", nil},
+		{"--offline", new(true)},
+		{"--offline=true", new(true)},
+		{"--offline=false", new(false)},
+	} {
+		t.Run(tt.arg, func(t *testing.T) {
+			resetFlags()
+			if tt.arg != "" {
+				require.NoError(t, rootCmd.PersistentFlags().Parse([]string{tt.arg}))
+			}
+			assert.Equal(t, tt.want, cli.Global.Offline)
+		})
+	}
 }
 
 func TestRootCmd_RegistryFlag(t *testing.T) {
@@ -175,25 +196,11 @@ func TestRootCmd_RegistryFlag(t *testing.T) {
 	assert.Equal(t, "https://custom.registry.io", cli.Global.Registry, "Registry flag should be set")
 }
 
-func TestRootCmd_OfflineAndPreferOfflineMutuallyExclusive(t *testing.T) {
-	resetFlags()
-
-	// Set both flags
-	err := rootCmd.PersistentFlags().Parse([]string{"--offline", "--prefer-offline"})
-	assert.NoError(t, err) // Parsing should succeed
-
-	// But validation should fail
-	err = cli.ValidateOfflineFlags()
-	assert.Error(t, err, "Should error when both --offline and --prefer-offline are set")
-	assert.Contains(t, err.Error(), "mutually exclusive")
-}
-
 func TestRootCmd_NewFlagsHaveCorrectDefaults(t *testing.T) {
 	resetFlags()
 
 	// Verify the default values for new flags
-	assert.False(t, cli.Global.Offline, "Offline should be false by default")
-	assert.False(t, cli.Global.PreferOffline, "PreferOffline should be false by default")
+	assert.Nil(t, cli.Global.Offline, "Offline should be unset by default")
 	assert.Empty(t, cli.Global.Registry, "Registry should be empty by default")
 }
 
@@ -211,7 +218,7 @@ func TestRootCmd_HelpShowsOfflineFlags(t *testing.T) {
 
 	// All new flags should appear in the help output
 	assert.Contains(t, helpOutput, "--offline", "Help should mention --offline flag")
-	assert.Contains(t, helpOutput, "--prefer-offline", "Help should mention --prefer-offline flag")
+	assert.NotContains(t, helpOutput, "prefer-offline", "the removed flag stays out of help")
 	assert.Contains(t, helpOutput, "--registry", "Help should mention --registry flag")
-	assert.Contains(t, helpOutput, "air-gapped", "Help should mention air-gapped usage")
+	assert.Contains(t, helpOutput, "Air-gapped use", "Help should mention air-gapped usage")
 }

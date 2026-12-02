@@ -78,7 +78,6 @@ func TestRun_ErrorsArePrintedOnce(t *testing.T) {
 		{name: "unknown subcommand flag", args: []string{"mod", "sync", "--bogus", "x"}, wantSub: "unknown flag: --bogus", wantErrLines: 1},
 		{name: "unknown subcommand", args: []string{"nosuchcmd"}, wantSub: "unknown command", wantErrLines: 1},
 		{name: "disabled command", args: []string{"registry", "ping"}, env: map[string]string{"BZ_DISABLE_COMMANDS": "ping"}, wantSub: "disabled", wantErrLines: 1},
-		{name: "mutually exclusive offline flags", args: []string{"--offline", "--prefer-offline", "mod", "list"}, wantSub: "offline", wantErrLines: 1},
 		{name: "init over existing MODULE.bazel", args: []string{"init"}, module: true, wantSub: "MODULE.bazel", wantErrLines: 1},
 		{name: "sbom invalid format", args: []string{"sbom", "--format=xml"}, module: true, wantSub: `invalid --format "xml": want spdx or cyclonedx`, wantErrLines: 1},
 		{name: "unknown flag gets a usage hint", args: []string{"mod", "sync", "--bogus", "x"}, wantSub: "Run 'bz mod sync --help' for usage.", wantErrLines: 1},

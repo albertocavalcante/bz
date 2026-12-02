@@ -349,7 +349,7 @@ func TestMessagesRenderHostilePaths(t *testing.T) {
 
 	m := NetworkMode("bogus")
 	_, err = Merge(Defaults("/c"), Layer{Kind: LayerProject, Origin: bad, Settings: Settings{Mode: &m}})
-	require.EqualError(t, err, `invalid network mode "bogus" in project config `+shown+` (want "online", "prefer-offline" or "offline")`)
+	require.EqualError(t, err, `invalid network mode "bogus" in project config `+shown+` (want "online" or "offline")`)
 }
 
 // TestLoad_RealFilesPrecedence runs the loader on real temporary files
@@ -370,12 +370,12 @@ func TestLoad_RealFilesPrecedence(t *testing.T) {
 	t.Chdir(ws)
 
 	env := OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
-		EnvCacheDir: "/from/env", EnvOffline: "", EnvPreferOffline: "", EnvRegistry: "", EnvDisableCommands: "", EnvTrustedConfigDirs: "",
+		EnvCacheDir: "/from/env", EnvOffline: "", EnvRegistry: "", EnvDisableCommands: "", EnvTrustedConfigDirs: "",
 	})
-	eff, warnings, err := Load(env, FlagLayer(false, true, ""))
+	eff, warnings, err := Load(env, FlagLayer(ptr(true), ""))
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
-	assert.Equal(t, NetworkModePreferOffline, eff.Network.Mode)
+	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
 	assert.Equal(t, LayerFlag, eff.Source(KeyMode).Layer)
 	assert.Equal(t, "https://project.example", eff.Network.Registry)
 	assert.Equal(t, LayerProject, eff.Source(KeyRegistry).Layer)
