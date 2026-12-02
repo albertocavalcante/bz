@@ -63,13 +63,15 @@ A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vec
 
 A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors and Ubuntu priorities are not used), or when any of its CVSS v3 or v4 vectors does not parse. `--severity` never hides `UNKNOWN` findings.
 
-### Show Fix Suggestions
+### Fixed Versions and Suggested Fixes
+
+The table's `Fixed In` column is the advisory's lowest fixed version above the module's version, on the range that affects it, or `-` when there is none bz can compare. It needs nothing from the registry.
 
 ```bash
-bz audit --fix
+bz audit --ecosystem=Go --suggest-fixes
 ```
 
-`Fixed In` is the advisory's lowest fixed version above the module's version, on the range that affects it. Below the table, bz suggests one version per module: the lowest non-yanked registry version, stable if there is one, that none of the shown vulnerabilities affect.
+`--suggest-fixes` adds, below the table, one version per module: the lowest non-yanked registry version, stable if there is one, that none of the shown vulnerabilities affect. It needs `--ecosystem`: a module matched by its GitHub tag has OSV records that name commits, not registry versions, so bz suggests versions only for modules matched by name. Each suggestion says which ecosystem matched the module by name, because a module that only shares its name with a package in that ecosystem gets a wrong answer.
 
 Versions are compared in Bazel version order and evaluated as the [OSV schema](https://ossf.github.io/osv-schema/#evaluation) describes, but only for advisories whose ranges bz can order: `SEMVER` ranges made of `introduced` and `fixed` events. `ECOSYSTEM` ranges follow each ecosystem's own version rules, and `last_affected` or `limit` bounds, or a `GIT` range with no fixed commit, can leave affected versions out. For such advisories `Fixed In` is `-` and the suggestion says it cannot compare versions.
 
@@ -81,13 +83,13 @@ Module    Version  ID                   Severity  Summary           Fixed In
 rules_go  0.9.0    GHSA-xxxx-xxxx-xxxx  HIGH      Example advisory  0.9.1
 
 Suggested fixes:
-  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect
+  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect (matched by name in Go: check that rules_go is that project)
     bz mod update rules_go@0.9.1
 
 Queried 1 of 1 direct dependency as a Go package named after the module.
 ```
 
-With `--format=json`, each finding has `fixed`, and `--fix` adds a `fixes` array with `module`, `version`, `target`, `command`, `note` and `problem`.
+With `--format=json`, each finding has `fixed`, and `--suggest-fixes` adds a `fixes` array with `module`, `version`, `match` (`"name"`), `ecosystem`, `target`, `command`, `note` and `problem`.
 
 ### Ecosystem Mapping
 

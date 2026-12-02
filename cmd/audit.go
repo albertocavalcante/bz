@@ -20,11 +20,11 @@ import (
 )
 
 var (
-	auditFormat     string
-	auditSeverity   string
-	auditFix        bool
-	auditEcosystem  string
-	auditUnverified bool
+	auditFormat       string
+	auditSeverity     string
+	auditSuggestFixes bool
+	auditEcosystem    string
+	auditUnverified   bool
 
 	auditAllowUnchecked bool
 )
@@ -65,25 +65,31 @@ audited; direct dependencies include dev_dependency modules. Every run reports
 how many direct dependencies were queried and lists each one that was not,
 with the reason.
 
---fix adds a "Fixed In" column, the record's lowest fixed version above the
-module's version, and suggests per module the lowest non-yanked registry
-version that none of the reported vulnerabilities affect, compared in Bazel
-version order; only advisories with SEMVER ranges of introduced and fixed
-events can be compared. Each suggestion comes with the command that applies
-it, "bz mod update <module>@<target>", or says why there is none.
---format=json includes the same suggestions under "fixes".
+The Fixed In column is the record's lowest fixed version above the module's
+version, or - when the record names none that bz can compare in Bazel version
+order. A - is not "no fix": an ECOSYSTEM or GIT range can name a fix that bz
+cannot order.
+
+--suggest-fixes suggests per module the lowest non-yanked registry version
+that none of the reported vulnerabilities affect, compared in Bazel version
+order; only advisories with SEMVER ranges of introduced and fixed events can
+be compared. Each suggestion comes with the command that applies it,
+"bz mod update <module>@<target>", or says why there is none. It needs
+--ecosystem, and each suggestion names the ecosystem that matched the module
+by name, so check that the module is that project. --format=json includes the
+same suggestions under "fixes".
 
 Exit status is non-zero when vulnerabilities are found, when any lookup fails,
 or when any module is unmatchable. --allow-unchecked accepts unmatchable
 modules; failed lookups and vulnerabilities still fail the run.
 
 Examples:
-  bz audit                        # Query each module's upstream repository at its tag
-  bz audit --format=json          # Output as JSON
-  bz audit --severity=high        # Only show high/critical vulnerabilities
-  bz audit --allow-unchecked      # Do not fail on unmatchable modules
-  bz audit --fix                  # Suggest registry versions that fix the findings
-  bz audit --ecosystem=Go         # Query every module as a Go package named after the module`,
+  bz audit                                 # Query each module's upstream repository at its tag
+  bz audit --format=json                   # Output as JSON
+  bz audit --severity=high                 # Only show high/critical vulnerabilities
+  bz audit --allow-unchecked               # Do not fail on unmatchable modules
+  bz audit --ecosystem=Go                  # Query every module as a Go package named after the module
+  bz audit --ecosystem=Go --suggest-fixes  # Also suggest registry versions that fix the findings`,
 	RunE:          runAudit,
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -92,7 +98,8 @@ Examples:
 func configureAuditCmd() {
 	cmdutil.AddFormatFlag(auditCmd, &auditFormat)
 	auditCmd.Flags().StringVar(&auditSeverity, "severity", "", "Minimum severity to report (critical, high, medium, low)")
-	auditCmd.Flags().BoolVar(&auditFix, "fix", false, "Suggest registry versions that fix the vulnerabilities (reads the registry)")
+	auditCmd.Flags().BoolVar(&auditSuggestFixes, "suggest-fixes", false,
+		"Suggest the registry version that fixes each finding and the bz mod update command for it; needs --ecosystem (matches are by module name) and reads the registry")
 	auditCmd.Flags().StringVar(&auditEcosystem, "ecosystem", "", "OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven)")
 	auditCmd.Flags().BoolVar(&auditUnverified, "ecosystem-unverified", false, "Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing)")
 	auditCmd.Flags().BoolVar(&auditAllowUnchecked, "allow-unchecked", false, "Do not fail on unmatchable modules (failed lookups and vulnerabilities still fail)")
@@ -213,7 +220,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 
 	var reg registry.Registry
 	var registrySetting string
-	if ecosystem == "" || auditFix {
+	if ecosystem == "" || auditSuggestFixes {
 		if reg, registrySetting, err = openAuditRegistry(); err != nil {
 			return err
 		}
@@ -264,7 +271,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		shown, found, hidden := findings(cov, vulns, minSeverity)
 		allVulns = append(allVulns, found...)
 		summary.Hidden += hidden
-		if auditFix && len(shown) > 0 {
+		if auditSuggestFixes && len(shown) > 0 {
 			fixes = append(fixes, moduleFix(ctx, f, reg, cov, shown, registrySetting))
 		}
 	}
@@ -274,7 +281,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	} else {
-		if err := printAuditTable(out, allVulns, auditFix); err != nil {
+		if err := printAuditTable(out, allVulns); err != nil {
 			return err
 		}
 		printAuditFixes(out, fixes)
@@ -303,7 +310,7 @@ func findings(cov ModuleCoverage, vulns []osv.Vulnerability, threshold osv.Sever
 			continue
 		}
 		shown = append(shown, v)
-		// An error leaves Fixed empty; the --fix suggestion explains it.
+		// An error leaves Fixed empty, shown as -; --suggest-fixes explains it.
 		fixed, _ := fixedVersion(v, cov.Version)
 		found = append(found, AuditVuln{
 			Module:   cov.Module,
@@ -326,6 +333,11 @@ func resolveEcosystem(stderr io.Writer) (string, error) {
 	if auditEcosystem == "" {
 		if auditUnverified {
 			return "", errors.New("--ecosystem-unverified needs --ecosystem")
+		}
+		if auditSuggestFixes {
+			return "", errors.New("--suggest-fixes needs --ecosystem: bz suggests versions only for modules matched by name in an OSV ecosystem\n" +
+				"note: a module matched by its GitHub tag has OSV records with commits, not registry versions\n" +
+				"help: add --ecosystem=<name>, or drop --suggest-fixes")
 		}
 		return "", nil
 	}
@@ -448,7 +460,7 @@ func printAuditJSON(w io.Writer, vulns []AuditVuln, modules []ModuleCoverage, fi
 	return err
 }
 
-func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
+func printAuditTable(w io.Writer, vulns []AuditVuln) error {
 	if len(vulns) == 0 {
 		return nil
 	}
@@ -456,25 +468,16 @@ func printAuditTable(w io.Writer, vulns []AuditVuln, showFix bool) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 
 	// Header
-	header := "Module\tVersion\tID\tSeverity\tSummary"
-	separator := "------\t-------\t--\t--------\t-------"
-	if showFix {
-		header += "\tFixed In"
-		separator += "\t--------"
-	}
-	fmt.Fprintln(tw, header)
-	fmt.Fprintln(tw, separator)
+	fmt.Fprintln(tw, "Module\tVersion\tID\tSeverity\tSummary\tFixed In")
+	fmt.Fprintln(tw, "------\t-------\t--\t--------\t-------\t--------")
 
 	for i := range vulns {
 		v := &vulns[i]
 		// 49 runes and "…" keep the column at the 50 characters it always had.
 		summary := display.Escape(osv.Truncate(v.Summary, 49))
 		severityColored := colorizeSeverity(v.Severity)
-		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", display.Escape(v.Module), display.Escape(v.Version), display.Escape(v.ID), severityColored, summary)
-		if showFix {
-			row += "\t" + cmp.Or(display.Escape(v.Fixed), "-")
-		}
-		fmt.Fprintln(tw, row)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", display.Escape(v.Module), display.Escape(v.Version), display.Escape(v.ID),
+			severityColored, summary, cmp.Or(display.Escape(v.Fixed), "-"))
 	}
 
 	return tw.Flush()

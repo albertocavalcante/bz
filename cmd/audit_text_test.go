@@ -34,9 +34,9 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, "Module    Version  ID                   Severity  Summary\n"+
-		"------    -------  --                   --------  -------\n"+
-		`rules_go  0.9.0    GHSA-aaaa-bbbb-cccc  UNKNOWN   Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07…`+"\n"+
+	assert.Equal(t, "Module    Version  ID                   Severity  Summary                                                         Fixed In\n"+
+		"------    -------  --                   --------  -------                                                         --------\n"+
+		`rules_go  0.9.0    GHSA-aaaa-bbbb-cccc  UNKNOWN   Title with \x1b]8;;https://evil.example\x07a link\x1b]8;;\x07…  -`+"\n"+
 		"\n"+
 		"Queried 1 of 1 direct dependency as a Go package named after the module.\n", stdout)
 }
@@ -49,7 +49,7 @@ bazel_dep(name = "rules_go", version = "0.9.0")
 	auditRegistry(t, "rules_go", `{"versions":["0.9.0","1.0"]}`)
 	osvServer(t, http.StatusOK, `{"vulns":[{"id":"GHSA-x\u001b[2J","summary":"s","affected":[{"package":{"name":"rules_go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.0"}]}]}]}]}`)
 
-	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--fix")
+	stdout, _, code := runCLI(t, "audit", "--ecosystem=Go", "--suggest-fixes")
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "Module    Version  ID             Severity  Summary  Fixed In\n"+

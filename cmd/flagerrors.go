@@ -27,6 +27,7 @@ var removedFlags = map[removedFlag]string{
 	{"sbom", "--include-dev"}:                "use --dev-dependencies=include",
 	{"mod search", "--verbose"}:              "use --details",
 	{"mod search", "-v"}:                     "use --details",
+	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
 }
 
 // removedGlobalFlag is a removed root persistent flag. It stays registered, hidden

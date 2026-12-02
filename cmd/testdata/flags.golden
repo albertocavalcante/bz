@@ -1,9 +1,9 @@
 bz audit | --allow-unchecked | bool | false | Do not fail on unmatchable modules (failed lookups and vulnerabilities still fail) | 
 bz audit | --ecosystem | string |  | OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven) | 
 bz audit | --ecosystem-unverified | bool | false | Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing) | 
-bz audit | --fix | bool | false | Suggest registry versions that fix the vulnerabilities (reads the registry) | 
 bz audit | --format | text|json | text | Output format | 
 bz audit | --severity | string |  | Minimum severity to report (critical, high, medium, low) | 
+bz audit | --suggest-fixes | bool | false | Suggest the registry version that fixes each finding and the bz mod update command for it; needs --ecosystem (matches are by module name) and reads the registry | 
 bz cache clear | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
 bz cache clear | --force -f | bool | false | Skip confirmation prompt | 
 bz cache clear | --format | text|json | text | Output format | 

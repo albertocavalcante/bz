@@ -510,37 +510,37 @@ given from a partial graph.
 Scan dependencies for security vulnerabilities using the [OSV](https://osv.dev/) database.
 
 ```bash
-bz audit                         # query each module's upstream GitHub repository at its tag
-bz audit --format=json           # output as JSON
-bz audit --severity=high         # only high/critical vulnerabilities
-bz audit --fix                   # suggest registry versions that fix the findings
-bz audit --ecosystem=Go          # query every module as a Go package named after the module
-bz audit --allow-unchecked       # do not fail on unmatchable modules
+bz audit                                 # query each module's upstream GitHub repository at its tag
+bz audit --format=json                   # output as JSON
+bz audit --severity=high                 # only high/critical vulnerabilities
+bz audit --ecosystem=Go                  # query every module as a Go package named after the module
+bz audit --ecosystem=Go --suggest-fixes  # also suggest registry versions that fix the findings
+bz audit --allow-unchecked               # do not fail on unmatchable modules
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
 | `--severity` | Minimum severity to report: `critical`, `high`, `medium`, `low` |
-| `--fix` | Add a `Fixed In` column and suggest, per module, the lowest registry version none of the findings affect (reads the registry) |
+| `--suggest-fixes` | Suggest, per module, the lowest registry version none of the findings affect and the `bz mod update` command for it. Needs `--ecosystem`, because bz suggests versions only for modules matched by name; reads the registry |
 | `--ecosystem` | OSV ecosystem to query for every module, using the module name as the package name; validated against OSV's list as of 2026-11-24 (e.g., `Go`, `PyPI`, `crates.io`, `npm`, `Maven`) |
 | `--ecosystem-unverified` | Accept an `--ecosystem` name not in that list (warns on stderr; a misspelling matches nothing) |
 | `--allow-unchecked` | Do not fail on unmatchable modules. Failed lookups and vulnerabilities still fail |
 
-`bz audit` reads each direct dependency's `source.json` from the registry and, when the module is fetched from a GitHub release asset, tag archive or `git_repository` tag, queries OSV's `GIT` ecosystem for that repository at that tag. Other modules are listed as unmatchable, with the reason; transitive dependencies are not audited. It always prints `Queried N of M direct dependencies` and exits 1 when vulnerabilities are found, when any lookup fails, or when any direct dependency is unmatchable (unless `--allow-unchecked`). `--severity` accepts only `critical`, `high`, `medium` or `low`; findings of unknown severity are never filtered out. See the [security guide](/bz/guides/security/) for coverage, the exit-code table and the JSON schema.
+`bz audit` reads each direct dependency's `source.json` from the registry and, when the module is fetched from a GitHub release asset, tag archive or `git_repository` tag, queries OSV's `GIT` ecosystem for that repository at that tag. Other modules are listed as unmatchable, with the reason; transitive dependencies are not audited. The `Fixed In` column shows each record's lowest fixed version above the module's version, or `-` when the record names none that bz can compare in Bazel version order (a `-` is not "no fix": an `ECOSYSTEM` or `GIT` range can name a fix bz cannot order). It always prints `Queried N of M direct dependencies` and exits 1 when vulnerabilities are found, when any lookup fails, or when any direct dependency is unmatchable (unless `--allow-unchecked`). `--severity` accepts only `critical`, `high`, `medium` or `low`; findings of unknown severity are never filtered out. See the [security guide](/bz/guides/security/) for coverage, the exit-code table and the JSON schema.
 
 <Aside type="note">
 OSV knows only the repositories and tags its records name, so finding nothing does not show the modules are free of vulnerabilities; bz says "queried", never "clean". With `--ecosystem` (a name from [OSV's list](https://ossf.github.io/osv-schema/#affectedpackage-field), case-insensitive), bz queries that ecosystem using the module name as the package name instead, and prints a note on stderr when nothing is found.
 </Aside>
 
-**Example output** (`bz audit --ecosystem=Go --fix`, with an illustrative advisory):
+**Example output** (`bz audit --ecosystem=Go --suggest-fixes`, with an illustrative advisory):
 ```
 Module    Version  ID                   Severity  Summary           Fixed In
 ------    -------  --                   --------  -------           --------
 rules_go  0.9.0    GHSA-xxxx-xxxx-xxxx  HIGH      Example advisory  0.9.1
 
 Suggested fixes:
-  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect
+  rules_go 0.9.0 -> 0.9.1, the lowest registry version none of these vulnerabilities affect (matched by name in Go: check that rules_go is that project)
     bz mod update rules_go@0.9.1
 
 Queried 1 of 1 direct dependency as a Go package named after the module.
