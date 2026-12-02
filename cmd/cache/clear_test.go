@@ -3,6 +3,7 @@ package cache
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -248,4 +249,88 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 	assert.Contains(t, stdout.String(), "Cleared 1 module")
 	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "gazelle"))
+}
+
+func TestClearCmd_ANameGivenTwiceIsClearedAndCountedOnce(t *testing.T) {
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+	clearJSON, clearForce = false, false
+	cmd := resetClearCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go", "rules_go"})
+
+	require.NoError(t, cmd.Execute())
+
+	assert.Contains(t, stdout.String(), "Cleared 1 module (")
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+}
+
+// failRemoval makes removing the named modules fail.
+func failRemoval(t *testing.T, names ...string) {
+	t.Helper()
+	old := removeModule
+	t.Cleanup(func() { removeModule = old })
+	removeModule = func(root *os.Root, name string) error {
+		for _, n := range names {
+			if n == name {
+				return errors.New("permission denied")
+			}
+		}
+		return root.RemoveAll(name)
+	}
+}
+
+func TestClearCmd_AFailedRemovalIsAnErrorAndIsNotCounted(t *testing.T) {
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+	failRemoval(t, "gazelle")
+	clearJSON, clearForce = false, false
+	cmd := resetClearCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force"})
+
+	err := cmd.Execute()
+
+	require.EqualError(t, err, "failed to clear 1 of 2 modules\n  - \"gazelle\": permission denied\nnote: cleared 1 module (1.0 KB); the rest are still in the cache")
+	assert.NotContains(t, stdout.String(), "Cache cleared.")
+	assert.NotContains(t, stdout.String(), "Cleared 1 module", "no success line")
+	assert.DirExists(t, filepath.Join(cacheDir, "modules", "gazelle"))
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+}
+
+func TestClearCmd_EveryRemovalFailing(t *testing.T) {
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+	failRemoval(t, "rules_go")
+	clearJSON, clearForce = false, false
+	cmd := resetClearCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
+
+	require.EqualError(t, cmd.Execute(), "failed to clear 1 of 1 module\n  - \"rules_go\": permission denied\nnote: nothing was cleared")
+}
+
+func TestClearCmd_AFailedRemovalInJSONModeIsReportedAndFails(t *testing.T) {
+	cacheDir := t.TempDir()
+	createMockCacheEntry(t, cacheDir, "gazelle", "0.38.0", 2048)
+	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 1024)
+	failRemoval(t, "gazelle")
+	clearJSON, clearForce = false, false
+	cmd := resetClearCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--json"})
+
+	err := cmd.Execute()
+
+	require.Error(t, err, "exit status is non-zero")
+	var result clearResult
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.Equal(t, 1, result.ModulesCleared)
+	assert.Equal(t, []string{"rules_go"}, result.Modules)
+	assert.Equal(t, []clearFailure{{Name: "gazelle", Error: "permission denied"}}, result.Failed)
+	assert.Less(t, result.BytesCleared, int64(2048+1024), "the failed module's bytes are not counted")
 }
