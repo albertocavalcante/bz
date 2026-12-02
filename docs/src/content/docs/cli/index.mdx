@@ -230,6 +230,8 @@ bz mod update rules_go@0.51.0    # update to a chosen version
 bz mod update --dry-run          # preview changes
 ```
 
+A module you name that is not a `bazel_dep` is an error and nothing is updated (`cannot update "nosuch": not a bazel_dep in MODULE.bazel`), with a "did you mean" help for a near miss, the same as `bz mod rm`.
+
 | Flag | Description |
 |------|-------------|
 | `--dry-run` | Show what would be updated without making changes |
@@ -762,6 +764,8 @@ bz cache clear --force           # skip confirmation
 bz cache clear rules_go          # clear specific module
 bz cache clear --json
 ```
+
+A module you name that is not in the cache is an error and nothing is cleared (`cannot clear "nosuch": not in the cache at ...`), so a success message always means something was removed.
 
 | Flag | Description |
 |------|-------------|

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -84,6 +85,9 @@ func runClear(cmd *cobra.Command, args []string) error {
 
 	// Check if cache exists
 	if _, err := os.Stat(modulesDir); os.IsNotExist(err) {
+		if len(args) > 0 {
+			return notCachedError(modulesDir, args)
+		}
 		if clearJSON {
 			return printClearJSON(out, clearResult{})
 		}
@@ -94,6 +98,10 @@ func runClear(cmd *cobra.Command, args []string) error {
 
 	if err := checkClearDirsSafe(cacheDir, modulesDir); err != nil {
 		return err
+	}
+
+	if missing := notCached(modulesDir, args); len(missing) > 0 {
+		return notCachedError(modulesDir, missing)
 	}
 
 	modulesToClear, skipped, err := selectClearTargets(modulesDir, args)
@@ -167,6 +175,28 @@ func runClear(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(out, cli.Success("Cache cleared."))
 
 	return nil
+}
+
+// notCached returns the named modules that have no directory in the cache.
+func notCached(modulesDir string, names []string) []string {
+	var missing []string
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(modulesDir, name)); err != nil && !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// notCachedError says nothing was cleared: clearing a module that is not
+// cached would otherwise report a success that did nothing.
+func notCachedError(modulesDir string, names []string) error {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	return fmt.Errorf("cannot clear %s: not in the cache at %s\nnote: nothing was cleared\nhelp: name modules that are cached, or run bz cache clear with no names to clear them all",
+		strings.Join(quoted, ", "), modulesDir)
 }
 
 // selectClearTargets returns the module directories to remove. Explicit

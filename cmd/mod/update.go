@@ -97,6 +97,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	// targets maps each named module to the version asked for, "" for the latest.
 	targets := make(map[string]string, len(args))
+	var targetNames []string
 	for _, arg := range args {
 		name, want, err := modulearg.ParseStrict(arg, false)
 		if err != nil {
@@ -106,6 +107,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("%s is named more than once in the arguments\nhelp: name each module once, with at most one @version", name)
 		}
 		targets[name] = want
+		targetNames = append(targetNames, name)
 	}
 
 	// A module declared in several files must not be updated in just one.
@@ -120,6 +122,19 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
+	// A named module that is not a bazel_dep is a mistake, so nothing is updated.
+	if len(targets) > 0 {
+		declared := make([]string, len(deps))
+		found := make(map[string]bool, len(deps))
+		for i, dep := range deps {
+			declared[i] = dep.Name.String()
+			found[declared[i]] = true
+		}
+		if err := missingModulesError("update", "updated", declared, targetNames, found, filepath.Base(modulePath)); err != nil {
+			return err
+		}
+	}
+
 	if len(deps) == 0 {
 		fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
 		return nil
@@ -129,19 +144,6 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	reg, err := createNetworkAwareRegistry()
 	if err != nil {
 		return err
-	}
-
-	// Warn about modules that don't exist in MODULE.bazel
-	if len(targets) > 0 {
-		existingDeps := make(map[string]bool)
-		for _, dep := range deps {
-			existingDeps[dep.Name.String()] = true
-		}
-		for name := range targets {
-			if !existingDeps[name] {
-				fmt.Fprintf(out, "Warning: %s not found in MODULE.bazel\n", name)
-			}
-		}
 	}
 
 	for _, dep := range deps {

@@ -77,7 +77,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := missingModulesError(declared, args, found, filepath.Base(modulePath)); err != nil {
+	if err := missingModulesError("remove", "removed", declared, args, found, filepath.Base(modulePath)); err != nil {
 		return err
 	}
 
@@ -131,7 +131,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 // missingModulesError reports the args that are not declared bazel_deps, or
 // nil when every arg was found. A trailing "@version" is ignored when looking
 // for the module the user meant.
-func missingModulesError(declared, args []string, found map[string]bool, file string) error {
+func missingModulesError(verb, done string, declared, args []string, found map[string]bool, file string) error {
 	var missing, hints []string
 	unsuggested := false
 	for _, arg := range args {
@@ -166,8 +166,8 @@ func missingModulesError(declared, args []string, found map[string]bool, file st
 	for i, n := range missing {
 		quoted[i] = fmt.Sprintf("%q", n)
 	}
-	return fmt.Errorf("cannot remove %s: not a bazel_dep in %s\nnote: nothing was removed\nhelp: %s",
-		strings.Join(quoted, ", "), file, strings.Join(hints, "\nhelp: "))
+	return fmt.Errorf("cannot %s %s: not a bazel_dep in %s\nnote: nothing was %s\nhelp: %s",
+		verb, strings.Join(quoted, ", "), file, done, strings.Join(hints, "\nhelp: "))
 }
 
 // depInfo is a bazel_dep to remove and where it is declared.

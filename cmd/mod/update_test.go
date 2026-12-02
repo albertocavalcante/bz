@@ -375,14 +375,14 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	updateCmd.SetOut(&buf)
 	defer updateCmd.SetOut(os.Stdout)
 
-	// Try to update a module that doesn't exist in MODULE.bazel
+	// A module that is not a bazel_dep is an error, not an "up to date" success.
 	err := updateCmd.RunE(updateCmd, []string{"nonexistent"})
-	require.NoError(t, err)
 
-	output := buf.String()
-	assert.Contains(t, output, "Warning")
-	assert.Contains(t, output, "nonexistent")
-	assert.Contains(t, output, "not found")
+	require.EqualError(t, err, `cannot update "nonexistent": not a bazel_dep in MODULE.bazel`+"\n"+
+		"note: nothing was updated\n"+
+		"help: run `bz mod list` to see declared dependencies")
+	assert.Empty(t, buf.String(), "no \"All dependencies are up to date!\"")
+	assert.Equal(t, moduleContent, readRel(t, tmpDir, "MODULE.bazel"))
 }
 
 func TestUpdateCmd_ModuleNotInRegistry(t *testing.T) {
@@ -584,17 +584,27 @@ bazel_dep(name = "missing_from_registry", version = "1.0.0")
 	for _, dryRun := range []bool{true, false} {
 		buf.Reset()
 		updateDryRun = dryRun
-		require.NoError(t, updateCmd.RunE(updateCmd, []string{"rules_go", "nonexistent", "missing_from_registry"}))
-		assert.Contains(t, buf.String(), "Warning: nonexistent not found")
-		assert.Contains(t, buf.String(), "missing_from_registry: error fetching metadata")
-		if dryRun {
-			assert.Contains(t, buf.String(), "Would update rules_go")
-			assert.Equal(t, moduleContent, readRel(t, tmpDir, "MODULE.bazel"))
-		} else {
-			assert.Contains(t, buf.String(), "Updated rules_go")
-			assert.Contains(t, readRel(t, tmpDir, "MODULE.bazel"), `version = "0.50.1"`)
-		}
+
+		err := updateCmd.RunE(updateCmd, []string{"rules_go", "nonexistent", "missing_from_registry"})
+
+		require.EqualError(t, err, `cannot update "nonexistent": not a bazel_dep in MODULE.bazel`+"\n"+
+			"note: nothing was updated\n"+
+			"help: run `bz mod list` to see declared dependencies")
+		assert.Empty(t, buf.String())
+		assert.Equal(t, moduleContent, readRel(t, tmpDir, "MODULE.bazel"), "one wrong name stops every update")
 	}
+}
+
+func TestUpdateCmd_SuggestsTheDeclaredModuleForATypo(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"0.46.0", "0.50.1"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"rules_go\", version = \"0.46.0\")\n"})
+
+	err := updateCmd.RunE(updateCmd, []string{"rules_gp", "rules_go@0.50.1"})
+
+	require.EqualError(t, err, `cannot update "rules_gp": not a bazel_dep in MODULE.bazel`+"\n"+
+		"note: nothing was updated\n"+
+		`help: did you mean "rules_go" instead of "rules_gp"?`)
+	assert.Equal(t, "module(name = \"m\")\nbazel_dep(name = \"rules_go\", version = \"0.46.0\")\n", readRel(t, ".", "MODULE.bazel"))
 }
 
 func TestUpdateCmd_DryRunSpecificModule(t *testing.T) {
