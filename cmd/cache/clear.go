@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -58,10 +59,22 @@ type clearResult struct {
 	BytesCleared   int64    `json:"bytes_cleared"`
 	SizeCleared    string   `json:"size_cleared"`
 	Modules        []string `json:"modules,omitempty"`
+	// Failed lists the modules that could not be removed, with the reason.
+	Failed []clearFailure `json:"failed,omitempty"`
 	// Skipped counts cache entries left in place because their names are
 	// not valid module names (only when clearing the whole cache).
 	Skipped int `json:"skipped,omitempty"`
 }
+
+// clearFailure is a module that could not be removed.
+type clearFailure struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
+}
+
+// removeModule deletes one module directory under the cache root. It is a
+// variable so tests can make a removal fail.
+var removeModule = func(root *os.Root, name string) error { return root.RemoveAll(name) }
 
 func runClear(cmd *cobra.Command, args []string) error {
 	if err := cli.CheckCommandAllowed("clear"); err != nil {
@@ -84,6 +97,9 @@ func runClear(cmd *cobra.Command, args []string) error {
 
 	// Check if cache exists
 	if _, err := os.Stat(modulesDir); os.IsNotExist(err) {
+		if len(args) > 0 {
+			return notCachedError(modulesDir, args)
+		}
 		if clearJSON {
 			return printClearJSON(out, clearResult{})
 		}
@@ -94,6 +110,10 @@ func runClear(cmd *cobra.Command, args []string) error {
 
 	if err := checkClearDirsSafe(cacheDir, modulesDir); err != nil {
 		return err
+	}
+
+	if missing := notCached(modulesDir, args); len(missing) > 0 {
+		return notCachedError(modulesDir, missing)
 	}
 
 	modulesToClear, skipped, err := selectClearTargets(modulesDir, args)
@@ -129,13 +149,6 @@ func runClear(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Clear modules
-	result := clearResult{
-		BytesCleared: totalSize,
-		SizeCleared:  formatSize(totalSize),
-		Skipped:      skipped,
-	}
-
 	// Deletes go through os.Root so that nothing outside modulesDir can be
 	// removed, even through a symlinked path component.
 	root, err := os.OpenRoot(modulesDir)
@@ -144,19 +157,17 @@ func runClear(cmd *cobra.Command, args []string) error {
 	}
 	defer root.Close()
 
-	for _, moduleName := range modulesToClear {
-		if err := root.RemoveAll(moduleName); err != nil {
-			if !clearJSON {
-				fmt.Fprintf(out, "  %s Failed to clear %s: %v\n", cli.ErrorIcon(), moduleName, err)
-			}
-			continue
-		}
-		result.ModulesCleared++
-		result.Modules = append(result.Modules, moduleName)
-	}
+	result := removeTargets(root, modulesDir, modulesToClear)
+	result.Skipped = skipped
 
 	if clearJSON {
-		return printClearJSON(out, result)
+		if err := printClearJSON(out, result); err != nil {
+			return err
+		}
+		return clearFailureError(result, len(modulesToClear))
+	}
+	if len(result.Failed) > 0 {
+		return clearFailureError(result, len(modulesToClear))
 	}
 
 	if result.ModulesCleared == 1 {
@@ -169,6 +180,88 @@ func runClear(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// removeTargets removes the named modules and reports what happened. Only what
+// was actually removed is counted: a failed module adds neither to the module
+// count nor to the bytes.
+func removeTargets(root *os.Root, modulesDir string, names []string) clearResult {
+	var result clearResult
+	for _, moduleName := range names {
+		size := moduleSize(modulesDir, moduleName)
+		if err := removeModule(root, moduleName); err != nil {
+			result.Failed = append(result.Failed, clearFailure{Name: moduleName, Error: err.Error()})
+			continue
+		}
+		result.ModulesCleared++
+		result.BytesCleared += size
+		result.Modules = append(result.Modules, moduleName)
+	}
+	result.SizeCleared = formatSize(result.BytesCleared)
+	return result
+}
+
+// moduleSize is the size of one module directory, 0 when it cannot be read.
+func moduleSize(modulesDir, name string) int64 {
+	dir, err := coord.Join(modulesDir, name)
+	if err != nil {
+		return 0
+	}
+	return calculateDirSize(dir)
+}
+
+// clearFailureError is nil when nothing failed. Otherwise it names each
+// failure and says what was cleared, so a partial clear is never reported as
+// a success. In JSON mode the result was already printed.
+func clearFailureError(result clearResult, total int) error {
+	if len(result.Failed) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "failed to clear %d of %d module%s", len(result.Failed), total, plural(total, "", "s"))
+	for _, f := range result.Failed {
+		fmt.Fprintf(&b, "\n  - %q: %s", f.Name, f.Error)
+	}
+	if result.ModulesCleared == 0 {
+		b.WriteString("\nnote: nothing was cleared")
+	} else {
+		fmt.Fprintf(&b, "\nnote: cleared %d module%s (%s); the rest are still in the cache", result.ModulesCleared, plural(result.ModulesCleared, "", "s"), result.SizeCleared)
+	}
+	return errors.New(b.String())
+}
+
+// notCached returns the named modules that have no directory in the cache.
+func notCached(modulesDir string, names []string) []string {
+	var missing []string
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(modulesDir, name)); err != nil && !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// notCachedError says nothing was cleared: clearing a module that is not
+// cached would otherwise report a success that did nothing.
+func notCachedError(modulesDir string, names []string) error {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	return fmt.Errorf("cannot clear %s: not in the cache at %s\nnote: nothing was cleared\nhelp: name modules that are cached, or run bz cache clear with no names to clear them all",
+		strings.Join(quoted, ", "), modulesDir)
+}
+
+// uniqueNames drops repeated names, keeping the first occurrence's order, so a
+// module named twice is cleared and counted once.
+func uniqueNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // selectClearTargets returns the module directories to remove. Explicit
 // arguments (already validated) are used as given. When clearing the whole
 // cache, only directories whose names are valid module names are selected;
@@ -176,7 +269,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 // place and counted in skipped.
 func selectClearTargets(modulesDir string, args []string) (names []string, skipped int, err error) {
 	if len(args) > 0 {
-		return args, 0, nil
+		return uniqueNames(args), 0, nil
 	}
 	entries, err := os.ReadDir(modulesDir)
 	if err != nil {
