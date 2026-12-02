@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/cli"
 )
 
 // Every registry message that names a URL shows it through DisplayURL: the
@@ -44,24 +46,21 @@ func TestRegistryMessages_ShowURLsThroughDisplayURL(t *testing.T) {
 
 	t.Run("transport errors", func(t *testing.T) {
 		t.Parallel()
-		srv := httptest.NewServer(http.NotFoundHandler())
-		base := srv.URL
-		srv.Close()
-		raw := strings.Replace(base, "http://", "http://user:pw@", 1) + "/rég?token=abc#frag"
-		masked := strings.Replace(base, "http://", "http://xxxxx@", 1) + "/r%C3%A9g"
-		reg := NewHTTPRegistry(base)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}))
+		t.Cleanup(srv.Close)
+		raw := strings.Replace(srv.URL, "http://", "http://user:pw@", 1) + "/rég?token=abc#frag"
+		masked := strings.Replace(srv.URL, "http://", "http://xxxxx@", 1) + "/r%C3%A9g"
+		reg := NewHTTPRegistry(srv.URL)
+		want := "fetch " + masked + `: Get "` + masked + `": EOF`
 
 		_, err := reg.fetch(context.Background(), raw)
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "fetch "+masked+": "), err.Error())
-		assert.NotContains(t, err.Error(), "pw")
-		assert.NotContains(t, err.Error(), "token")
-
+		require.EqualError(t, err, want)
 		_, _, err = reg.fetchDirectoryListing(context.Background(), raw)
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "fetch "+masked+": "), err.Error())
-		assert.NotContains(t, err.Error(), "pw")
-		assert.NotContains(t, err.Error(), "token")
+		require.EqualError(t, err, want)
 	})
 
 	t.Run("network error", func(t *testing.T) {
@@ -69,5 +68,6 @@ func TestRegistryMessages_ShowURLsThroughDisplayURL(t *testing.T) {
 		err := &NetworkError{Operation: "fetching", URL: "https://user:pw@example.com/rég?token=abc#frag", Err: assert.AnError}
 
 		assert.EqualError(t, err, "fetching: https://xxxxx@example.com/r%C3%A9g: "+assert.AnError.Error())
+		assert.Equal(t, cli.ErrorIcon()+" Cannot reach registry (https://xxxxx@example.com/r%C3%A9g)\n\n  fetching\n\n", err.UserFriendlyError())
 	})
 }

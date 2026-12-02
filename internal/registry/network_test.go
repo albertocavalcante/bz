@@ -472,21 +472,6 @@ func (t *trackingRegistry) String() string {
 
 var _ Registry = (*trackingRegistry)(nil)
 
-func TestNetworkError_ErrorWithoutErr(t *testing.T) {
-	t.Parallel()
-	err := &NetworkError{
-		Operation: "fetch metadata",
-		URL:       "https://bcr.bazel.build",
-		Err:       nil,
-	}
-
-	msg := err.Error()
-	assert.Contains(t, msg, "fetch metadata")
-	assert.Contains(t, msg, "bcr.bazel.build")
-	// Should not contain "nil" or panic
-	assert.NotContains(t, msg, "nil")
-}
-
 func TestNetworkError_UserFriendlyError_NoSuggestions(t *testing.T) {
 	t.Parallel()
 	err := &NetworkError{

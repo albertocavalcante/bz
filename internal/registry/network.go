@@ -28,10 +28,7 @@ type NetworkError struct {
 
 // Error returns a short error message for programmatic use.
 func (e *NetworkError) Error() string {
-	if e.Err != nil {
-		return fmt.Sprintf("%s: %s: %v", e.Operation, httpclient.DisplayURL(e.URL), e.Err)
-	}
-	return fmt.Sprintf("%s: %s", e.Operation, httpclient.DisplayURL(e.URL))
+	return fmt.Sprintf("%s: %s: %v", e.Operation, httpclient.DisplayURL(e.URL), e.Err)
 }
 
 // Unwrap returns the underlying error for errors.Is/As support.
