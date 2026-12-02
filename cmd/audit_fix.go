@@ -315,7 +315,8 @@ func printAuditFixes(w io.Writer, fixes []AuditFix) {
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Suggested fixes:")
-	for _, f := range fixes {
+	for i := range fixes {
+		f := &fixes[i]
 		if f.Target == "" {
 			fmt.Fprintf(w, "  %s %s: %s\n", display.Escape(f.Module), display.Escape(f.Version), display.Escape(f.Problem))
 			continue
