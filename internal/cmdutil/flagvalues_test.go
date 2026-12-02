@@ -13,9 +13,8 @@ func TestEnum(t *testing.T) {
 	t.Parallel()
 	var format string
 	e := NewEnum(&format, "text", "text", "json")
-	fs := pflag.NewFlagSet("t", pflag.ContinueOnError)
 	cmd := &cobra.Command{Use: "t"}
-	fs = cmd.Flags()
+	fs := cmd.Flags()
 	require.NoError(t, AddEnum(cmd, fs, e, "format", "", "Output format"))
 
 	assert.Equal(t, "text|json", e.Type())

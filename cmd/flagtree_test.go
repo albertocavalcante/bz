@@ -288,7 +288,7 @@ func TestDocsAndHelpTextUseOnlyRealFlags(t *testing.T) {
 	root := ".."
 	var cmds []docCommand
 	err := filepath.WalkDir(filepath.Join(root, "docs", "src", "content", "docs"), func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".md") || strings.HasSuffix(p, ".mdx")) {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(p, ".md") && !strings.HasSuffix(p, ".mdx")) {
 			return err
 		}
 		data, err := os.ReadFile(p)
