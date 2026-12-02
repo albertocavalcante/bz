@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -250,7 +251,12 @@ func CacheDir() (string, bzconfig.Source, error) {
 	if err != nil {
 		return "", bzconfig.Source{}, err
 	}
-	return cfg.Cache.Dir, cfg.Source(bzconfig.KeyCacheDir), nil
+	src := cfg.Source(bzconfig.KeyCacheDir)
+	if !filepath.IsAbs(cfg.Cache.Dir) {
+		return "", src, fmt.Errorf("the cache directory %q (%s) is not an absolute path, so it would depend on the working directory\n"+
+			"help: set HOME or BZ_CACHE_DIR to an absolute path", cfg.Cache.Dir, src)
+	}
+	return cfg.Cache.Dir, src, nil
 }
 
 // EffectiveRegistry returns the registry URL and whether it was explicitly configured.

@@ -369,3 +369,19 @@ func TestLoadEffective_Precedence(t *testing.T) {
 		})
 	}
 }
+
+// With no home directory and no XDG_CACHE_HOME the default is a relative
+// path; it would land in the working directory, where a cloned repository
+// could supply the cache, so the resolver refuses it.
+func TestCacheDir_RefusesRelativeDefault(t *testing.T) {
+	env := bzconfig.OSEnvironment().Isolated(t.TempDir()).WithEnv(map[string]string{
+		bzconfig.EnvCacheDir: "", "XDG_CACHE_HOME": "",
+	})
+	env.UserHomeDir = nil
+	t.Cleanup(SetEnvironment(env))
+
+	dir, _, err := CacheDir()
+	require.EqualError(t, err, `the cache directory ".cache/bz" (default) is not an absolute path, so it would depend on the working directory`+"\n"+
+		"help: set HOME or BZ_CACHE_DIR to an absolute path")
+	assert.Empty(t, dir)
+}
