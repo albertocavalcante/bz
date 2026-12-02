@@ -125,7 +125,7 @@ func calculateStats(ctx context.Context, reg registry.Registry, f *module.File) 
 	var roots []depgraph.ModuleRef
 	seenOverridden := make(map[string]bool)
 	for _, dep := range f.Deps {
-		name, version := dep.Name.String(), dep.Version.String()
+		name, version := dep.Name.String(), dep.VersionArg.Value
 		if ov, ok := f.VersionOverride(name); ok {
 			resolved, lookup := ov.LookupVersion(version)
 			if !lookup {

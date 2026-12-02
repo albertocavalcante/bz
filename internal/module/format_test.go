@@ -21,13 +21,15 @@ func TestToSummary_IncludesOverridesAndExtensions(t *testing.T) {
 
 	f := &File{
 		Module: &ast.ModuleDecl{
-			Name:    label.MustModule("demo"),
-			Version: label.MustVersion("1.2.3"),
+			Name:       label.MustModule("demo"),
+			Version:    label.MustVersion("1.2.3"),
+			VersionArg: ast.StringArg{Value: "1.2.3"},
 		},
 		Deps: []*ast.BazelDep{
 			{
 				Name:          label.MustModule("rules_go"),
 				Version:       label.MustVersion("0.50.0"),
+				VersionArg:    ast.StringArg{Value: "0.50.0"},
 				DevDependency: true,
 			},
 		},

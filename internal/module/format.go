@@ -130,7 +130,7 @@ func (f *File) ToSummary() Summary {
 	for _, d := range f.Deps {
 		s.Deps = append(s.Deps, Dep{
 			Name:    d.Name.String(),
-			Version: d.Version.String(),
+			Version: d.VersionArg.Value,
 			Dev:     d.DevDependency,
 
 			DeclaredIn: f.includedFile(d),

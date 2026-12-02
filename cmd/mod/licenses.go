@@ -310,7 +310,7 @@ func collectLicenses(ctx context.Context, reg registry.Registry, f *module.File)
 	licenses := make([]ModuleLicense, 0, len(f.Deps))
 
 	for _, dep := range f.Deps {
-		ml := ModuleLicense{Name: dep.Name.String(), Version: dep.Version.String()}
+		ml := ModuleLicense{Name: dep.Name.String(), Version: dep.VersionArg.Value}
 		lookupVersion := ml.Version
 		if ov, ok := f.VersionOverride(ml.Name); ok {
 			var lookup bool

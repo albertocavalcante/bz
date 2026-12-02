@@ -229,7 +229,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	summary := AuditSummary{Scope: auditScope, Ecosystem: ecosystem, Total: len(f.Deps)}
 
 	for _, dep := range f.Deps {
-		cov := planQuery(ctx, f, reg, ecosystem, dep.Name.String(), dep.Version.String())
+		cov := planQuery(ctx, f, reg, ecosystem, dep.Name.String(), dep.VersionArg.Value)
 		var vulns []osv.Vulnerability
 		if cov.Query != nil {
 			var err error

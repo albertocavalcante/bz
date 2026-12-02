@@ -72,10 +72,11 @@ func TestRegistryUpgradeRefusesMalformedCandidates(t *testing.T) {
 	}
 }
 
-func TestRegistryUpgradeRefusesUnsupportedTarget(t *testing.T) {
+func TestRegistryUpgradeAcceptsATextFirstTarget(t *testing.T) {
 	t.Parallel()
+	// Bazel orders a text-first version above every numeric one.
 	latest, got, err := RegistryUpgrade("2025", []string{"2026", "snapshot"}, nil)
-	if !errors.Is(err, ErrUnsupportedBazelVersion) || latest != "snapshot" || got != None {
-		t.Errorf("RegistryUpgrade with unsupported Bazel version = (%q, %v, %v)", latest, got, err)
+	if err != nil || latest != "snapshot" || got != NonSemVer {
+		t.Errorf("RegistryUpgrade to a text-first version = (%q, %v, %v), want (snapshot, non-semver, nil)", latest, got, err)
 	}
 }

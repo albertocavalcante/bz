@@ -2,15 +2,12 @@
 package version
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"runtime/debug"
 	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
-	"github.com/albertocavalcante/go-bzlmod-ast/label"
 
 	"github.com/albertocavalcante/bz/internal/coord"
 )
@@ -61,15 +58,10 @@ func (u UpdateType) IsUpgrade() bool {
 	}
 }
 
-// ErrUnsupportedBazelVersion reports a valid Bazel upgrade that bz cannot read
-// back from MODULE.bazel with its current parser.
-var ErrUnsupportedBazelVersion = errors.New("bz MODULE.bazel parser does not support this Bazel version")
-
 // RegistryUpgrade compares a dependency against the highest non-yanked stable
 // candidate, or the highest prerelease if there is no stable candidate.
 // Invalid unyanked registry entries produce an error because they cannot be
 // ranked safely. An unparseable current version makes the upgrade unverified.
-// A newer candidate must also be accepted by the MODULE.bazel parser.
 func RegistryUpgrade(current string, versions []string, yanked map[string]string) (string, UpdateType, error) {
 	if current == "" {
 		return current, None, nil
@@ -87,9 +79,6 @@ func RegistryUpgrade(current string, versions []string, yanked map[string]string
 		// Both versions parsed successfully, so Compare uses Bazel order.
 		if bazelversion.CompareStrings(latest, current) <= 0 {
 			return latest, None, nil
-		}
-		if _, err := label.NewVersion(latest); err != nil {
-			return latest, None, fmt.Errorf("%w: %q", ErrUnsupportedBazelVersion, latest)
 		}
 		return latest, classifyBump(current, latest, installed, candidate), nil
 	}

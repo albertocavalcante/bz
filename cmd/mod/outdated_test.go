@@ -14,7 +14,6 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
-	"github.com/albertocavalcante/bz/internal/version"
 )
 
 func TestOutdatedCmd_AllUpToDate(t *testing.T) {
@@ -226,15 +225,13 @@ func TestOutdatedCmd_NoModuleFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "MODULE.bazel")
 }
 
-func TestOutdatedCmd_IndeterminateVersions(t *testing.T) {
+func TestOutdatedCmd_InvalidRegistryVersionIsReported(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{
 		"a": {Versions: []string{"1..0", "2.0.0"}},
-		"b": {Versions: []string{"2.0.0"}},
 	})
 	includeWorkspace(t, map[string]string{
 		"MODULE.bazel": `module(name = "m")
 bazel_dep(name = "a", version = "1.0.0")
-bazel_dep(name = "b", version = "1.0.0-rc_2")
 `,
 	})
 	var buf bytes.Buffer
@@ -254,14 +251,28 @@ bazel_dep(name = "b", version = "1.0.0-rc_2")
 	}
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
 	assert.Zero(t, result.Outdated)
-	require.Len(t, result.Deps, 2)
+	require.Len(t, result.Deps, 1)
 	assert.Contains(t, result.Deps[0].Error, "invalid module version")
-	assert.Equal(t, version.Unknown, result.Deps[1].UpdateType)
 
 	buf.Reset()
 	outdatedJSON = false
 	require.Error(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.NotContains(t, buf.String(), "No verified dependency updates found.")
+}
+
+func TestOutdatedCmd_RefusesAVersionBazelRejects(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"b": {Versions: []string{"2.0.0"}}})
+	includeWorkspace(t, map[string]string{
+		"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "b", version = "1.0.0-rc_2")
+`,
+	})
+	outdatedCmd.SetOut(&bytes.Buffer{})
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout) })
+
+	err := outdatedCmd.RunE(outdatedCmd, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "bazel_dep: invalid version for b: bad version 1.0.0-rc_2: does not match version pattern")
 }
 
 func TestOutdatedCmd_LookupFailureExitsNonZero(t *testing.T) {

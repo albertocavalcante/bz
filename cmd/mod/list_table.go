@@ -39,10 +39,10 @@ func writeDepsTable(w io.Writer, f *module.File) error {
 			dev = cli.Muted("yes")
 		}
 		if showFile {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", dep.Name.String(), dep.Version.String(), dev, f.OriginOf(dep).File)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", dep.Name.String(), dep.VersionArg.Value, dev, f.OriginOf(dep).File)
 			continue
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", dep.Name.String(), dep.Version.String(), dev)
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", dep.Name.String(), dep.VersionArg.Value, dev)
 	}
 
 	return tw.Flush()

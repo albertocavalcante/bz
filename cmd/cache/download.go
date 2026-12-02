@@ -173,7 +173,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 
 		for _, dep := range f.Deps {
 			name := dep.Name.String()
-			version := dep.Version.String()
+			version := dep.VersionArg.Value
 			fetchVersion, fetch, ov, _ := f.RootFetch(name, version)
 			if !fetch {
 				overridden = append(overridden, fmt.Sprintf("%s (%s)", name, ov.Kind()))
