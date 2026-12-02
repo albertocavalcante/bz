@@ -20,6 +20,8 @@ import (
 	"errors"
 	"path"
 
+	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
+
 	"github.com/albertocavalcante/bz/internal/coord"
 )
 
@@ -76,14 +78,40 @@ func MetadataPath(name string) string {
 	return path.Join(ModulesDir, name, MetadataFile)
 }
 
+// NormalizeVersion returns the form of version a registry directory is named
+// by: the release and prerelease without build metadata. Bazel builds registry
+// URLs from Version.toString(), which is that normalized form
+// (IndexRegistry.constructModuleFileUrl and Version.toString, Bazel 9.3.3), so
+// "1.1.0+previous" is fetched from modules/<name>/1.1.0. A string that is not a
+// Bazel version is returned unchanged.
+func NormalizeVersion(version string) string {
+	v, err := bazelversion.Parse(version)
+	if err != nil || v.IsEmpty() {
+		return version
+	}
+	return v.String()
+}
+
+// HasVersion reports whether versions lists version, comparing the normalized
+// forms: Bazel ignores build metadata, so "1.0+a" and "1.0" are one version.
+func HasVersion(versions []string, version string) bool {
+	want := NormalizeVersion(version)
+	for _, v := range versions {
+		if NormalizeVersion(v) == want {
+			return true
+		}
+	}
+	return false
+}
+
 // ModuleBazelPath returns the path to MODULE.bazel: modules/<name>/<version>/MODULE.bazel
 func ModuleBazelPath(name, version string) string {
-	return path.Join(ModulesDir, name, version, ModuleBazelFile)
+	return path.Join(ModulesDir, name, NormalizeVersion(version), ModuleBazelFile)
 }
 
 // SourcePath returns the path to source.json: modules/<name>/<version>/source.json
 func SourcePath(name, version string) string {
-	return path.Join(ModulesDir, name, version, SourceFile)
+	return path.Join(ModulesDir, name, NormalizeVersion(version), SourceFile)
 }
 
 // ModulesIndexPath returns the path to the optional modules index: modules/index.json
@@ -129,7 +157,7 @@ func versionFilePath(module, version, name string) (string, error) {
 	if err := coord.Validate(module, version); err != nil {
 		return "", err
 	}
-	relative := module + "/" + version + "/" + name
+	relative := module + "/" + NormalizeVersion(version) + "/" + name
 	if err := coord.ValidateRegistryPath(relative); err != nil {
 		return "", err
 	}

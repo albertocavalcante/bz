@@ -305,6 +305,8 @@ func downloadModule(ctx context.Context, reg registry.Registry, cacheDir, name, 
 	if err := coord.Validate(name, version); err != nil {
 		return err
 	}
+	// The registry and the cache are laid out by the normalized version.
+	version = registry.NormalizeVersion(version)
 
 	var files moduleFiles
 	meta, err := reg.GetMetadata(ctx, name)

@@ -694,3 +694,19 @@ multiple_version_override(module_name = "vm", versions = ["1.0.0"])
 	assert.Contains(t, stdout, "Downloaded vp@2.0.0")
 	assert.Contains(t, stdout, "Skipping vm: overridden (multiple_version) at MODULE.bazel:5:1; it has no bazel_dep version and the override supplies the module\n")
 }
+
+// Bazel fetches 1.1.0+previous from the registry's 1.1.0 directory, and the
+// cache is laid out the same way.
+func TestDownloadCmd_BuildMetadataVersionUsesTheNormalizedDirectory(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"a": {Versions: []string{"1.1.0"}}})
+	cacheDir := t.TempDir()
+	downloadAll, downloadJSON = false, false
+	cmd := resetDownloadCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "a@1.1.0+previous"})
+
+	require.NoError(t, cmd.Execute(), stdout.String())
+	assert.FileExists(t, filepath.Join(cacheDir, "modules", "a", "1.1.0", "MODULE.bazel"))
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "a", "1.1.0+previous"))
+}

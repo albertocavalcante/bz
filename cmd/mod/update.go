@@ -303,7 +303,7 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 		}
 		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, httpclient.DisplayURL(registryURL), help)
 	}
-	if !slices.Contains(meta.Versions, want) {
+	if !registry.HasVersion(meta.Versions, want) {
 		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, current, want))
 	}
 	if reason, yanked := version.YankLookup(meta.YankedVersions)(want); yanked {
