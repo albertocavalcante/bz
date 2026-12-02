@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"strings"
 	"testing"
 
 	listpkg "github.com/charmbracelet/bubbles/list"
@@ -206,35 +205,4 @@ func TestListModel_SetItems_ReplacesItems(t *testing.T) {
 	if first.name != "gazelle" {
 		t.Fatalf("first item name = %q, want %q", first.name, "gazelle")
 	}
-}
-
-func TestRenderDepsTable(t *testing.T) {
-	t.Parallel()
-	styles := DefaultStyles()
-
-	t.Run("empty dependencies", func(t *testing.T) {
-		t.Parallel()
-		output := RenderDepsTable(nil, styles)
-		if !strings.Contains(output, "No dependencies found.") {
-			t.Fatalf("expected empty message, got %q", output)
-		}
-	})
-
-	t.Run("renders header and rows", func(t *testing.T) {
-		t.Parallel()
-		output := RenderDepsTable([]ModuleItem{
-			{name: "rules_go", version: "0.50.0"},
-			{name: "gazelle", version: "0.38.0", dev: true},
-		}, styles)
-
-		if !strings.Contains(output, "NAME") || !strings.Contains(output, "VERSION") {
-			t.Fatalf("expected header columns, got %q", output)
-		}
-		if !strings.Contains(output, "rules_go") || !strings.Contains(output, "gazelle") {
-			t.Fatalf("expected dependency rows, got %q", output)
-		}
-		if !strings.Contains(output, "yes") {
-			t.Fatalf("expected dev marker 'yes', got %q", output)
-		}
-	})
 }

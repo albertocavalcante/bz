@@ -1,9 +1,6 @@
 package tui
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
@@ -149,31 +146,4 @@ func (m *ListModel) SetSize(width, height int) {
 
 func clampListSize(width, height int) (int, int) {
 	return max(0, width-listViewportPadding), max(0, height-listViewportPadding)
-}
-
-// RenderDepsTable renders dependencies as a simple table (for headless mode)
-func RenderDepsTable(deps []ModuleItem, styles Styles) string {
-	if len(deps) == 0 {
-		return styles.Muted.Render("No dependencies found.")
-	}
-
-	var b strings.Builder
-
-	// Header
-	header := fmt.Sprintf("%-30s %-15s %s", "NAME", "VERSION", "DEV")
-	b.WriteString(styles.Muted.Render(header))
-	b.WriteString("\n")
-
-	// Rows
-	for _, dep := range deps {
-		dev := ""
-		if dep.dev {
-			dev = "yes"
-		}
-		row := fmt.Sprintf("%-30s %-15s %s", dep.name, dep.version, dev)
-		b.WriteString(styles.Normal.Render(row))
-		b.WriteString("\n")
-	}
-
-	return b.String()
 }
