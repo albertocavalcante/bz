@@ -14,7 +14,7 @@ import (
 
 func TestAll(t *testing.T) {
 	t.Parallel()
-	all := All(EnvPolicy{})
+	all := All()
 
 	assert.Contains(t, all, "env")
 	assert.Contains(t, all, "print")
@@ -63,7 +63,8 @@ func TestEnv(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			thread := &starlark.Thread{Name: "test"}
 
-			globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"BZ_TEST_VAR", "BZ_TEST_EMPTY", "BZ_NONEXISTENT"}})}
+			SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"BZ_TEST_VAR", "BZ_TEST_EMPTY", "BZ_NONEXISTENT"}})
+			globals := starlark.StringDict{"env": Env}
 
 			result, err := starlark.Eval(thread, "test.star", tt.code, globals)
 
@@ -201,7 +202,7 @@ func TestEnv_MissingNameArg(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{})}
+	globals := starlark.StringDict{"env": Env}
 
 	_, err := starlark.Eval(thread, "test.star", `env()`, globals)
 	require.Error(t, err)
@@ -212,7 +213,7 @@ func TestEnv_WrongNameType(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{})}
+	globals := starlark.StringDict{"env": Env}
 
 	_, err := starlark.Eval(thread, "test.star", `env(42)`, globals)
 	require.Error(t, err)
@@ -224,7 +225,8 @@ func TestEnv_NonStringDefault(t *testing.T) {
 	t.Parallel()
 
 	thread := &starlark.Thread{Name: "test"}
-	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"BZ_VERY_UNLIKELY_SET_VAR_XYZ123"}})}
+	SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"BZ_VERY_UNLIKELY_SET_VAR_XYZ123"}})
+	globals := starlark.StringDict{"env": Env}
 
 	result, err := starlark.Eval(thread, "test.star", `env("BZ_VERY_UNLIKELY_SET_VAR_XYZ123", default=42)`, globals)
 	require.NoError(t, err)
@@ -254,7 +256,13 @@ func TestEnv_DeniedByDefault(t *testing.T) {
 			name:   "another name listed",
 			policy: EnvPolicy{Allowed: []string{"OTHER"}, ConfigFile: "/c.toml"},
 			code:   `env("SECRET_TOKEN", default = "x")`,
-			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add env_allow = [\"SECRET_TOKEN\"] under [starlark] in /c.toml",
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add \"SECRET_TOKEN\" to the env_allow list under [starlark] in /c.toml",
+		},
+		{
+			name:   "list already has entries",
+			policy: EnvPolicy{Allowed: []string{"OTHER", "THIRD"}, ConfigFile: "/c.toml"},
+			code:   `env("SECRET_TOKEN")`,
+			want:   "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; add \"SECRET_TOKEN\" to the env_allow list under [starlark] in /c.toml",
 		},
 		{
 			name:   "no user config file",
@@ -265,7 +273,8 @@ func TestEnv_DeniedByDefault(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			globals := starlark.StringDict{"env": NewEnv(tt.policy)}
+			SetEnvPolicy(thread, tt.policy)
+			globals := starlark.StringDict{"env": Env}
 			_, err := starlark.Eval(thread, "test.star", tt.code, globals)
 
 			require.Error(t, err)
@@ -277,9 +286,11 @@ func TestEnv_DeniedByDefault(t *testing.T) {
 
 func TestEnv_AllowedNameIsRead(t *testing.T) {
 	t.Setenv("SECRET_TOKEN", "hunter2")
-	globals := starlark.StringDict{"env": NewEnv(EnvPolicy{Allowed: []string{"SECRET_TOKEN"}})}
+	thread := &starlark.Thread{Name: "test"}
+	SetEnvPolicy(thread, EnvPolicy{Allowed: []string{"SECRET_TOKEN"}})
+	globals := starlark.StringDict{"env": Env}
 
-	result, err := starlark.Eval(&starlark.Thread{Name: "test"}, "test.star", `env("SECRET_TOKEN")`, globals)
+	result, err := starlark.Eval(thread, "test.star", `env("SECRET_TOKEN")`, globals)
 
 	require.NoError(t, err)
 	assert.Equal(t, `"hunter2"`, result.String())
@@ -390,7 +401,7 @@ func TestPrint_ReturnsNone(t *testing.T) {
 func TestAll_NoNilValues(t *testing.T) {
 	t.Parallel()
 
-	all := All(EnvPolicy{})
+	all := All()
 	for name, val := range all {
 		assert.NotNil(t, val, "builtin %q should not be nil", name)
 	}

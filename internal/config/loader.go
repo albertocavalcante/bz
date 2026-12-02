@@ -76,6 +76,7 @@ func (l *Loader) Load(filename string) (*Config, error) {
 	// Set up thread-local storage for workflows
 	thread := interp.Thread()
 	modules.SetWorkflowRegistry(thread)
+	builtins.SetEnvPolicy(thread, l.env)
 
 	// Execute the file
 	_, err := interp.ExecFile(absPath)
@@ -155,7 +156,7 @@ func (l *Loader) createInterpreter(trusted bool) *bzstarlark.Interpreter {
 	}
 
 	// Add all builtins (type assert from starlark.Value to *starlark.Builtin)
-	for name, builtin := range builtins.All(l.env) {
+	for name, builtin := range builtins.All() {
 		if b, ok := builtin.(*starlark.Builtin); ok {
 			opts = append(opts, bzstarlark.WithBuiltin(name, b))
 		}

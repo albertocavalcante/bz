@@ -9,12 +9,12 @@
 //
 // Usage:
 //
-//	globals := builtins.All(builtins.EnvPolicy{})
+//	globals := builtins.All()
 //	// Add to starlark.ExecFile globals or merge with other builtins
 //
 // Individual builtins can also be accessed directly:
 //
 //	globals := starlark.StringDict{
-//	    "env":  builtins.NewEnv(builtins.EnvPolicy{Allowed: []string{"HOME"}}),
+//	    "env":  builtins.Env,
 //	}
 package builtins

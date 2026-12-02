@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -166,4 +169,32 @@ func TestSync_EnvIsReadOnlyForNamesTheUserConfigAllows(t *testing.T) {
 	cli.ResetCachedConfig()
 	require.NoError(t, syncCmd.RunE(syncCmd, nil))
 	assert.Equal(t, "Available workflows:\n  w1\n", out.String())
+}
+
+func TestSync_BearerTokenEnvNameIsRefusedBeforeAnyRequest_EvenOnDryRun(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	t.Setenv("BZ_REVIEW_SECRET", "hunter2")
+	cfg := filepath.Join(t.TempDir(), "bz.star")
+	require.NoError(t, os.WriteFile(cfg, []byte(`sync.workflow(
+    name = "w",
+    origin = registry.http("`+server.URL+`"),
+    destination = registry.http_put(url = "`+server.URL+`", auth = auth.bearer_token(env = "BZ_REVIEW_SECRET")),
+    modules = ["a"],
+)
+`), 0o644))
+	syncConfig, syncDryRun = cfg, true
+	t.Cleanup(func() { syncConfig, syncDryRun = "", false; cli.ResetCachedConfig() })
+	cli.ResetCachedConfig()
+
+	err := syncCmd.RunE(syncCmd, []string{"w"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `env: reading "BZ_REVIEW_SECRET" is not allowed`)
+	assert.Contains(t, err.Error(), "help: a bz.star may only read variables listed in the user config")
+	assert.Zero(t, requests.Load(), "no request may leave before the config is accepted")
 }

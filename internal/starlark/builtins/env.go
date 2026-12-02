@@ -20,43 +20,70 @@ type EnvPolicy struct {
 	ConfigFile string
 }
 
-// NewEnv returns the env() builtin for policy.
+// envPolicyKey is the thread-local key for the policy. Every use of an
+// environment variable name in a bz.star goes through CheckEnv, whether the
+// variable is read immediately (env()) or later (auth.bearer_token(env = ...)).
+const envPolicyKey = "env_policy"
+
+// SetEnvPolicy sets the policy for code running on thread. Without one, no
+// variable is readable.
+func SetEnvPolicy(thread *starlark.Thread, policy EnvPolicy) {
+	thread.SetLocal(envPolicyKey, policy)
+}
+
+// CheckEnv returns the refusal for name when the thread's policy does not
+// allow reading it.
+func CheckEnv(thread *starlark.Thread, name string) error {
+	policy, _ := thread.Local(envPolicyKey).(EnvPolicy)
+	if slices.Contains(policy.Allowed, name) {
+		return nil
+	}
+	return policy.refused(name)
+}
+
+// Env is the env() builtin.
 //
 // Usage in Starlark:
 //
 //	token = env("REGISTRY_TOKEN")
 //	token = env("REGISTRY_TOKEN", default="")
-func NewEnv(policy EnvPolicy) *starlark.Builtin {
-	return starlark.NewBuiltin("env", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-		var name string
-		var defaultValue starlark.Value
+var Env = starlark.NewBuiltin("env", envImpl)
 
-		if err := starlark.UnpackArgs("env", args, kwargs,
-			"name", &name,
-			"default?", &defaultValue,
-		); err != nil {
-			return nil, err
-		}
+func envImpl(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	var defaultValue starlark.Value
 
-		if !slices.Contains(policy.Allowed, name) {
-			return nil, policy.refused(name)
-		}
+	if err := starlark.UnpackArgs("env", args, kwargs,
+		"name", &name,
+		"default?", &defaultValue,
+	); err != nil {
+		return nil, err
+	}
 
-		value, exists := os.LookupEnv(name)
-		if !exists {
-			if defaultValue != nil {
-				return defaultValue, nil
-			}
-			return nil, fmt.Errorf("env: %q is not set and no default provided", name)
+	if err := CheckEnv(thread, name); err != nil {
+		return nil, err
+	}
+
+	value, exists := os.LookupEnv(name)
+	if !exists {
+		if defaultValue != nil {
+			return defaultValue, nil
 		}
-		return starlark.String(value), nil
-	})
+		return nil, fmt.Errorf("env: %q is not set and no default provided", name)
+	}
+	return starlark.String(value), nil
 }
 
 func (p EnvPolicy) refused(name string) error {
-	help := fmt.Sprintf("a bz.star may only read variables listed in the user config; add env_allow = [%q] under [starlark] in %s", name, p.ConfigFile)
-	if p.ConfigFile == "" {
-		help = fmt.Sprintf("a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [%q] under [starlark]", name)
+	const lead = "a bz.star may only read variables listed in the user config; "
+	var help string
+	switch {
+	case p.ConfigFile == "":
+		help = lead + fmt.Sprintf("set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [%q] under [starlark]", name)
+	case len(p.Allowed) > 0:
+		help = lead + fmt.Sprintf("add %q to the env_allow list under [starlark] in %s", name, p.ConfigFile)
+	default:
+		help = lead + fmt.Sprintf("add env_allow = [%q] under [starlark] in %s", name, p.ConfigFile)
 	}
 	return bzstarlark.WithHelp(fmt.Errorf("env: reading %q is not allowed", name), help)
 }

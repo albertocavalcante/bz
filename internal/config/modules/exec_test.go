@@ -7,8 +7,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
+	"github.com/albertocavalcante/bz/internal/starlark/builtins"
 )
 
 func newConfigInterpreter() *bzstarlark.Interpreter {
@@ -101,4 +103,33 @@ func TestRegistryFile_TildeWithoutHome(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, cfg+":1:18: registry.file: cannot expand ~ in \"~/mirror\": $HOME is not defined\n  help: set HOME or write an absolute path", err.Error())
+}
+
+// newTestThread returns a thread whose env policy allows the variable names
+// the module tests use.
+func newTestThread() *starlark.Thread {
+	thread := &starlark.Thread{Name: "test"}
+	builtins.SetEnvPolicy(thread, builtins.EnvPolicy{Allowed: []string{"MY_TOKEN", "REGISTRY_TOKEN", "TOKEN"}})
+	return thread
+}
+
+func TestAuthBearerToken_EnvNameIsCheckedLikeEnv(t *testing.T) {
+	cfg := writeConfig(t, t.TempDir(), "bz.star", "a = auth.bearer_token(env = \"BZ_REVIEW_SECRET\")\n")
+	const help = "\n  help: a bz.star may only read variables listed in the user config; "
+
+	interp := newConfigInterpreter()
+	builtins.SetEnvPolicy(interp.Thread(), builtins.EnvPolicy{ConfigFile: "/c.toml"})
+	_, err := interp.ExecFile(cfg)
+	require.EqualError(t, err, cfg+":1:22: env: reading \"BZ_REVIEW_SECRET\" is not allowed"+help+"add env_allow = [\"BZ_REVIEW_SECRET\"] under [starlark] in /c.toml")
+
+	interp = newConfigInterpreter()
+	builtins.SetEnvPolicy(interp.Thread(), builtins.EnvPolicy{Allowed: []string{"OTHER"}, ConfigFile: "/c.toml"})
+	_, err = interp.ExecFile(cfg)
+	require.EqualError(t, err, cfg+":1:22: env: reading \"BZ_REVIEW_SECRET\" is not allowed"+help+"add \"BZ_REVIEW_SECRET\" to the env_allow list under [starlark] in /c.toml")
+
+	interp = newConfigInterpreter()
+	builtins.SetEnvPolicy(interp.Thread(), builtins.EnvPolicy{Allowed: []string{"BZ_REVIEW_SECRET"}})
+	globals, err := interp.ExecFile(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "BZ_REVIEW_SECRET", globals["a"].(*AuthValue).EnvVar)
 }

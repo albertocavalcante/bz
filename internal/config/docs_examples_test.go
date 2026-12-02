@@ -20,8 +20,9 @@ import (
 // not assign them itself.
 var fenceOpen = regexp.MustCompile("^\\s*```starlark(\\s+(\\S+))?\\s*$")
 
-// Variables a snippet reads with env("NAME") are set and allowed so it runs.
-var envCall = regexp.MustCompile(`env\("([A-Za-z0-9_]+)"`)
+// Variables a snippet reads with env("NAME") or auth.bearer_token(env = "NAME")
+// are set and allowed so it runs.
+var envCall = regexp.MustCompile(`env(?:\(| =) ?"([A-Za-z0-9_]+)"`)
 
 type docSnippet struct {
 	file    string

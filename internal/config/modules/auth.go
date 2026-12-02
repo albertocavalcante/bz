@@ -5,6 +5,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"github.com/albertocavalcante/bz/internal/starlark/builtins"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
 
@@ -100,7 +101,7 @@ func authBasic(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwa
 }
 
 // authBearerToken creates an auth.bearer_token configuration.
-func authBearerToken(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func authBearerToken(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	u := value.NewUnpacker("auth.bearer_token", args, kwargs)
 
 	var envVar, tokenValue string
@@ -120,6 +121,14 @@ func authBearerToken(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tupl
 	}
 	if envVar != "" && tokenValue != "" {
 		return nil, fmt.Errorf("auth.bearer_token: cannot specify both 'env' and 'value'")
+	}
+
+	// The publisher reads this variable later, so it is checked here, where
+	// the script names it, exactly as env() would check it.
+	if envVar != "" {
+		if err := builtins.CheckEnv(thread, envVar); err != nil {
+			return nil, err
+		}
 	}
 
 	a := newAuthValue(AuthTypeBearerToken)

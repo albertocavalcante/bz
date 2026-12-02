@@ -176,7 +176,7 @@ env_allow = ["REGISTRY_TOKEN", "GITHUB_TOKEN"]
 ```
 
 <Aside type="caution">
-`env_allow` is read only from the user config (`~/.config/bz/config.toml`). A project config or system config that sets it is an error: a repository must not be able to choose which of your environment variables its own `bz.star` reads.
+`env_allow` is read only from the user config: `$XDG_CONFIG_HOME/bz/config.toml` when `XDG_CONFIG_HOME` is an absolute path, `%AppData%\bz\config.toml` on Windows, otherwise `~/.config/bz/config.toml`. A project config or system config that sets it is an error, and so is a user config that resolves to a path inside the workspace you are in (for example `XDG_CONFIG_HOME` pointed into the repository by direnv, mise or a devcontainer): a repository must not be able to choose which of your environment variables its own `bz.star` reads.
 </Aside>
 
 ---

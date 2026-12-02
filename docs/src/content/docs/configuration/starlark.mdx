@@ -82,7 +82,7 @@ modules = [p + "go" for p in prefixes]
 
 ## Environment Variables
 
-Use `env()` to read environment variables. A `bz.star` can only read the variables you list in your user config, `~/.config/bz/config.toml`:
+Use `env()` to read environment variables. A `bz.star` can only read the variables you list in your user config (`~/.config/bz/config.toml`, or `$XDG_CONFIG_HOME/bz/config.toml`, or `%AppData%\bz\config.toml` on Windows):
 
 ```toml
 [starlark]
@@ -97,7 +97,7 @@ token = env("GITHUB_TOKEN")
 registry = env("REGISTRY_URL", default = "https://bcr.bazel.build")
 ```
 
-Any other name is an error, even with a default, and the error shows the line to add:
+Any other name is an error, even with a default, and the same rule applies to `auth.bearer_token(env = "NAME")`, which names a variable the publisher reads later. The error shows the line to add:
 
 ```text
 bz.star:2:9: env: reading "GITHUB_TOKEN" is not allowed

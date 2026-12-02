@@ -166,7 +166,7 @@ sync.workflow(
 		err := os.WriteFile(configPath, []byte(configContent), 0o644)
 		require.NoError(t, err)
 
-		loader := NewLoader()
+		loader := NewLoader().WithEnvPolicy(builtins.EnvPolicy{Allowed: []string{"REGISTRY_TOKEN"}})
 		cfg, err := loader.Load(configPath)
 		require.NoError(t, err)
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Project configuration file names, searched in each directory. ".bz.toml"
@@ -453,6 +454,44 @@ func isWorkspaceRoot(e Environment, dir string, trusted []fs.FileInfo) (bool, []
 	return false, warnings, nil
 }
 
+// workspaceContaining returns the workspace directory that contains path, or
+// "" when none does. The workspace is the directory the project config search
+// ends at (see [FindProjectConfig]); it is never the home directory or one of
+// its ancestors, so a user config under the home directory is not "inside".
+func (e Environment) workspaceContaining(path string) (string, error) {
+	wd, err := e.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("finding project config: %w", cleanErr(err))
+	}
+	if wd, err = e.resolve(wd); err != nil {
+		return "", fmt.Errorf("finding project config: %w", cleanErr(err))
+	}
+	homeDirs, err := e.homeAndAncestors()
+	if err != nil {
+		return "", err
+	}
+	if home, err := e.isAnyOf(wd, homeDirs); err != nil || home {
+		return "", err
+	}
+	trusted, _, err := e.trustedDirs()
+	if err != nil {
+		return "", err
+	}
+	dirs, _, err := projectSearchDirs(e, wd, homeDirs, trusted)
+	if err != nil || len(dirs) == 0 {
+		return "", err
+	}
+	root := dirs[len(dirs)-1]
+	real := path
+	if r, err := e.resolve(path); err == nil {
+		real = r
+	}
+	if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return root, nil
+	}
+	return "", nil
+}
+
 // Loaded is the result of reading the file and environment layers.
 type Loaded struct {
 	// Layers holds the file and environment layers, lowest precedence first.
@@ -509,6 +548,17 @@ func LoadLayers(e Environment) (*Loaded, error) {
 		out.Warnings = append(out.Warnings, fileWarnings...)
 		if err != nil {
 			return out, err
+		}
+		if f.kind == LayerUser && layer.Settings.EnvAllow != nil {
+			root, err := e.workspaceContaining(f.path)
+			if err != nil {
+				return out, err
+			}
+			if root != "" {
+				return out, fmt.Errorf("user config %s is inside the workspace %s, so its [starlark] env_allow cannot be trusted: a repository could have placed it there\n"+
+					"help: keep the user config outside any repository (bz reads $XDG_CONFIG_HOME/bz/config.toml, or ~/.config/bz/config.toml)",
+					DisplayPath(f.path), DisplayPath(root))
+			}
 		}
 		out.Layers = append(out.Layers, layer)
 	}
