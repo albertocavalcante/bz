@@ -157,23 +157,8 @@ func runClear(cmd *cobra.Command, args []string) error {
 	}
 	defer root.Close()
 
-	// Only what was actually removed is counted: a failed module adds neither
-	// to the module count nor to the bytes.
-	result := clearResult{Skipped: skipped}
-	for _, moduleName := range modulesToClear {
-		size := moduleSize(modulesDir, moduleName)
-		if err := removeModule(root, moduleName); err != nil {
-			result.Failed = append(result.Failed, clearFailure{Name: moduleName, Error: err.Error()})
-			if !clearJSON {
-				fmt.Fprintf(out, "  %s Failed to clear %s: %v\n", cli.ErrorIcon(), moduleName, err)
-			}
-			continue
-		}
-		result.ModulesCleared++
-		result.BytesCleared += size
-		result.Modules = append(result.Modules, moduleName)
-	}
-	result.SizeCleared = formatSize(result.BytesCleared)
+	result := removeTargets(out, root, modulesDir, modulesToClear)
+	result.Skipped = skipped
 
 	if clearJSON {
 		if err := printClearJSON(out, result); err != nil {
@@ -193,6 +178,28 @@ func runClear(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(out, cli.Success("Cache cleared."))
 
 	return nil
+}
+
+// removeTargets removes the named modules and reports what happened. Only what
+// was actually removed is counted: a failed module adds neither to the module
+// count nor to the bytes.
+func removeTargets(out io.Writer, root *os.Root, modulesDir string, names []string) clearResult {
+	var result clearResult
+	for _, moduleName := range names {
+		size := moduleSize(modulesDir, moduleName)
+		if err := removeModule(root, moduleName); err != nil {
+			result.Failed = append(result.Failed, clearFailure{Name: moduleName, Error: err.Error()})
+			if !clearJSON {
+				fmt.Fprintf(out, "  %s Failed to clear %s: %v\n", cli.ErrorIcon(), moduleName, err)
+			}
+			continue
+		}
+		result.ModulesCleared++
+		result.BytesCleared += size
+		result.Modules = append(result.Modules, moduleName)
+	}
+	result.SizeCleared = formatSize(result.BytesCleared)
+	return result
 }
 
 // moduleSize is the size of one module directory, 0 when it cannot be read.
