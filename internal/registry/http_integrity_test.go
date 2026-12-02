@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 // rawServer answers every request with the given bytes and closes the
@@ -124,9 +126,7 @@ func TestHTTPRegistry_ListModulesTellsUnreachableFromUnlisted(t *testing.T) {
 	})
 	t.Run("unreachable server is not a missing listing", func(t *testing.T) {
 		t.Parallel()
-		srv := httptest.NewServer(http.NotFoundHandler())
-		url := srv.URL
-		srv.Close()
+		url := testutil.RefusingURL(t)
 
 		_, err := NewHTTPRegistry(url).ListModules(context.Background())
 

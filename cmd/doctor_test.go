@@ -21,6 +21,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 // MockCommandRunner is used for mocking exec.Command calls
@@ -539,10 +540,7 @@ func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
 	}
 	t.Cleanup(func() { commandRunner = oldRunner })
 
-	// Start a server and close it immediately to simulate unreachable
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	serverURL := server.URL
-	server.Close()
+	serverURL := testutil.RefusingURL(t)
 
 	oldRegistryURL := defaultDoctorRegistryURL
 	defaultDoctorRegistryURL = serverURL

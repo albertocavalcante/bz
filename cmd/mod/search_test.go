@@ -157,9 +157,7 @@ func TestSearchCmd_RegistryWithoutModulesDirectoryNamesIt(t *testing.T) {
 }
 
 func TestSearchCmd_UnreachableRegistryIsNotCalledUnlisted(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
-	srv.Close()
+	url := testutil.RefusingURL(t)
 
 	_, err := runSearchAgainst(t, url, "rules")
 
