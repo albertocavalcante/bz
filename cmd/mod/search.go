@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
-	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -58,11 +57,6 @@ func configureSearchCmd() {
 }
 
 func runSearch(cmd *cobra.Command, args []string) error {
-	// Check if command is disabled
-	if err := cli.CheckCommandAllowed("search"); err != nil {
-		return err
-	}
-
 	query := args[0]
 	ctx := cmdutil.CommandContext(cmd)
 

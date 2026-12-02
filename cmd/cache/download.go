@@ -87,10 +87,6 @@ type downloadResult struct {
 
 //nolint:gocyclo // CLI handler coordinates registry resolution, dependency expansion, and download reporting.
 func runDownload(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("download"); err != nil {
-		return err
-	}
-
 	if downloadAll && len(args) > 0 {
 		quoted := make([]string, len(args))
 		for i, a := range args {

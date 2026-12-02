@@ -75,10 +75,6 @@ type clearFailure struct {
 var removeModule = func(root *os.Root, name string) error { return root.RemoveAll(name) }
 
 func runClear(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("clear"); err != nil {
-		return err
-	}
-
 	out := cmd.OutOrStdout()
 	in := cmd.InOrStdin()
 

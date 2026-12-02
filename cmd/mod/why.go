@@ -76,11 +76,6 @@ type WhyResult struct {
 }
 
 func runWhy(cmd *cobra.Command, args []string) error {
-	// Check if command is disabled
-	if err := cli.CheckCommandAllowed("why"); err != nil {
-		return err
-	}
-
 	target := args[0]
 
 	f, err := module.FindAndLoad()

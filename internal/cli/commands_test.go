@@ -31,79 +31,6 @@ func TestCommandDisabledError_Is(t *testing.T) {
 	assert.True(t, err1.Is(err2))
 }
 
-func TestCheckCommandAllowed_NotDisabled(t *testing.T) {
-	tmpDir := t.TempDir()
-	oldWd, _ := os.Getwd()
-	t.Cleanup(func() { _ = os.Chdir(oldWd) })
-	require.NoError(t, os.Chdir(tmpDir))
-	ResetCachedConfig()
-	t.Cleanup(ResetCachedConfig)
-
-	// No config file means no disabled commands
-	err := CheckCommandAllowed("info")
-	assert.NoError(t, err)
-}
-
-func TestCheckCommandAllowed_Disabled(t *testing.T) {
-	tmpDir := t.TempDir()
-	oldWd, _ := os.Getwd()
-	t.Cleanup(func() { _ = os.Chdir(oldWd) })
-	require.NoError(t, os.Chdir(tmpDir))
-	ResetCachedConfig()
-	t.Cleanup(ResetCachedConfig)
-
-	configContent := `
-[commands]
-disabled = ["audit", "sync"]
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bzconfig.toml"), []byte(configContent), 0o644))
-
-	err := CheckCommandAllowed("audit")
-	require.Error(t, err)
-
-	var cmdErr *CommandDisabledError
-	assert.ErrorAs(t, err, &cmdErr)
-	assert.Equal(t, "audit", cmdErr.Command)
-}
-
-func TestCheckCommandAllowed_OtherCommandNotDisabled(t *testing.T) {
-	tmpDir := t.TempDir()
-	oldWd, _ := os.Getwd()
-	t.Cleanup(func() { _ = os.Chdir(oldWd) })
-	require.NoError(t, os.Chdir(tmpDir))
-	ResetCachedConfig()
-	t.Cleanup(ResetCachedConfig)
-
-	configContent := `
-[commands]
-disabled = ["audit", "sync"]
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bzconfig.toml"), []byte(configContent), 0o644))
-
-	// "info" is not in the disabled list
-	err := CheckCommandAllowed("info")
-	assert.NoError(t, err)
-}
-
-func TestCheckCommandAllowed_DisabledViaEnv(t *testing.T) {
-	tmpDir := t.TempDir()
-	oldWd, _ := os.Getwd()
-	t.Cleanup(func() { _ = os.Chdir(oldWd) })
-	require.NoError(t, os.Chdir(tmpDir))
-	ResetCachedConfig()
-	t.Cleanup(ResetCachedConfig)
-
-	// Set environment variable
-	t.Setenv("BZ_DISABLE_COMMANDS", "audit,search")
-
-	err := CheckCommandAllowed("audit")
-	require.Error(t, err)
-
-	var cmdErr *CommandDisabledError
-	assert.ErrorAs(t, err, &cmdErr)
-	assert.Equal(t, "audit", cmdErr.Command)
-}
-
 func TestCheckOfflineAllowed_NotOffline(t *testing.T) {
 	tmpDir := t.TempDir()
 	oldWd, _ := os.Getwd()
@@ -235,35 +162,6 @@ mode = "offline"
 
 	var offlineErr *OfflineModeError
 	assert.ErrorAs(t, err, &offlineErr)
-}
-
-// TestCheckCommandAllowed_InvalidConfigFailsClosed: an invalid value must
-// not make the disabled list disappear; the configuration error is returned
-// so the command does not run.
-func TestCheckCommandAllowed_InvalidConfigFailsClosed(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	ResetCachedConfig()
-	t.Cleanup(ResetCachedConfig)
-
-	configContent := `
-[network]
-mode = "ofline"
-
-[commands]
-disabled = ["audit"]
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bzconfig.toml"), []byte(configContent), 0o644))
-
-	err := CheckCommandAllowed("audit")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `invalid network mode "ofline"`)
-
-	t.Setenv("BZ_OFFLINE", "ture")
-	ResetCachedConfig()
-	err = CheckCommandAllowed("audit")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "BZ_OFFLINE")
 }
 
 func TestEffective_FlagBeatsConfigMode(t *testing.T) {

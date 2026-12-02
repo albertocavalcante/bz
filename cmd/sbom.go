@@ -118,10 +118,6 @@ func resolvedSBOMRegistryURL() string {
 }
 
 func runSBOM(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("sbom"); err != nil {
-		return err
-	}
-
 	created, fixedTime, err := sbom.ParseSourceDateEpoch(os.Getenv("SOURCE_DATE_EPOCH"))
 	if err != nil {
 		return err

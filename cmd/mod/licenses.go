@@ -139,10 +139,6 @@ type Violation struct {
 const unknownLicense = "Unknown"
 
 func runLicenses(cmd *cobra.Command, args []string) error {
-	if err := cli.CheckCommandAllowed("licenses"); err != nil {
-		return err
-	}
-
 	if licensesCheck && licensesAllow == "" && licensesDeny == "" {
 		return fmt.Errorf("--check requires --allow or --deny flag")
 	}

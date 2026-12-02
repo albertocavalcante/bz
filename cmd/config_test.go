@@ -44,7 +44,9 @@ func configWorkspace(t *testing.T, project, user string) (ws, userFile string) {
 // TestRun_ConfigFilesAreRead proves the user and project files are loaded
 // (earlier releases read only ./.bzconfig.toml).
 func TestRun_ConfigFilesAreRead(t *testing.T) {
-	const disabled = "Error: command \"audit\" is disabled: disabled in configuration\n"
+	disabled := func(layer, file string) string {
+		return "Error: command \"audit\" is disabled: listed as \"audit\" in [commands] disabled (" + layer + " config " + file + ")\n"
+	}
 	t.Run("user file offline mode", func(t *testing.T) {
 		_, userFile := configWorkspace(t, "", "[network]\nmode = \"offline\"\n")
 		_, stderr, code := runCLI(t, "audit")
@@ -54,10 +56,10 @@ func TestRun_ConfigFilesAreRead(t *testing.T) {
 			`help: set [network] mode = "online" in that file, or pass --offline=false for this run`+"\n", stderr)
 	})
 	t.Run("user file disables a command", func(t *testing.T) {
-		configWorkspace(t, "", "[commands]\ndisabled = [\"audit\"]\n")
+		_, userFile := configWorkspace(t, "", "[commands]\ndisabled = [\"audit\"]\n")
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Equal(t, disabled, stderr)
+		assert.Equal(t, disabled("user", userFile), stderr)
 	})
 	t.Run("project file found from a subdirectory", func(t *testing.T) {
 		ws, _ := configWorkspace(t, "[commands]\ndisabled = [\"audit\"]\n", "")
@@ -66,14 +68,14 @@ func TestRun_ConfigFilesAreRead(t *testing.T) {
 		t.Chdir(sub)
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Equal(t, disabled, stderr)
+		assert.Equal(t, disabled("project", filepath.Join(ws, ".bz.toml")), stderr)
 	})
 	t.Run("legacy project file name", func(t *testing.T) {
 		ws, _ := configWorkspace(t, "", "")
 		require.NoError(t, os.WriteFile(filepath.Join(ws, ".bzconfig.toml"), []byte("[commands]\ndisabled = [\"audit\"]\n"), 0o644))
 		_, stderr, code := runCLI(t, "audit")
 		assert.Equal(t, 1, code)
-		assert.Equal(t, disabled, stderr)
+		assert.Equal(t, disabled("project", filepath.Join(ws, ".bzconfig.toml")), stderr)
 	})
 }
 
