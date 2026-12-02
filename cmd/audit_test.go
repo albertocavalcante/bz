@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -142,177 +144,50 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	assert.Equal(t, "GHSA-test-1234", result.Vulnerabilities[0].ID)
 }
 
-func TestAuditCmd_SeverityFilter_Critical(t *testing.T) {
-	setupAuditTest(t, `module(name = "test", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.46.0")
-`)
-	resetAuditFlags()
-	auditSeverity = "critical"
-
-	oldClient := osvClient
-	osvClient = &mockOSV{
-		Vulnerabilities: map[string][]osv.Vulnerability{
-			"rules_go@0.46.0": {
-				{
-					ID:       "GHSA-critical",
-					Summary:  "Critical vulnerability",
-					Severity: osv.SeverityCritical,
-				},
-				{
-					ID:       "GHSA-high",
-					Summary:  "High vulnerability",
-					Severity: osv.SeverityHigh,
-				},
-				{
-					ID:       "GHSA-low",
-					Summary:  "Low vulnerability",
-					Severity: osv.SeverityLow,
-				},
-			},
-		},
+// --severity hides findings below the threshold and counts them, but never a
+// finding of unknown severity, which could be anything.
+func TestAuditCmd_SeverityFilter(t *testing.T) {
+	severities := []osv.Severity{osv.SeverityCritical, osv.SeverityHigh, osv.SeverityMedium, osv.SeverityLow, osv.SeverityNone, osv.SeverityUnknown}
+	all := make([]osv.Vulnerability, 0, len(severities))
+	for _, s := range severities {
+		all = append(all, osv.Vulnerability{ID: string(s), Severity: s})
 	}
-	t.Cleanup(func() { osvClient = oldClient })
-
-	var buf bytes.Buffer
-	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(nil) })
-
-	_ = auditCmd.RunE(auditCmd, []string{})
-
-	output := buf.String()
-	// Should only show critical
-	assert.Contains(t, output, "GHSA-critical")
-	assert.NotContains(t, output, "GHSA-high")
-	assert.NotContains(t, output, "GHSA-low")
-}
-
-func TestAuditCmd_SeverityFilter_High(t *testing.T) {
-	setupAuditTest(t, `module(name = "test", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.46.0")
-`)
-	resetAuditFlags()
-	auditSeverity = "high"
-
-	oldClient := osvClient
-	osvClient = &mockOSV{
-		Vulnerabilities: map[string][]osv.Vulnerability{
-			"rules_go@0.46.0": {
-				{
-					ID:       "GHSA-critical",
-					Summary:  "Critical vulnerability",
-					Severity: osv.SeverityCritical,
-				},
-				{
-					ID:       "GHSA-high",
-					Summary:  "High vulnerability",
-					Severity: osv.SeverityHigh,
-				},
-				{
-					ID:       "GHSA-medium",
-					Summary:  "Medium vulnerability",
-					Severity: osv.SeverityMedium,
-				},
-				{
-					ID:       "GHSA-low",
-					Summary:  "Low vulnerability",
-					Severity: osv.SeverityLow,
-				},
-			},
-		},
+	tests := []struct {
+		threshold string
+		shown     []string
+		hidden    int
+	}{
+		{"", []string{"CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE", "UNKNOWN"}, 0},
+		{"critical", []string{"CRITICAL", "UNKNOWN"}, 4},
+		{"high", []string{"CRITICAL", "HIGH", "UNKNOWN"}, 3},
+		{"medium", []string{"CRITICAL", "HIGH", "MEDIUM", "UNKNOWN"}, 2},
+		{"low", []string{"CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"}, 1},
 	}
-	t.Cleanup(func() { osvClient = oldClient })
+	for _, tt := range tests {
+		t.Run(cmp.Or(tt.threshold, "unset"), func(t *testing.T) {
+			setupAuditTest(t, `bazel_dep(name = "rules_go", version = "0.46.0")`)
+			resetAuditFlags()
+			auditJSON, auditSeverity = true, tt.threshold
+			oldClient := osvClient
+			osvClient = &mockOSV{Vulnerabilities: map[string][]osv.Vulnerability{"rules_go@0.46.0": all}}
+			t.Cleanup(func() { osvClient = oldClient })
+			var buf bytes.Buffer
+			auditCmd.SetOut(&buf)
+			t.Cleanup(func() { auditCmd.SetOut(nil) })
 
-	var buf bytes.Buffer
-	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(nil) })
+			err := auditCmd.RunE(auditCmd, []string{})
 
-	_ = auditCmd.RunE(auditCmd, []string{})
-
-	output := buf.String()
-	// Should show critical and high
-	assert.Contains(t, output, "GHSA-critical")
-	assert.Contains(t, output, "GHSA-high")
-	assert.NotContains(t, output, "GHSA-medium")
-	assert.NotContains(t, output, "GHSA-low")
-}
-
-func TestAuditCmd_SeverityFilter_Medium(t *testing.T) {
-	setupAuditTest(t, `module(name = "test", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.46.0")
-`)
-	resetAuditFlags()
-	auditSeverity = "medium"
-
-	oldClient := osvClient
-	osvClient = &mockOSV{
-		Vulnerabilities: map[string][]osv.Vulnerability{
-			"rules_go@0.46.0": {
-				{
-					ID:       "GHSA-high",
-					Summary:  "High vulnerability",
-					Severity: osv.SeverityHigh,
-				},
-				{
-					ID:       "GHSA-medium",
-					Summary:  "Medium vulnerability",
-					Severity: osv.SeverityMedium,
-				},
-				{
-					ID:       "GHSA-low",
-					Summary:  "Low vulnerability",
-					Severity: osv.SeverityLow,
-				},
-			},
-		},
+			require.EqualError(t, err, fmt.Sprintf("%d vulnerabilities found", len(tt.shown)))
+			var result AuditResult
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
+			ids := make([]string, 0, len(result.Vulnerabilities))
+			for _, v := range result.Vulnerabilities {
+				ids = append(ids, v.ID)
+			}
+			assert.Equal(t, tt.shown, ids)
+			assert.Equal(t, tt.hidden, result.Summary.Hidden)
+		})
 	}
-	t.Cleanup(func() { osvClient = oldClient })
-
-	var buf bytes.Buffer
-	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(nil) })
-
-	_ = auditCmd.RunE(auditCmd, []string{})
-
-	output := buf.String()
-	// Should show high and medium
-	assert.Contains(t, output, "GHSA-high")
-	assert.Contains(t, output, "GHSA-medium")
-	assert.NotContains(t, output, "GHSA-low")
-}
-
-func TestAuditCmd_SeverityFilter_Low(t *testing.T) {
-	setupAuditTest(t, `module(name = "test", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.46.0")
-`)
-	resetAuditFlags()
-	auditSeverity = "low"
-
-	oldClient := osvClient
-	osvClient = &mockOSV{
-		Vulnerabilities: map[string][]osv.Vulnerability{
-			"rules_go@0.46.0": {
-				{
-					ID:       "GHSA-low",
-					Summary:  "Low vulnerability",
-					Severity: osv.SeverityLow,
-				},
-			},
-		},
-	}
-	t.Cleanup(func() { osvClient = oldClient })
-
-	var buf bytes.Buffer
-	auditCmd.SetOut(&buf)
-	t.Cleanup(func() { auditCmd.SetOut(nil) })
-
-	_ = auditCmd.RunE(auditCmd, []string{})
-
-	output := buf.String()
-	assert.Contains(t, output, "GHSA-low")
 }
 
 func TestAuditCmd_ExitCode_Vulnerabilities(t *testing.T) {

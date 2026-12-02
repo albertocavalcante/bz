@@ -3,110 +3,49 @@ package module
 import (
 	"testing"
 
-	ast "github.com/albertocavalcante/go-bzlmod-ast"
-	"github.com/albertocavalcante/go-bzlmod-ast/label"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestToSummary_IncludesOverridesAndExtensions(t *testing.T) {
+func TestToSummary(t *testing.T) {
 	t.Parallel()
+	f, err := LoadContent("MODULE.bazel", []byte(`module(name = "demo", version = "1.2.3")
 
-	extFile, err := label.ParseApparentLabel("@rules_go//go:extensions.bzl")
-	if err != nil {
-		t.Fatalf("ParseApparentLabel() error = %v", err)
-	}
-	extName, err := label.NewStarlarkIdentifier("go")
-	if err != nil {
-		t.Fatalf("NewStarlarkIdentifier() error = %v", err)
-	}
+bazel_dep(name = "rules_go", version = "0.50.0", dev_dependency = True)
+bazel_dep(name = "gazelle", version = "0.38.0")
 
-	f := &File{
-		Module: &ast.ModuleDecl{
-			Name:       label.MustModule("demo"),
-			Version:    label.MustVersion("1.2.3"),
-			VersionArg: ast.StringArg{Value: "1.2.3"},
+go = use_extension("@rules_go//go:extensions.bzl", "go", dev_dependency = True, isolate = True)
+
+single_version_override(module_name = "single_mod", version = "2.0.0", registry = "https://r.example")
+single_version_override(module_name = "registry_mod", registry = "https://r.example")
+multiple_version_override(module_name = "multi_mod", versions = ["1.0.0", "2.0.0"], registry = "https://m.example")
+git_override(module_name = "git_mod", remote = "https://g.example/a.git", commit = "1234567890abcdef")
+git_override(module_name = "tag_mod", remote = "https://g.example/b.git", tag = "v1")
+git_override(module_name = "branch_mod", remote = "https://g.example/c.git", branch = "main")
+archive_override(module_name = "archive_mod", urls = ["https://example.com/a.tar.gz", "https://mirror.example/a.tar.gz"])
+local_path_override(module_name = "local_mod", path = "../local_mod")
+`))
+	require.NoError(t, err)
+
+	assert.Equal(t, Summary{
+		Name:    "demo",
+		Version: "1.2.3",
+		Deps: []Dep{
+			{Name: "rules_go", Version: "0.50.0", Dev: true},
+			{Name: "gazelle", Version: "0.38.0"},
 		},
-		Deps: []*ast.BazelDep{
-			{
-				Name:          label.MustModule("rules_go"),
-				Version:       label.MustVersion("0.50.0"),
-				VersionArg:    ast.StringArg{Value: "0.50.0"},
-				DevDependency: true,
-			},
+		Extensions: []Extension{
+			{Name: "go", File: "@rules_go//go:extensions.bzl", DevDependency: true, Isolate: true},
 		},
-		Extensions: []*ast.UseExtension{
-			{
-				ExtensionFile: extFile,
-				ExtensionName: extName,
-				DevDependency: true,
-				Isolate:       true,
-			},
+		Overrides: []Override{
+			{Type: "single_version", Module: "single_mod", Detail: "2.0.0", Pins: true, Registry: "https://r.example", Line: 8, Column: 1},
+			{Type: "single_version", Module: "registry_mod", Registry: "https://r.example", Line: 9, Column: 1},
+			{Type: "multiple_version", Module: "multi_mod", Detail: "1.0.0, 2.0.0", Registry: "https://m.example", Line: 10, Column: 1},
+			{Type: "git", Module: "git_mod", Detail: "1234567890ab", Line: 11, Column: 1},
+			{Type: "git", Module: "tag_mod", Detail: "v1", Line: 12, Column: 1},
+			{Type: "git", Module: "branch_mod", Detail: "main", Line: 13, Column: 1},
+			{Type: "archive", Module: "archive_mod", Detail: "https://example.com/a.tar.gz", Line: 14, Column: 1},
+			{Type: "local_path", Module: "local_mod", Detail: "../local_mod", Line: 15, Column: 1},
 		},
-		Overrides: []ast.Override{
-			&ast.SingleVersionOverride{
-				Module:  label.MustModule("single_mod"),
-				Version: label.MustVersion("2.0.0"),
-			},
-			&ast.MultipleVersionOverride{
-				Module: label.MustModule("multi_mod"),
-				Versions: []label.Version{
-					label.MustVersion("1.0.0"),
-					label.MustVersion("2.0.0"),
-				},
-			},
-			&ast.GitOverride{
-				Module: label.MustModule("git_mod"),
-				Commit: "1234567890abcdef",
-			},
-			&ast.ArchiveOverride{
-				Module: label.MustModule("archive_mod"),
-				URLs:   []string{"https://example.com/archive.tar.gz"},
-			},
-			&ast.LocalPathOverride{
-				Module: label.MustModule("local_mod"),
-				Path:   "../local_mod",
-			},
-		},
-	}
-
-	summary := f.ToSummary()
-
-	if summary.Name != "demo" || summary.Version != "1.2.3" {
-		t.Fatalf("summary identity = (%q, %q), want (%q, %q)", summary.Name, summary.Version, "demo", "1.2.3")
-	}
-	if len(summary.Deps) != 1 {
-		t.Fatalf("len(summary.Deps) = %d, want 1", len(summary.Deps))
-	}
-	if !summary.Deps[0].Dev {
-		t.Fatalf("summary dep dev = false, want true")
-	}
-	if len(summary.Extensions) != 1 {
-		t.Fatalf("len(summary.Extensions) = %d, want 1", len(summary.Extensions))
-	}
-	if !summary.Extensions[0].Isolate || !summary.Extensions[0].DevDependency {
-		t.Fatalf("summary extension flags = (%v, %v), want (true, true)", summary.Extensions[0].Isolate, summary.Extensions[0].DevDependency)
-	}
-	if len(summary.Overrides) != 5 {
-		t.Fatalf("len(summary.Overrides) = %d, want 5", len(summary.Overrides))
-	}
-
-	byType := map[string]Override{}
-	for _, ov := range summary.Overrides {
-		byType[ov.Type] = ov
-	}
-
-	if got := byType["single_version"].Detail; got != "2.0.0" {
-		t.Fatalf("single_version detail = %q, want %q", got, "2.0.0")
-	}
-	if got := byType["multiple_version"].Detail; got != "1.0.0, 2.0.0" {
-		t.Fatalf("multiple_version detail = %q, want %q", got, "1.0.0, 2.0.0")
-	}
-	if got := byType["git"].Detail; got != "1234567890ab" {
-		t.Fatalf("git detail = %q, want %q", got, "1234567890ab")
-	}
-	if got := byType["archive"].Detail; got != "https://example.com/archive.tar.gz" {
-		t.Fatalf("archive detail = %q, want %q", got, "https://example.com/archive.tar.gz")
-	}
-	if got := byType["local_path"].Detail; got != "../local_mod" {
-		t.Fatalf("local_path detail = %q, want %q", got, "../local_mod")
-	}
+	}, f.ToSummary())
 }
