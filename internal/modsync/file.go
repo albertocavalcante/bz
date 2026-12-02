@@ -9,7 +9,7 @@ import (
 	"path"
 	"slices"
 
-	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
+	"github.com/albertocavalcante/go-bzlmod-ast/bazelversion"
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -20,7 +20,7 @@ import (
 // normalizedVersion follows Bazel's version equality, including validation.
 func normalizedVersion(value string) (string, bool) {
 	parsed, err := bazelversion.Parse(value)
-	return parsed.Normalized, err == nil && !parsed.IsEmpty
+	return parsed.String(), err == nil && !parsed.IsEmpty()
 }
 
 func validModule(data []byte, name, version string) bool {
