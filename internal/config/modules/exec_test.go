@@ -133,3 +133,13 @@ func TestAuthBearerToken_EnvNameIsCheckedLikeEnv(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "BZ_REVIEW_SECRET", globals["a"].(*AuthValue).EnvVar)
 }
+
+func TestAuthBearerToken_NoPolicyOnTheThreadDeniesEverything(t *testing.T) {
+	thread := &starlark.Thread{Name: "test"} // SetEnvPolicy never called
+	fn := AuthModule()["bearer_token"].(*starlark.Builtin)
+
+	_, err := starlark.Call(thread, fn, nil, []starlark.Tuple{{starlark.String("env"), starlark.String("X")}})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `env: reading "X" is not allowed`)
+}

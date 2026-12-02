@@ -492,6 +492,36 @@ func (e Environment) workspaceContaining(path string) (string, error) {
 	return "", nil
 }
 
+// ConfigDirContaining returns the directory a config file at configPath
+// belongs to: the nearest ancestor with a workspace marker, else its own
+// directory. It is "" when that directory is the home directory or one of its
+// ancestors, which are never treated as a workspace (see [FindProjectConfig]).
+// Paths are compared as given; callers pass symlink-resolved paths.
+func ConfigDirContaining(configPath, home string) string {
+	dir := filepath.Dir(configPath)
+	isHomeOrAncestor := func(d string) bool {
+		rel, err := filepath.Rel(d, home)
+		return home != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if isHomeOrAncestor(dir) {
+		return ""
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		if isHomeOrAncestor(d) {
+			break
+		}
+		for _, m := range workspaceMarkers {
+			if fi, err := os.Stat(filepath.Join(d, m)); err == nil && !fi.IsDir() {
+				return d
+			}
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return dir
+}
+
 // Loaded is the result of reading the file and environment layers.
 type Loaded struct {
 	// Layers holds the file and environment layers, lowest precedence first.

@@ -424,3 +424,14 @@ func TestPrint_EscapesControlCharactersKeepingLayout(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "a\\x1b[2Jb\nc\td", got)
 }
+
+func TestEnv_NoPolicyOnTheThreadDeniesEverything(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "hunter2")
+	thread := &starlark.Thread{Name: "test"} // SetEnvPolicy never called
+
+	_, err := starlark.Eval(thread, "test.star", `env("SECRET_TOKEN")`, starlark.StringDict{"env": Env})
+
+	require.Error(t, err)
+	assert.Equal(t, "test.star:1:4: env: reading \"SECRET_TOKEN\" is not allowed\n  help: a bz.star may only read variables listed in the user config; set HOME so bz can find ~/.config/bz/config.toml, then add env_allow = [\"SECRET_TOKEN\"] under [starlark]",
+		bzstarlark.WrapError(err).Error())
+}

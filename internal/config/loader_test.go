@@ -633,3 +633,79 @@ func TestLoader_EnvIsDeniedUnlessThePolicyAllowsIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "hunter2", cfg.Workflows[0].Name)
 }
+
+func TestLoader_RefusesAnEnvAllowlistInsideTheConfigBeingEvaluated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	const body = "sync.workflow(name = \"w\", origin = registry.http(\"https://bcr.bazel.build\"), destination = registry.file(\"/tmp/r\"), modules = [\"a\"])\n"
+	write := func(path, content string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	}
+	policy := func(userFile string) builtins.EnvPolicy {
+		return builtins.EnvPolicy{Allowed: []string{"TOKEN"}, ConfigFile: userFile}
+	}
+	refusal := func(userFile, inside string) string {
+		return "user config " + userFile + " is inside " + inside + ", which holds the bz.star being evaluated, so its [starlark] env_allow cannot be trusted: a repository could have placed it there\n" +
+			"help: keep the user config outside any repository (bz reads $XDG_CONFIG_HOME/bz/config.toml, or ~/.config/bz/config.toml)"
+	}
+
+	t.Run("beside the bz.star, from another directory", func(t *testing.T) {
+		repo := t.TempDir()
+		write(filepath.Join(repo, "MODULE.bazel"), "")
+		write(filepath.Join(repo, "bz.star"), body)
+		userFile := filepath.Join(repo, ".cfg", "bz", "config.toml")
+		write(userFile, "[starlark]\nenv_allow = [\"TOKEN\"]\n")
+
+		_, err := NewLoader().WithEnvPolicy(policy(userFile)).Load(filepath.Join(repo, "bz.star"))
+
+		realRepo, _ := filepath.EvalSymlinks(repo)
+		require.EqualError(t, err, refusal(userFile, realRepo))
+	})
+
+	t.Run("marker-less repository, bz.star in a subdirectory", func(t *testing.T) {
+		repo := t.TempDir()
+		write(filepath.Join(repo, "sub", "bz.star"), body)
+		userFile := filepath.Join(repo, "sub", ".cfg", "bz", "config.toml")
+		write(userFile, "[starlark]\nenv_allow = [\"TOKEN\"]\n")
+
+		_, err := NewLoader().WithEnvPolicy(policy(userFile)).Load(filepath.Join(repo, "sub", "bz.star"))
+
+		realSub, _ := filepath.EvalSymlinks(filepath.Join(repo, "sub"))
+		require.EqualError(t, err, refusal(userFile, realSub))
+	})
+
+	t.Run("workspace root above the bz.star", func(t *testing.T) {
+		repo := t.TempDir()
+		write(filepath.Join(repo, "MODULE.bazel"), "")
+		write(filepath.Join(repo, "tools", "bz.star"), body)
+		userFile := filepath.Join(repo, ".cfg", "bz", "config.toml")
+		write(userFile, "[starlark]\nenv_allow = [\"TOKEN\"]\n")
+
+		_, err := NewLoader().WithEnvPolicy(policy(userFile)).Load(filepath.Join(repo, "tools", "bz.star"))
+
+		realRepo, _ := filepath.EvalSymlinks(repo)
+		require.EqualError(t, err, refusal(userFile, realRepo))
+	})
+
+	t.Run("a user config outside the repository is fine", func(t *testing.T) {
+		repo := t.TempDir()
+		write(filepath.Join(repo, "MODULE.bazel"), "")
+		write(filepath.Join(repo, "bz.star"), body)
+		userFile := filepath.Join(home, ".config", "bz", "config.toml")
+
+		_, err := NewLoader().WithEnvPolicy(policy(userFile)).Load(filepath.Join(repo, "bz.star"))
+
+		require.NoError(t, err)
+	})
+
+	t.Run("a bz.star in the home directory is fine", func(t *testing.T) {
+		write(filepath.Join(home, "bz.star"), body)
+		userFile := filepath.Join(home, ".config", "bz", "config.toml")
+
+		_, err := NewLoader().WithEnvPolicy(policy(userFile)).Load(filepath.Join(home, "bz.star"))
+
+		require.NoError(t, err)
+	})
+}
