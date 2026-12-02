@@ -39,7 +39,7 @@ Examples:
   bz mod add --dev gazelle@0.38.0
   bz mod add --dry-run rules_go@0.50.1
   bz mod add --no-verify my_module@1.0.0   # Skip validation`,
-	Args:              cobra.MinimumNArgs(1),
+	Args:              cmdutil.AtLeastOne("module", "bz mod add rules_go@0.50.1"),
 	RunE:              runAdd,
 	ValidArgsFunction: completeModuleNames,
 }

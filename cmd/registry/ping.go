@@ -49,7 +49,7 @@ Examples:
   bz registry ping                          # Check default BCR
   bz registry ping https://my.registry      # Check specific registry
   bz registry ping --format=json            # Output as JSON`,
-	Args:          cobra.MaximumNArgs(1),
+	Args:          cmdutil.AtMostOne("registry"),
 	RunE:          runPing,
 	SilenceUsage:  true,
 	SilenceErrors: true,
