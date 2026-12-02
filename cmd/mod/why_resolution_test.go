@@ -199,17 +199,21 @@ func TestWhy_EveryVersionKeepsItsShortestPath(t *testing.T) {
 	assert.Equal(t, "tt is required by:\n  m -> xx@1.0 -> tt@1.0\n  m -> yy@1.0 -> mm@1.0 -> tt@2.0\n", out)
 }
 
-// Paths of one length are ordered by module name, then version, not by
-// the selected version they lead to.
+// Paths of one length are ordered by module name, then version, neither by
+// the selected version they lead to nor by its version string: one case
+// puts tt@1.9 after tt@1.10 as strings, the other before it in version
+// order, and a comes first in both.
 func TestWhy_EqualLengthPathsInNameOrder(t *testing.T) {
-	out, err := runWhyOn(t, map[string]testutil.TestModule{
-		"a":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.10"}}},
-		"b":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@1.9"}}},
-		"tt": {Versions: []string{"1.9", "1.10"}},
-	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0\")\n" +
-		"bazel_dep(name = \"a\", version = \"1.0\")\nmultiple_version_override(module_name = \"tt\", versions = [\"1.9\", \"1.10\"])\n"}, "tt", nil)
-	require.NoError(t, err)
-	assert.Equal(t, "tt is required by:\n  m -> a@1.0 -> tt@1.10\n  m -> b@1.0 -> tt@1.9\n", out)
+	for _, tc := range []struct{ viaA, viaB string }{{"1.9", "1.10"}, {"1.10", "1.9"}} {
+		out, err := runWhyOn(t, map[string]testutil.TestModule{
+			"a":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@" + tc.viaA}}},
+			"b":  {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"tt@" + tc.viaB}}},
+			"tt": {Versions: []string{"1.9", "1.10"}},
+		}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"b\", version = \"1.0\")\n" +
+			"bazel_dep(name = \"a\", version = \"1.0\")\nmultiple_version_override(module_name = \"tt\", versions = [\"1.9\", \"1.10\"])\n"}, "tt", nil)
+		require.NoError(t, err)
+		assert.Equal(t, "tt is required by:\n  m -> a@1.0 -> tt@"+tc.viaA+"\n  m -> b@1.0 -> tt@"+tc.viaB+"\n", out)
+	}
 }
 
 // A version with more shortest paths than the bound still leaves room for
