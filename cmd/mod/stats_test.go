@@ -163,8 +163,7 @@ bazel_dep(name = "module_a", version = "1.0.0")
 
 	output := buf.String()
 	// Max depth: root -> module_a -> module_b -> module_c -> module_d = 4
-	assert.Contains(t, output, "Max depth:")
-	assert.Contains(t, output, "4")
+	assert.Regexp(t, `(?m)^  Max depth:\s+4$`, output)
 }
 
 func TestStatsCmd_JSONOutput(t *testing.T) {
@@ -356,4 +355,43 @@ bazel_dep(name = "a", version = "1.0")
 	err := statsCmd.RunE(statsCmd, nil)
 
 	require.ErrorContains(t, err, "missing@1.0")
+}
+
+// --dev-dependencies and --bazel-version work as in bz mod graph, so stats
+// can describe the graph graph shows; the direct and dev figures count
+// declarations either way.
+func TestStatsCmd_ResolutionFlags(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{
+		"a":      {Versions: []string{"1.0"}},
+		"tool":   {Versions: []string{"1.0"}, Deps: map[string][]string{"1.0": {"helper@1.0"}}},
+		"helper": {Versions: []string{"1.0"}},
+	})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "a", version = "1.0")
+bazel_dep(name = "tool", version = "1.0", dev_dependency = True)
+`})
+	t.Setenv("USE_BAZEL_VERSION", "")
+	var buf bytes.Buffer
+	statsCmd.SetOut(&buf)
+	t.Cleanup(func() {
+		statsCmd.SetOut(os.Stdout)
+		statsFormat, statsDevDeps, statsBazelVersion = "text", "include", ""
+	})
+	run := func(devDeps, bazelVersion string) (string, error) {
+		buf.Reset()
+		statsFormat, statsDevDeps, statsBazelVersion = "json", devDeps, bazelVersion
+		err := statsCmd.RunE(statsCmd, nil)
+		return buf.String(), err
+	}
+
+	out, err := run("include", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":1,"total_modules":3,"max_depth":2,"dev_dependencies":1,"overridden":[]}`, out)
+
+	out, err = run("exclude", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"direct_dependencies":2,"transitive_dependencies":0,"total_modules":1,"max_depth":1,"dev_dependencies":1,"overridden":[]}`, out)
+
+	_, err = run("include", "1.0.0")
+	require.ErrorContains(t, err, `--bazel-version names Bazel "1.0.0", for which bz has no MODULE.tools data`)
 }

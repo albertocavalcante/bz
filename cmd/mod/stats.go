@@ -15,7 +15,9 @@ import (
 )
 
 var (
-	statsFormat string
+	statsFormat       string
+	statsDevDeps      string
+	statsBazelVersion string
 )
 
 var statsCmd = &cobra.Command{
@@ -27,9 +29,11 @@ var statsCmd = &cobra.Command{
 The figures describe the graph bz mod graph shows: your MODULE.bazel resolved
 the way Bazel does, with minimal version selection and your overrides, so each
 module counts at the version Bazel selects. Your module's dev_dependency
-modules take part, as in Bazel. The modules Bazel's built-in bazel_tools
-requires take part only when bz knows the Bazel release (USE_BAZEL_VERSION or
-.bazelversion).
+modules take part, as in Bazel; --dev-dependencies=exclude leaves them out,
+like Bazel's --ignore_dev_dependency. The modules Bazel's built-in
+bazel_tools requires take part only when bz knows the Bazel release
+(--bazel-version, USE_BAZEL_VERSION or .bazelversion). Both flags work as in
+bz mod graph, so the figures describe the graph it shows with the same flags.
 
   Direct dependencies      bazel_dep calls; one module under two repo names
                            counts twice
@@ -39,19 +43,24 @@ requires take part only when bz knows the Bazel release (USE_BAZEL_VERSION or
   Max depth                the longest shortest path from your module
   Dev dependencies         bazel_dep calls with dev_dependency = True
 
-A git_override or archive_override module is not fetched: it counts as a
-module, but its dependencies are unknown, so it is listed as overridden. A
-module the registry cannot serve fails the command, as it fails Bazel.
+The direct and dev figures count declarations, whatever --dev-dependencies
+says. A git_override or archive_override module is not fetched: it counts as
+a module, but its dependencies are unknown, so it is listed as overridden and
+named in a note on stderr. A module the registry cannot serve fails the
+command, as it fails Bazel.
 
 Examples:
   bz mod stats
   bz mod stats --format=json
+  bz mod stats --dev-dependencies=exclude
+  bz mod stats --bazel-version=8.4.0
   bz mod stats --registry=/path/to/registry`,
 	RunE: runStats,
 }
 
 func configureStatsCmd() {
 	cmdutil.AddFormatFlag(statsCmd, &statsFormat)
+	addResolutionFlags(statsCmd, &statsDevDeps, &statsBazelVersion)
 	Cmd.AddCommand(statsCmd)
 }
 
@@ -91,14 +100,16 @@ func runStats(cmd *cobra.Command, args []string) error {
 			RegistryURL:      registryURL,
 			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
 			RedirectHelp:     redirectHelp,
-			IncludeDev:       true,
+			IncludeDev:       statsDevDeps == cmdutil.DevDependenciesInclude,
+			BazelVersion:     statsBazelVersion,
+			BazelVersionFlag: "--bazel-version",
 		})
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote)
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedNote(result.UnfetchedOverrides, "counted"))
 	stats := calculateStats(f, result)
 
 	out := cmd.OutOrStdout()

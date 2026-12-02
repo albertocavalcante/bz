@@ -23,7 +23,7 @@ import (
 var (
 	whyFormat       string
 	whyAll          bool
-	whyIgnoreDev    bool
+	whyDevDeps      string
 	whyBazelVersion string
 )
 
@@ -40,7 +40,8 @@ This command resolves your MODULE.bazel the way bz mod graph does and lists
 the paths from your module to the selected version of the given module,
 shortest first. --all lists longer paths too, up to 100. Your module's
 dev_dependency modules take part, as in bazel mod explain;
---ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
+--dev-dependencies=exclude leaves them out, like Bazel's
+--ignore_dev_dependency.
 A selected version its registry yanked, on which a Bazel build fails, is
 named in a note on stderr unless BZLMOD_ALLOW_YANKED_VERSIONS allows it, as
 in Bazel.
@@ -49,17 +50,14 @@ Examples:
   bz mod why protobuf
   bz mod why protobuf --all
   bz mod why protobuf --format=json
-  bz mod why protobuf --ignore-dev-dependency`,
+  bz mod why protobuf --dev-dependencies=exclude`,
 	RunE: runWhy,
 }
 
 func configureWhyCmd() {
 	cmdutil.AddFormatFlag(whyCmd, &whyFormat)
 	whyCmd.Flags().BoolVar(&whyAll, "all", false, "Show all paths, up to 100 (default: shortest paths only)")
-	whyCmd.Flags().BoolVar(&whyIgnoreDev, "ignore-dev-dependency", false,
-		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
-	whyCmd.Flags().StringVar(&whyBazelVersion, "bazel-version", "",
-		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+	addResolutionFlags(whyCmd, &whyDevDeps, &whyBazelVersion)
 	Cmd.AddCommand(whyCmd)
 }
 
@@ -106,7 +104,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 			RegistryURL:           registryURL,
 			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
 			RedirectHelp:          redirectHelp,
-			IncludeDev:            !whyIgnoreDev,
+			IncludeDev:            whyDevDeps == cmdutil.DevDependenciesInclude,
 			BazelVersion:          whyBazelVersion,
 			BazelVersionFlag:      "--bazel-version",
 			Yanked:                resolve.YankedNoted,
@@ -137,7 +135,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		if !result.Found {
-			err := notFoundError(f, resolved.Graph, target, rootName, overridden)
+			err := notFoundError(f, resolved.Graph, target, rootName, overridden, whyDevDeps)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Error: "+err.Error())
 			return cmdutil.AlreadyReported(err)
 		}
@@ -145,7 +143,7 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	}
 
 	if !result.Found {
-		return notFoundError(f, resolved.Graph, target, rootName, overridden)
+		return notFoundError(f, resolved.Graph, target, rootName, overridden, whyDevDeps)
 	}
 	return printWhyText(out, result)
 }
@@ -213,7 +211,7 @@ func compareModuleKeys(a, b graph.ModuleKey) int {
 
 // notFoundError reports a module no path reaches. With modules whose
 // dependencies are unknown, it may not claim the module is absent.
-func notFoundError(f *module.File, g *graph.Graph, target, rootName string, overridden []string) error {
+func notFoundError(f *module.File, g *graph.Graph, target, rootName string, overridden []string, devDeps string) error {
 	var sb strings.Builder
 	if len(overridden) > 0 {
 		fmt.Fprintf(&sb, "could not determine whether %q is a dependency: %d overridden %s not expanded (%s)\n"+
@@ -235,8 +233,8 @@ func notFoundError(f *module.File, g *graph.Graph, target, rootName string, over
 	if s := registry.FindSuggestions(target, slices.Compact(names), 3); len(s) > 0 {
 		fmt.Fprintf(&sb, "\nhelp: did you mean %s?", strings.Join(s, ", "))
 	}
-	if whyIgnoreDev && slices.ContainsFunc(f.Deps, func(d *ast.BazelDep) bool { return d.DevDependency }) {
-		sb.WriteString("\nhelp: --ignore-dev-dependency leaves out dev_dependency modules; drop it to search them too")
+	if devDeps == cmdutil.DevDependenciesExclude && slices.ContainsFunc(f.Deps, func(d *ast.BazelDep) bool { return d.DevDependency }) {
+		sb.WriteString("\nhelp: --dev-dependencies=exclude leaves out dev_dependency modules; pass --dev-dependencies=include to search them too")
 	}
 	sb.WriteString("\nhelp: run 'bz mod list' to see the declared dependencies")
 	return errors.New(sb.String())

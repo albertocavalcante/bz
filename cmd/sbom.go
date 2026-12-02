@@ -25,7 +25,7 @@ var (
 	sbomFormat            string
 	sbomOutput            string
 	sbomIncludeTransitive bool
-	sbomIncludeDev        bool
+	sbomDevDeps           string
 	sbomBazelVersion      string
 	sbomAllowYanked       []string
 )
@@ -48,7 +48,8 @@ module extensions are not evaluated. The modules Bazel's built-in bazel_tools
 requires take part only when bz knows the Bazel release (--bazel-version,
 USE_BAZEL_VERSION or .bazelversion); without it, some modules may be listed at
 lower versions than Bazel selects. Your module's dev_dependency modules are
-left out unless --include-dev is set; a plain bazel build resolves them too.
+left out unless --dev-dependencies=include is set; a plain bazel build
+resolves them too.
 Licenses and copyright are NOASSERTION: bz does not read them yet.
 
 A selected version its registry has yanked fails the command, as it fails a
@@ -77,7 +78,7 @@ Examples:
   bz sbom --output=sbom.json
   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom
   bz sbom --include-transitive=false
-  bz sbom --include-dev
+  bz sbom --dev-dependencies=include
   bz sbom --bazel-version=8.4.0
   bz sbom --allow-yanked-versions=foo@1.0.0,bar@2.1`,
 	RunE:          runSBOM,
@@ -95,7 +96,9 @@ func configureSBOMCmd() {
 		"SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON)"))
 	sbomCmd.Flags().StringVar(&sbomOutput, "output", "", "Output file path (default: stdout)")
 	sbomCmd.Flags().BoolVar(&sbomIncludeTransitive, "include-transitive", true, "Include transitive dependencies")
-	sbomCmd.Flags().BoolVar(&sbomIncludeDev, "include-dev", false, "Include the root module's dev_dependency modules")
+	cmdutil.AddDevDependenciesFlag(sbomCmd, &sbomDevDeps, cmdutil.DevDependenciesExclude,
+		"Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). "+
+			"Listed dev modules are not marked as such")
 	sbomCmd.Flags().StringVar(&sbomBazelVersion, "bazel-version", "",
 		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
 	sbomCmd.Flags().StringArrayVar(&sbomAllowYanked, allowYankedFlag, nil,
@@ -140,7 +143,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		ExplicitRegistry: cli.GetRegistry() != "",
 		RedirectHelp: "change the registry URL to the redirect target if you trust it: " +
 			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel",
-		IncludeDev:            sbomIncludeDev,
+		IncludeDev:            sbomDevDeps == cmdutil.DevDependenciesInclude,
 		BazelVersion:          sbomBazelVersion,
 		BazelVersionFlag:      "--bazel-version",
 		Yanked:                resolve.YankedFail,

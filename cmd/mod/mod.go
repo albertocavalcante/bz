@@ -16,6 +16,16 @@ import (
 // registryFlag is the registry URL (set via --registry flag)
 var registryFlag string
 
+// addResolutionFlags registers the flags graph, why and stats share, so one
+// resolution can be reproduced across them: --dev-dependencies and
+// --bazel-version.
+func addResolutionFlags(cmd *cobra.Command, devDependencies, bazelVersion *string) {
+	cmdutil.AddDevDependenciesFlag(cmd, devDependencies, cmdutil.DevDependenciesInclude,
+		"Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency")
+	cmd.Flags().StringVar(bazelVersion, "bazel-version", "",
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+}
+
 // redirectHelp is the help line for a registry redirect that the commands
 // resolving the module graph refuse.
 const redirectHelp = "change the registry URL to the redirect target if you trust it: " +

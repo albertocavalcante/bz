@@ -61,8 +61,9 @@ the upstream package name; bz says so and prints a note on stderr.
 A module pinned by single_version_override is queried at the pinned version;
 other overridden modules (git, archive, local_path, multiple_version, or an
 override that names a registry) are unmatchable. Transitive dependencies are not
-audited. Every run reports how many direct dependencies were queried and lists
-each one that was not, with the reason.
+audited; direct dependencies include dev_dependency modules. Every run reports
+how many direct dependencies were queried and lists each one that was not,
+with the reason.
 
 --fix adds a "Fixed In" column, the record's lowest fixed version above the
 module's version, and suggests per module the lowest non-yanked registry
