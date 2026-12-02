@@ -409,42 +409,51 @@ counts in the direct dependencies figure and is left out of the others. A
 
 ### `bz mod why`
 
-Show the dependency path(s) that bring a module into your project.
+Show the dependency path(s) that bring a module into your project, through the
+graph [`bz mod graph`](#bz-mod-graph) shows: selected versions, overrides and
+`include()` files, as Bazel resolves them.
 
 ```bash
-bz mod why protobuf              # why is protobuf included?
-bz mod why protobuf --all        # show all paths, not just shortest
+bz mod why protobuf                # why is protobuf included?
+bz mod why protobuf --all          # also longer paths, up to 100
 bz mod why protobuf --json
+bz mod why protobuf --ignore-dev-dependency  # not through your dev_dependency modules
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--all` | Show all paths (default: shortest paths only) |
+| `--all` | Show all paths, up to 100 (default: shortest paths only) |
 | `--json` | Output as JSON |
+| `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
+| `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
 **Example output:**
 ```
 protobuf is a direct dependency
 
 protobuf is required by:
-  my_project -> rules_go@0.50.1 -> protobuf@25.3
   my_project -> protobuf@25.3
 ```
 
-Root dependencies whose module comes from elsewhere (`git`, `archive`,
-`local_path`, or an override that names a `registry`) are found as direct
-dependencies but not expanded; they are listed in `overridden`, and if the
-module is not found the command cannot rule it out and exits 1 saying so.
-Overrides that leave the module in the registry are expanded at the version
-Bazel selects.
+Paths end at the selected version and are listed shortest first, then in
+order of their module names and versions. With several selected versions of
+the module (a `multiple_version_override`), each version's shortest paths are
+listed, the farther ones too. Your module's `dev_dependency`
+modules take part, as in `bazel mod explain`, unless
+`--ignore-dev-dependency` is set. A graph can have exponentially many
+paths, so at most 100 are listed, though every selected version keeps at
+least its shortest path; when paths are left out, a note says so
+(`"truncated"` in JSON).
+
+A `git_override` or `archive_override` module is not fetched, so its
+dependencies are unknown: it is listed in `overridden`, and if the module is
+not found the command cannot rule it out and exits 1 saying so.
 
 A module that is not a dependency is an error: the command prints a message
-with a "did you mean" suggestion from your declared dependencies and exits 1.
-With `--json` it still prints the document (`"found": false`) first.
-If some modules could not be fetched, the search is incomplete: the command
-says it could not determine the answer, lists the unreachable modules, and
-exits 1 instead of claiming the module is absent (`--json` adds `incomplete`
-and `unreachable`). Suggestions come from every module the search reached.
+with a "did you mean" suggestion from the resolved modules and exits 1. With
+`--json` it still prints the document (`"found": false`) first. A module that
+the registry cannot serve fails the resolution, as in Bazel, so no answer is
+given from a partial graph.
 
 ---
 

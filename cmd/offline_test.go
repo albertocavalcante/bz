@@ -107,6 +107,7 @@ func TestOfflineRegistryCommandsDefaultHost(t *testing.T) {
 		{"--offline", "cache", "download", "--cache-dir", t.TempDir(), "fixture@1.0.0"},
 		{"--offline", "sbom"},
 		{"--offline", "mod", "graph"},
+		{"--offline", "mod", "why", "fixture"},
 		{"--offline", "mod", "info", "fixture"},
 	} {
 		stdout, stderr, code := runCLI(t, args...)
@@ -126,6 +127,7 @@ func TestOfflineLocalRegistryCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"--offline", "--registry", origin, "sbom"},
 		{"--offline", "mod", "graph", "--registry", origin},
+		{"--offline", "mod", "why", "fixture", "--registry", origin},
 		{"--offline", "mod", "info", "fixture", "--registry", origin},
 		{"--offline", "cache", "download", "--registry", origin, "--cache-dir", t.TempDir(), "fixture@1.0.0"},
 		{"--offline", "mod", "sync", "-c", config, "mirror"},
@@ -150,8 +152,9 @@ func writeOfflineTestModule(t *testing.T) {
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(content), 0o644))
 }
 
-// Offline, bz mod graph resolves the implicit default registry from bz's
-// cache, as bz sbom does, and refuses a registry the user names.
+// Offline, bz mod graph and bz mod why resolve the implicit default
+// registry from bz's cache, as bz sbom does, and refuse a registry the user
+// names.
 func TestOfflineModGraphReadsCache(t *testing.T) {
 	syncEnv(t)
 	t.Setenv("USE_BAZEL_VERSION", "")
@@ -171,6 +174,9 @@ func TestOfflineModGraphReadsCache(t *testing.T) {
 	stdout, stderr, code := runCLI(t, "--offline", "mod", "graph")
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "app\n└── parent@1.0.0\n    └── child@1.0.0\n", stdout)
+	stdout, stderr, code = runCLI(t, "--offline", "mod", "why", "child")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "child is required by:\n  app -> parent@1.0.0 -> child@1.0.0\n", stdout)
 
 	stdout, stderr, code = runCLI(t, "--offline", "mod", "graph", "--registry", "https://registry.example")
 	assert.Equal(t, 1, code)
