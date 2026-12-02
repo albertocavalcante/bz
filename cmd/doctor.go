@@ -100,10 +100,11 @@ Checks performed:
   - bazel in PATH (located, not run)
   - MODULE.bazel, searched upward from the current directory; its directory
     is the workspace root for the next checks
-  - The Bazel version the workspace selects, read without running Bazel:
-    USE_BAZEL_VERSION, then the workspace .bazeliskrc, then .bazelversion. A
-    warning when none pins one, or when .bazeliskrc chooses where Bazelisk
-    downloads Bazel from
+  - The Bazel version Bazelisk selects, read without running Bazel, in
+    Bazelisk's order: USE_BAZEL_VERSION, then the nearest .bazeliskrc found
+    walking up from the workspace, then ~/.bazeliskrc, then the nearest
+    .bazelversion. The file that decides is shown. A warning when none pins
+    one, or when the .bazeliskrc chooses where Bazelisk downloads Bazel from
   - Only with --run-bazel: "bazel --version", which Bazelisk may answer by
     downloading the selected release. Bazelisk never runs the workspace's
     tools/bazel wrapper; Bazel's packaged launcher (for example from apt)
@@ -335,8 +336,8 @@ func checkModuleBazel(out io.Writer) (DoctorCheck, string) {
 	return check, filepath.Dir(path)
 }
 
-// checkBazelVersion reports the Bazel version the workspace selects for
-// Bazelisk and where it comes from, without running Bazel. A missing pin is
+// checkBazelVersion reports the Bazel version Bazelisk selects when run in
+// root and where it comes from, without running Bazel. A missing pin is
 // only a warning: Bazelisk then uses the latest release.
 func checkBazelVersion(out io.Writer, root string) (DoctorCheck, bazelpin.Pin) {
 	check := DoctorCheck{Name: "bazel_version"}
@@ -363,7 +364,7 @@ func checkBazelVersion(out io.Writer, root string) (DoctorCheck, bazelpin.Pin) {
 	}
 	if len(pin.DownloadKeys) > 0 {
 		check.Status = statusWarn
-		check.Message += "; .bazeliskrc sets " + strings.Join(pin.DownloadKeys, " and ") + ", a download host this repository chose"
+		check.Message += "; " + bzconfig.DisplayPath(pin.DownloadFile) + " sets " + strings.Join(pin.DownloadKeys, " and ") + ", a download host that file chose"
 		suggestions = append(suggestions, "Check that you trust that host before running bazel here")
 	}
 	check.Suggestion = strings.Join(suggestions, "; ")
@@ -372,8 +373,11 @@ func checkBazelVersion(out io.Writer, root string) (DoctorCheck, bazelpin.Pin) {
 
 // pinSource names where a pinned version comes from in a message.
 func pinSource(pin bazelpin.Pin) string {
-	if pin.Source == bazelpin.SourceBazeliskrc {
-		return "USE_BAZEL_VERSION in .bazeliskrc"
+	switch pin.Source {
+	case bazelpin.SourceBazeliskrc:
+		return "USE_BAZEL_VERSION in " + bzconfig.DisplayPath(pin.Path)
+	case bazelpin.SourceBazelversion:
+		return bzconfig.DisplayPath(pin.Path)
 	}
 	return pin.Source
 }

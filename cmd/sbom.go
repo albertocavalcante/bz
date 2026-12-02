@@ -100,7 +100,7 @@ func configureSBOMCmd() {
 		"Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). "+
 			"Listed dev modules are not marked as such")
 	sbomCmd.Flags().StringVar(&sbomBazelVersion, "bazel-version", "",
-		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazeliskrc, then .bazelversion)")
+		"Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion)")
 	sbomCmd.Flags().StringArrayVar(&sbomAllowYanked, allowYankedFlag, nil,
 		"Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. "+
 			"Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none)")

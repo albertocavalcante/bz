@@ -271,7 +271,7 @@ func TestSearchCmd_JSONNoMatch(t *testing.T) {
 `, searchJSON(t, root, 20, false, "zzz_nothing"))
 }
 
-// With -v each result adds the latest version and homepage, escaped, or the
+// With --details each result adds the latest version and homepage, escaped, or the
 // error that prevented reading them.
 func TestSearchCmd_JSONDetails(t *testing.T) {
 	root := t.TempDir()

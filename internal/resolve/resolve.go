@@ -203,7 +203,8 @@ func baseOptions(opts Options) (resolverURL, cacheDir string, resolveOpts []gobz
 // bazelVersion picks the Bazel release whose MODULE.tools dependencies
 // (those of the built-in bazel_tools module) take part in selection: the
 // caller's flag (flag, named flagName), else the version Bazelisk selects in
-// the workspace (bazelpin.Read). Without one they are left out; a version bz
+// the workspace (bazelpin.Read), which unlike earlier releases includes
+// .bazeliskrc files. Without one they are left out; a version bz
 // has no MODULE.tools data for gives a note, or an error for the flag.
 func bazelVersion(flag, flagName, workspace string) (version, note string, err error) {
 	version, source := flag, flagName

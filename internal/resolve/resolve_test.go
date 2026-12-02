@@ -65,6 +65,27 @@ func TestBazelVersion(t *testing.T) {
 	}
 }
 
+// The home .bazeliskrc counts as for Bazelisk, which runs the release it
+// selects; and an unreadable file is an error naming it.
+func TestBazelVersionBazeliskrcLayers(t *testing.T) {
+	t.Setenv("USE_BAZEL_VERSION", "")
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".bazeliskrc"), []byte("USE_BAZEL_VERSION=8.4.0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".bazelversion"), []byte("7.4.1\n"), 0o644))
+
+	got, _, err := bazelVersion("", "--bazel-version", dir)
+	require.NoError(t, err)
+	assert.Equal(t, "8.4.0", got)
+
+	rc := filepath.Join(dir, ".bazeliskrc")
+	require.NoError(t, os.Mkdir(rc, 0o755))
+	_, _, err = bazelVersion("", "--bazel-version", dir)
+	require.ErrorContains(t, err, "read the Bazel version: ")
+	assert.ErrorContains(t, err, rc)
+}
+
 // A release with no MODULE.tools data: the help names the caller's flag, or
 // the files when the command has none; through the flag itself it is an error.
 func TestBazelVersionUnknownRelease(t *testing.T) {

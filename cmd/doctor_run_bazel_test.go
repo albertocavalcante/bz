@@ -73,7 +73,7 @@ func TestDoctor_DoesNotRunBazelByDefault(t *testing.T) {
 		assert.NoFileExists(t, calls, "bazel was run by doctor --format=%s", format)
 		if format == "json" {
 			checks := doctorChecks(t, stdout)
-			assert.Equal(t, "Bazel 8.4.1 selected by .bazelversion", checks["bazel_version"].Message)
+			assert.Equal(t, "Bazel 8.4.1 selected by "+filepath.Join(ws, ".bazelversion"), checks["bazel_version"].Message)
 			assert.Equal(t, DoctorCheck{Name: "bazel_runs", Status: statusSkipped, Message: "bazel --version not run; pass --run-bazel"}, checks["bazel_runs"])
 		} else {
 			assert.Contains(t, stdout, "not run; pass --run-bazel to check that it starts")

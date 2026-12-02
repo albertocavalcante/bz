@@ -1,5 +1,5 @@
-// Package bazelpin finds the Bazel release a workspace selects for Bazelisk,
-// without running Bazel.
+// Package bazelpin finds the Bazel release Bazelisk selects, without running
+// Bazel.
 package bazelpin
 
 import (
@@ -17,64 +17,114 @@ const (
 	SourceBazelversion = ".bazelversion"
 )
 
-// Pin is the Bazel version a workspace selects and where it comes from.
+// Pin is the Bazel version Bazelisk selects and where it comes from.
 type Pin struct {
 	// Version is empty when nothing selects one; Bazelisk then uses the
 	// latest release.
 	Version string
-	Source  string
+	// Source is SourceEnv, SourceBazeliskrc or SourceBazelversion.
+	Source string
+	// Path is the file that selected Version; empty for SourceEnv.
+	Path string
 	// DownloadKeys lists the download settings (BAZELISK_BASE_URL,
-	// BAZELISK_FORMAT_URL) that the workspace .bazeliskrc sets and the
-	// environment does not override: a download host the repository chose.
+	// BAZELISK_FORMAT_URL) that the nearest .bazeliskrc, DownloadFile, sets
+	// and the environment does not override: a download host that file chose.
 	DownloadKeys []string
+	DownloadFile string
 }
 
-// Read returns the Bazel version Bazelisk selects in workspace, in
-// Bazelisk's order (README.md and config/config.go at v1.31.0):
-// USE_BAZEL_VERSION from the environment, then from the workspace
-// .bazeliskrc, then the first line of .bazelversion. A .bazeliskrc in the
-// user's home directory or below the workspace root is not read.
-func Read(workspace string) (Pin, error) {
-	rc, err := readBazeliskrc(filepath.Join(workspace, ".bazeliskrc"))
+// Read returns the Bazel version Bazelisk selects when run in start, in the
+// order of MakeDefaultConfig (core/core.go at v1.31.0): USE_BAZEL_VERSION
+// from the environment, then from the nearest .bazeliskrc found walking up
+// from start, then from ~/.bazeliskrc, then the first line of the nearest
+// .bazelversion found walking up from start. A file that exists but cannot be
+// read is an error naming it.
+func Read(start string) (Pin, error) {
+	nearest, nearestPath, err := findUp(start, ".bazeliskrc")
 	if err != nil {
 		return Pin{}, err
 	}
-	var pin Pin
-	for _, key := range []string{"BAZELISK_BASE_URL", "BAZELISK_FORMAT_URL"} {
-		if rc[key] != "" && os.Getenv(key) == "" {
-			pin.DownloadKeys = append(pin.DownloadKeys, key)
+	rcs := []rcFile{{parseBazeliskrc(nearest), nearestPath}}
+	if home, err := os.UserHomeDir(); err == nil {
+		homeRC := filepath.Join(home, ".bazeliskrc")
+		if homeRC != nearestPath {
+			data, err := readOptional(homeRC)
+			if err != nil {
+				return Pin{}, err
+			}
+			rcs = append(rcs, rcFile{parseBazeliskrc(data), homeRC})
 		}
 	}
-	switch {
-	case os.Getenv("USE_BAZEL_VERSION") != "":
-		pin.Version, pin.Source = os.Getenv("USE_BAZEL_VERSION"), SourceEnv
-	case rc["USE_BAZEL_VERSION"] != "":
-		pin.Version, pin.Source = rc["USE_BAZEL_VERSION"], SourceBazeliskrc
-	default:
-		data, err := os.ReadFile(filepath.Join(workspace, ".bazelversion"))
-		if errors.Is(err, fs.ErrNotExist) {
+	var pin Pin
+	for _, key := range []string{"BAZELISK_BASE_URL", "BAZELISK_FORMAT_URL"} {
+		if rcs[0].values[key] != "" && os.Getenv(key) == "" {
+			pin.DownloadKeys = append(pin.DownloadKeys, key)
+			pin.DownloadFile = nearestPath
+		}
+	}
+	if v := os.Getenv("USE_BAZEL_VERSION"); v != "" {
+		pin.Version, pin.Source = v, SourceEnv
+		return pin, nil
+	}
+	for _, rc := range rcs {
+		if v := rc.values["USE_BAZEL_VERSION"]; v != "" {
+			pin.Version, pin.Source, pin.Path = v, SourceBazeliskrc, rc.path
 			return pin, nil
 		}
-		if err != nil {
-			return Pin{}, err
-		}
-		line, _, _ := strings.Cut(string(data), "\n")
-		if v := strings.TrimSpace(line); v != "" {
-			pin.Version, pin.Source = v, SourceBazelversion
-		}
+	}
+	data, path, err := findUp(start, ".bazelversion")
+	if err != nil {
+		return Pin{}, err
+	}
+	line, _, _ := strings.Cut(string(data), "\n")
+	if v := strings.TrimSpace(line); v != "" {
+		pin.Version, pin.Source, pin.Path = v, SourceBazelversion, path
 	}
 	return pin, nil
 }
 
-// readBazeliskrc parses a .bazeliskrc as Bazelisk's parseFileConfig does:
-// a line starting with "#" is a comment, every other line with "=" sets the
-// trimmed key to the trimmed value, and a later line wins. A missing file
-// sets nothing.
-func readBazeliskrc(path string) (map[string]string, error) {
+type rcFile struct {
+	values map[string]string
+	path   string
+}
+
+// findUp reads the nearest file called name in dir or an ancestor. It returns
+// no data and an empty path when there is none.
+func findUp(dir, name string) (data []byte, path string, err error) {
+	for {
+		path = filepath.Join(dir, name)
+		data, err = readOptional(path)
+		if err != nil {
+			return nil, "", err
+		}
+		if data != nil {
+			return data, path, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil, "", nil
+		}
+		dir = parent
+	}
+}
+
+// readOptional returns nil data for a missing file; an empty file gives
+// non-nil empty data.
+func readOptional(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
+	return append([]byte{}, data...), nil
+}
+
+// parseBazeliskrc parses a .bazeliskrc as Bazelisk's parseFileConfig does:
+// a line starting with "#" is a comment, every other line with "=" sets the
+// trimmed key to the trimmed value, and a later line wins.
+func parseBazeliskrc(data []byte) map[string]string {
 	rc := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		key, value, ok := strings.Cut(line, "=")
@@ -83,5 +133,5 @@ func readBazeliskrc(path string) (map[string]string, error) {
 		}
 		rc[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
-	return rc, nil
+	return rc
 }
