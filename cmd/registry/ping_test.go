@@ -105,6 +105,8 @@ func TestPingCmd_UnhealthyRegistry(t *testing.T) {
 	assert.Contains(t, output, "HTTP 500")
 }
 
+// An unreachable registry is reported as a connection failure, not as an
+// HTTP status; the cause after the URL is OS text.
 func TestPingCmd_UnreachableRegistry(t *testing.T) {
 	serverURL := testutil.RefusingURL(t)
 
@@ -115,10 +117,11 @@ func TestPingCmd_UnreachableRegistry(t *testing.T) {
 
 	err := pingCmd.RunE(pingCmd, []string{serverURL})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "registry unavailable")
+	failure := `connection failed: Head "` + serverURL + `/bazel_registry.json": `
+	assert.True(t, strings.HasPrefix(err.Error(), "registry unavailable: "+failure), err.Error())
 
 	output := stdout.String()
-	assert.Contains(t, output, "Status: ERROR")
+	assert.True(t, strings.HasPrefix(output, "Registry: "+serverURL+"\nStatus: ERROR\nError: "+failure), output)
 }
 
 func TestPingCmd_JSONOutput(t *testing.T) {
@@ -281,14 +284,14 @@ func TestPing_Error(t *testing.T) {
 	assert.Contains(t, result.Error, "HTTP 500")
 }
 
-func TestPing_ContextCanceled(t *testing.T) {
+func TestPing_ConnectionFailure(t *testing.T) {
 	serverURL := testutil.RefusingURL(t)
 
 	ctx := context.Background()
 	result := ping(ctx, serverURL)
 
 	assert.Equal(t, "error", result.Status)
-	assert.NotEmpty(t, result.Error)
+	assert.True(t, strings.HasPrefix(result.Error, `connection failed: Head "`+serverURL+`/bazel_registry.json": `), result.Error)
 }
 
 func TestPrintPingText(t *testing.T) {
