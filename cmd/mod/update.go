@@ -52,7 +52,7 @@ Examples:
 }
 
 func configureUpdateCmd() {
-	updateCmd.Flags().BoolVar(&updateDryRun, "dry-run", false, "Show what would be updated without making changes")
+	updateCmd.Flags().BoolVarP(&updateDryRun, "dry-run", "n", false, "Show what would be updated without making changes")
 	Cmd.AddCommand(updateCmd)
 }
 

@@ -17,7 +17,7 @@ These flags are available for all commands:
 | `--offline[=false]` | Use no network: read only bz's cache and local registries. `--offline=false` forces online, overriding `BZ_OFFLINE` and config files |
 | `--registry <url>` | Override the default registry URL |
 | `-h`, `--help` | Show help for any command |
-| `-v`, `--version` | Show version information (on root command) |
+| `--version` | Show version information (on the root command; `bz version` also works) |
 
 ```bash
 bz mod info rules_go --no-color  # no ANSI colors
@@ -100,14 +100,14 @@ Add one or more dependencies to MODULE.bazel.
 bz mod add rules_go@0.50.1
 bz mod add rules_go@0.50.1 rules_python@0.35.0
 bz mod add --dev gazelle@0.38.0
-bz mod add --dry-run rules_go@0.50.1
+bz mod add -n rules_go@0.50.1       # same as --dry-run
 bz mod add --no-verify my_module@1.0.0   # skip the registry check
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--dev` | Add as a dev dependency |
-| `--dry-run` | Show what would be added without modifying MODULE.bazel |
+| `-n`, `--dry-run` | Show what would be added without modifying MODULE.bazel |
 | `--no-verify` | Skip registry validation (for offline use) |
 
 Without `--no-verify`, `bz mod add` checks that the module and version exist in the registry and suggests similar names when the module is not found.
@@ -128,7 +128,7 @@ bz mod rm --dry-run rules_go
 
 | Flag | Description |
 |------|-------------|
-| `--dry-run` | Show what would be removed without making changes |
+| `-n`, `--dry-run` | Show what would be removed without making changes |
 
 ### `bz mod list`
 
@@ -237,7 +237,7 @@ A module you name that is not a `bazel_dep` is an error and nothing is updated (
 
 | Flag | Description |
 |------|-------------|
-| `--dry-run` | Show what would be updated without making changes |
+| `-n`, `--dry-run` | Show what would be updated without making changes |
 
 ### `bz mod outdated`
 

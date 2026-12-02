@@ -15,12 +15,13 @@ bz cache stats | --cache-dir | string |  | Cache directory (default: ~/.cache/bz
 bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --cache-dir | string |  | Cache directory (default: ~/.cache/bz) | 
 bz cache verify | --format | text|json | text | Output format | 
+bz cache | --short-version-removed -v | bool | false | removed | hidden
 bz doctor | --format | text|json | text | Output format | 
 bz init | --force | bool | false | Overwrite existing MODULE.bazel | 
 bz init | --name | string |  | Module name (defaults to directory name) | 
 bz init | --version | string | 0.0.0 | Initial module version | 
 bz mod add | --dev | bool | false | Add as dev dependency | 
-bz mod add | --dry-run | bool | false | Show what would be added without modifying MODULE.bazel | 
+bz mod add | --dry-run -n | bool | false | Show what would be added without modifying MODULE.bazel | 
 bz mod add | --no-verify | bool | false | Skip registry validation (for offline use) | 
 bz mod graph | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod graph | --depth | int | 0 | Maximum depth to traverse (0 = unlimited) | 
@@ -37,7 +38,7 @@ bz mod licenses | --summary | bool | false | Show license summary only |
 bz mod list | --all -a | bool | false | Show all contents (extensions, overrides, etc.) | 
 bz mod list | --format | text|json | text | Output format | 
 bz mod outdated | --format | text|json | text | Output format | 
-bz mod rm | --dry-run | bool | false | Show what would be removed without making changes | 
+bz mod rm | --dry-run -n | bool | false | Show what would be removed without making changes | 
 bz mod search | --format | text|json | text | Output format | 
 bz mod search | --limit -n | int | 20 | Maximum number of results | 
 bz mod search | --verbose -v | bool | false | Show version info for each result | 
@@ -48,13 +49,15 @@ bz mod sync | --list -l | bool | false | List available workflows |
 bz mod sync | --modules -m | stringSlice | [] | Override modules to sync (comma-separated) | 
 bz mod sync | --verbose -v | bool | false | Print detailed progress | 
 bz mod sync | --workflow -w | string |  | Workflow name to run (alternative to the positional argument) | 
-bz mod update | --dry-run | bool | false | Show what would be updated without making changes | 
+bz mod update | --dry-run -n | bool | false | Show what would be updated without making changes | 
 bz mod why | --all | bool | false | Show all paths, up to 100 (default: shortest paths only) | 
 bz mod why | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz mod why | --format | text|json | text | Output format | 
 bz mod why | --ignore-dev-dependency | bool | false | Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency | 
 bz mod | --registry | string |  | Registry URL (https://, http://, file://, or /path) | 
+bz mod | --short-version-removed -v | bool | false | removed | hidden
 bz registry ping | --format | text|json | text | Output format | 
+bz registry | --short-version-removed -v | bool | false | removed | hidden
 bz sbom | --allow-yanked-versions | stringArray | [] | Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none) | 
 bz sbom | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion) | 
 bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) or cyclonedx (CycloneDX 1.4 JSON) | 
@@ -68,4 +71,5 @@ bz | --offline | bool |  | Use no network: read only bz's cache and local regist
 bz | --prefer-offline | bool | false | removed | hidden
 bz | --quiet -q | bool | false | removed | hidden
 bz | --registry | string |  | Override registry URL | 
-bz | --version -v | bool | false | Print version information | 
+bz | --short-version-removed -v | bool | false | removed | hidden
+bz | --version | bool | false | Print version information | 

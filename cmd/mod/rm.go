@@ -32,7 +32,7 @@ Examples:
 }
 
 func configureRmCmd() {
-	rmCmd.Flags().BoolVar(&rmDryRun, "dry-run", false, "Show what would be removed without making changes")
+	rmCmd.Flags().BoolVarP(&rmDryRun, "dry-run", "n", false, "Show what would be removed without making changes")
 	Cmd.AddCommand(rmCmd)
 }
 
