@@ -341,7 +341,7 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 func TestAudit_DefaultOSVClientIsGuarded(t *testing.T) {
 	require.Nil(t, osvClient, "tests must not leave a client behind")
 
-	_, err := osv.NewClient().Query(context.Background(), "github.com/x/y", "1.0.0", "GIT")
+	_, err := auditOSVClient().Query(context.Background(), "github.com/x/y", "1.0.0", "GIT")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "test network guard: connection to api.osv.dev:443 refused")
