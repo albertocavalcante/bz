@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/bz/internal/bazelpin"
 	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
@@ -35,7 +37,8 @@ const (
 )
 
 var (
-	doctorFormat string
+	doctorFormat   string
+	doctorRunBazel bool
 )
 
 // defaultDoctorRegistryURL is the default registry to check, can be overridden for testing.
@@ -92,20 +95,26 @@ var doctorCmd = &cobra.Command{
 suggestions for fixing any issues found.
 
 Checks performed:
-  - Bazel installation and version: "bazel --version", which Bazelisk may
-    answer by downloading the selected release (not run in offline mode).
-    Bazelisk never runs the workspace's tools/bazel wrapper; Bazel's packaged
-    launcher (for example from apt) still runs it.
-  - bz configuration: the config files and BZ_* variables load
+  - bz configuration: the config files and BZ_* variables load, and the
+    network mode with what set it
+  - bazel in PATH (located, not run)
   - MODULE.bazel, searched upward from the current directory; its directory
     is the workspace root for the next checks
-  - .bazelversion in the workspace root (a warning when missing)
+  - The Bazel version the workspace selects, read without running Bazel:
+    USE_BAZEL_VERSION, then the workspace .bazeliskrc, then .bazelversion. A
+    warning when none pins one, or when .bazeliskrc chooses where Bazelisk
+    downloads Bazel from
+  - Only with --run-bazel: "bazel --version", which Bazelisk may answer by
+    downloading the selected release. Bazelisk never runs the workspace's
+    tools/bazel wrapper; Bazel's packaged launcher (for example from apt)
+    still runs it. --run-bazel is an error in offline mode
   - Bzlmod status from the workspace .bazelrc and the files it imports
   - Registry connectivity (skipped in offline mode or with an invalid
     configuration)
 
 Examples:
   bz doctor
+  bz doctor --run-bazel
   bz doctor --format=json`,
 	RunE:          runDoctor,
 	SilenceUsage:  true,
@@ -114,11 +123,18 @@ Examples:
 
 func configureDoctorCmd() {
 	cmdutil.AddFormatFlag(doctorCmd, &doctorFormat)
+	doctorCmd.Flags().BoolVar(&doctorRunBazel, "run-bazel", false,
+		`Also run "bazel --version". This runs the Bazel this checkout selects: Bazelisk may download it, and a packaged launcher runs the workspace's tools/bazel. Not allowed in offline mode`)
 	rootCmd.AddCommand(doctorCmd)
 }
 
 func runDoctor(cmd *cobra.Command, args []string) error {
 	ctx := cmdutil.CommandContext(cmd)
+	if doctorRunBazel {
+		if err := runBazelAllowed(); err != nil {
+			return err
+		}
+	}
 
 	out := cmd.OutOrStdout()
 
@@ -128,19 +144,18 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(out)
 	}
 
-	bazelCheck, bazelVersion := checkBazelInstalled(ctx, out)
 	configCheck := checkConfig(out)
+	installedCheck, bazelPath := checkBazelInstalled(out)
 	moduleCheck, root := checkModuleBazel(out)
-	versionFileCheck, pinned := checkBazelVersion(out, root)
-	if bazelVersion == "" {
-		bazelVersion = pinned
-	}
+	versionCheck, pin := checkBazelVersion(out, root)
+	runsCheck, ran := checkBazelRuns(ctx, out, bazelPath, pin)
 	checks := []DoctorCheck{
-		bazelCheck,
 		configCheck,
+		installedCheck,
 		moduleCheck,
-		versionFileCheck,
-		checkBzlmodEnabled(out, root, bazelVersion),
+		versionCheck,
+		runsCheck,
+		checkBzlmodEnabled(out, root, cmp.Or(ran, pin.Version)),
 		checkRegistryConnectivity(ctx, out),
 	}
 
@@ -194,11 +209,27 @@ func checkConfig(out io.Writer) DoctorCheck {
 	return check
 }
 
-// checkBazelInstalled tells a missing bazel apart from one that fails, and
-// shows why it failed: under Bazelisk an unknown .bazelversion makes
-// "bazel --version" fail although bazel is installed. In offline mode bazel is
-// not run, because Bazelisk can download the release it selects.
-func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, string) {
+// runBazelAllowed refuses --run-bazel in offline mode, from any source:
+// running bazel lets Bazelisk download a release. When the configuration does
+// not load, the mode is unknown; the bazel_runs check is then skipped instead,
+// so doctor can still diagnose the configuration.
+func runBazelAllowed() error {
+	cfg, err := cli.Effective()
+	if err != nil || cfg.Network.Mode != bzconfig.NetworkModeOffline {
+		return nil
+	}
+	src := cfg.Source(bzconfig.KeyMode)
+	help := "pass --offline=false for this run if network access is allowed (doctor then also pings the registry), or drop --run-bazel"
+	if src.Layer == bzconfig.LayerFlag {
+		help = "drop --offline or --run-bazel"
+	}
+	return fmt.Errorf("--run-bazel cannot be used in offline mode\n"+
+		"note: offline mode is set by %s; running bazel lets Bazelisk download the release this checkout selects\n"+
+		"help: %s", src, help)
+}
+
+// checkBazelInstalled only locates bazel; the bazel_runs check runs it.
+func checkBazelInstalled(out io.Writer) (DoctorCheck, string) {
 	check := DoctorCheck{Name: "bazel_installed"}
 	defer func() { printCheck(out, check) }()
 
@@ -209,9 +240,36 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 		check.Suggestion = "Install Bazelisk (https://github.com/bazelbuild/bazelisk), which provides the bazel command, or Bazel (https://bazel.build/install)"
 		return check, ""
 	}
-	if offline, err := cli.EffectivelyOffline(); err != nil || offline {
-		check.Status = statusSkipped
-		check.Message = fmt.Sprintf("Bazel found at %s (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)", bzconfig.DisplayPath(path))
+	check.Status = statusPass
+	check.Message = "Bazel found at " + bzconfig.DisplayPath(path)
+	if !doctorRunBazel {
+		check.Message += " (not run; pass --run-bazel to check that it starts)"
+	}
+	return check, path
+}
+
+// releaseVersion matches a plain Bazel release, the only kind of pin that
+// "bazel --version" must report exactly. Bazelisk also accepts labels such
+// as "8.x", "latest" or "fork/8.4.1".
+var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+
+// checkBazelRuns runs "bazel --version" with --run-bazel, which runDoctor
+// has already refused in offline mode, and compares the result with the
+// version the workspace pins.
+func checkBazelRuns(ctx context.Context, out io.Writer, path string, pin bazelpin.Pin) (DoctorCheck, string) {
+	check := DoctorCheck{Name: "bazel_runs", Status: statusSkipped}
+	defer func() { printCheck(out, check) }()
+
+	if !doctorRunBazel {
+		check.Message = "bazel --version not run; pass --run-bazel"
+		return check, ""
+	}
+	if path == "" {
+		check.Message = "bazel --version not run: bazel is not in PATH"
+		return check, ""
+	}
+	if _, err := cli.Effective(); err != nil {
+		check.Message = "bazel --version not run: the network mode is unknown because the configuration did not load (see the config check)"
 		return check, ""
 	}
 
@@ -219,10 +277,9 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 	if err != nil {
 		check.Status = statusFail
 		check.Message = "bazel --version failed: " + lastLine(output, err)
-		check.Suggestion = "Run 'bazel --version' to see the full error; with Bazelisk, check that .bazelversion names a Bazel release"
+		check.Suggestion = "Run 'bazel --version' to see the full error; with Bazelisk, check that the selected version names a Bazel release"
 		return check, ""
 	}
-
 	version, err := parseBazelVersion(output)
 	if err != nil {
 		check.Status = statusFail
@@ -230,9 +287,14 @@ func checkBazelInstalled(ctx context.Context, out io.Writer) (DoctorCheck, strin
 		check.Suggestion = "Run 'bazel --version' manually to check"
 		return check, ""
 	}
-
+	if releaseVersion.MatchString(pin.Version) && version != pin.Version {
+		check.Status = statusWarn
+		check.Message = fmt.Sprintf("bazel reports %s but %s pins %s", version, pinSource(pin), pin.Version)
+		check.Suggestion = "A .bazeliskrc in your home directory, or a bazel that is not Bazelisk, can select another release"
+		return check, version
+	}
 	check.Status = statusPass
-	check.Message = fmt.Sprintf("Bazel installed (%s)", version)
+	check.Message = "bazel --version reports " + version
 	return check, version
 }
 
@@ -270,38 +332,47 @@ func checkModuleBazel(out io.Writer) (DoctorCheck, string) {
 	return check, filepath.Dir(path)
 }
 
-// checkBazelVersion reads root/.bazelversion and returns the pinned version.
-// A missing file is only a warning: Bazelisk then uses the latest release.
-func checkBazelVersion(out io.Writer, root string) (DoctorCheck, string) {
-	check := DoctorCheck{Name: "bazelversion_file"}
+// checkBazelVersion reports the Bazel version the workspace selects for
+// Bazelisk and where it comes from, without running Bazel. A missing pin is
+// only a warning: Bazelisk then uses the latest release.
+func checkBazelVersion(out io.Writer, root string) (DoctorCheck, bazelpin.Pin) {
+	check := DoctorCheck{Name: "bazel_version"}
 	defer func() { printCheck(out, check) }()
 
-	path := filepath.Join(root, ".bazelversion")
-	content, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		check.Status = statusWarn
-		check.Message = ".bazelversion not found in " + bzconfig.DisplayPath(root)
-		check.Suggestion = "Bazelisk uses the latest Bazel release without it; add .bazelversion to pin one"
-		return check, ""
-	}
+	pin, err := bazelpin.Read(root)
 	if err != nil {
 		check.Status = statusFail
-		check.Message = "Could not read " + bzconfig.DisplayPath(path) + ": " + display.Escape(errors.Unwrap(err).Error())
+		check.Message = "Could not read the Bazel version: " + display.Escape(err.Error())
+		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+			check.Message = "Could not read " + bzconfig.DisplayPath(pe.Path) + ": " + display.Escape(pe.Err.Error())
+		}
 		check.Suggestion = "Check the file's permissions"
-		return check, ""
+		return check, bazelpin.Pin{}
 	}
-
-	version, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
-	version = strings.TrimSpace(version)
-	if version == "" {
+	var suggestions []string
+	if pin.Version == "" {
 		check.Status = statusWarn
-		check.Message = ".bazelversion is empty"
-		check.Suggestion = "Bazelisk uses the latest Bazel release; write a version such as 7.4.1 to pin one"
-		return check, ""
+		check.Message = "No Bazel version pinned in " + bzconfig.DisplayPath(root) + " (USE_BAZEL_VERSION, .bazeliskrc, .bazelversion)"
+		suggestions = append(suggestions, "Bazelisk uses the latest Bazel release; add .bazelversion to pin one")
+	} else {
+		check.Status = statusPass
+		check.Message = fmt.Sprintf("Bazel %s selected by %s", display.Escape(pin.Version), pinSource(pin))
 	}
-	check.Status = statusPass
-	check.Message = fmt.Sprintf(".bazelversion found (%s)", display.Escape(version))
-	return check, version
+	if len(pin.DownloadKeys) > 0 {
+		check.Status = statusWarn
+		check.Message += "; .bazeliskrc sets " + strings.Join(pin.DownloadKeys, " and ") + ", a download host this repository chose"
+		suggestions = append(suggestions, "Check that you trust that host before running bazel here")
+	}
+	check.Suggestion = strings.Join(suggestions, "; ")
+	return check, pin
+}
+
+// pinSource names where a pinned version comes from in a message.
+func pinSource(pin bazelpin.Pin) string {
+	if pin.Source == bazelpin.SourceBazeliskrc {
+		return "USE_BAZEL_VERSION in .bazeliskrc"
+	}
+	return pin.Source
 }
 
 // checkBzlmodEnabled reports what the workspace .bazelrc says about Bzlmod

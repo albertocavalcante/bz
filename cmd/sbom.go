@@ -46,7 +46,7 @@ version selection over the registry, with each module's dependency edges and
 its download location from the registry's source.json. Resolution is static:
 module extensions are not evaluated. The modules Bazel's built-in bazel_tools
 requires take part only when bz knows the Bazel release (--bazel-version,
-USE_BAZEL_VERSION or .bazelversion); without it, some modules may be listed at
+USE_BAZEL_VERSION, .bazeliskrc or .bazelversion); without it, some modules may be listed at
 lower versions than Bazel selects. Your module's dev_dependency modules are
 left out unless --dev-dependencies=include is set; a plain bazel build
 resolves them too.
@@ -100,7 +100,7 @@ func configureSBOMCmd() {
 		"Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). "+
 			"Listed dev modules are not marked as such")
 	sbomCmd.Flags().StringVar(&sbomBazelVersion, "bazel-version", "",
-		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazeliskrc, then .bazelversion)")
 	sbomCmd.Flags().StringArrayVar(&sbomAllowYanked, allowYankedFlag, nil,
 		"Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. "+
 			"Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none)")

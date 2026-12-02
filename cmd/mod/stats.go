@@ -32,7 +32,7 @@ module counts at the version Bazel selects. Your module's dev_dependency
 modules take part, as in Bazel; --dev-dependencies=exclude leaves them out,
 like Bazel's --ignore_dev_dependency. The modules Bazel's built-in
 bazel_tools requires take part only when bz knows the Bazel release
-(--bazel-version, USE_BAZEL_VERSION or .bazelversion). Both flags work as in
+(--bazel-version, USE_BAZEL_VERSION, .bazeliskrc or .bazelversion). Both flags work as in
 bz mod graph, so the figures describe the graph it shows with the same flags.
 
   Direct dependencies      bazel_dep calls; one module under two repo names

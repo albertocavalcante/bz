@@ -44,7 +44,7 @@ If no modules are specified, resolves MODULE.bazel in the current directory
 resolution reads from the registry: what offline graph, why and sbom read.
 Your module's dev_dependency modules are included, and so are the modules
 Bazel's built-in bazel_tools requires when bz knows the Bazel release
-(USE_BAZEL_VERSION or .bazelversion). A module an override takes from
+(USE_BAZEL_VERSION, .bazeliskrc or .bazelversion). A module an override takes from
 elsewhere is skipped.
 
 Each named module is resolved as a project that depends on it alone would

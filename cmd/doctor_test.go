@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/bazelpin"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/testutil"
@@ -55,11 +56,13 @@ func setupDoctorTest(t *testing.T) string {
 
 func resetDoctorFlags() {
 	doctorFormat = "text"
+	doctorRunBazel = false
 }
 
 func TestDoctorCmd_BazelInstallationCheck_Success(t *testing.T) {
 	tmpDir := setupDoctorTest(t)
 	resetDoctorFlags()
+	doctorRunBazel = true
 
 	// Create MODULE.bazel to satisfy that check
 	require.NoError(t, os.WriteFile(
@@ -101,8 +104,8 @@ func TestDoctorCmd_BazelInstallationCheck_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "Bazel installed")
-	assert.Contains(t, output, "7.0.0")
+	assert.Contains(t, output, "Bazel found at /usr/local/bin/bazel")
+	assert.Contains(t, output, "bazel --version reports 7.0.0")
 }
 
 func TestDoctorCmd_BazelInstallationCheck_NotInstalled(t *testing.T) {
@@ -269,7 +272,7 @@ func TestDoctorCmd_BazelVersionCheck_Exists(t *testing.T) {
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, ".bazelversion found")
+	assert.Contains(t, output, "Bazel 7.0.0 selected by .bazelversion")
 	assert.Contains(t, output, "7.0.0")
 }
 
@@ -312,8 +315,8 @@ func TestDoctorCmd_BazelVersionCheck_NotFound(t *testing.T) {
 	require.NoError(t, err) // a missing .bazelversion is only a warning
 
 	output := buf.String()
-	assert.Contains(t, output, ".bazelversion not found in "+tmpDir)
-	assert.Contains(t, output, "No issues found (1 warning)")
+	assert.Contains(t, output, "No Bazel version pinned in "+tmpDir)
+	assert.Contains(t, output, "No issues found (2 warnings)", "an unpinned version and an unknown Bzlmod status")
 }
 
 func TestDoctorCmd_BzlmodEnabledCheck_Enabled(t *testing.T) {
@@ -438,13 +441,8 @@ func TestDoctorCmd_BzlmodEnabledCheck_Bazel6WithoutExplicitEnable(t *testing.T) 
 		0o644,
 	))
 
-	// Mock bazel command for version 6.x (bzlmod not enabled by default)
-	oldRunner := commandRunner
-	commandRunner = &MockCommandRunner{
-		Output: "bazel 6.4.0",
-		Error:  nil,
-	}
-	t.Cleanup(func() { commandRunner = oldRunner })
+	// Bazel 6 does not enable Bzlmod by default
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".bazelversion"), []byte("6.4.0\n"), 0o644))
 
 	// Mock registry check
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -606,7 +604,7 @@ func TestDoctorCmd_JSONOutput(t *testing.T) {
 	err = json.Unmarshal(buf.Bytes(), &result)
 	require.NoError(t, err)
 
-	assert.Len(t, result.Checks, 6)
+	assert.Len(t, result.Checks, 7)
 	assert.Equal(t, 0, result.IssueCount)
 }
 
@@ -950,79 +948,88 @@ func quietDoctor(t *testing.T) {
 	t.Cleanup(resetDoctorFlags)
 }
 
-// A missing bazel, a failing bazel and unreadable output are different
-// findings, and a failure shows its cause.
-func TestCheckBazelInstalled(t *testing.T) {
-	const install = "Install Bazelisk (https://github.com/bazelbuild/bazelisk), which provides the bazel command, or Bazel (https://bazel.build/install)"
-	const rerun = "Run 'bazel --version' to see the full error; with Bazelisk, check that .bazelversion names a Bazel release"
+// A failing bazel and unreadable output are different findings, and a failure
+// shows its cause. A pinned release that bazel does not report is a warning.
+func TestCheckBazelRuns(t *testing.T) {
+	const rerun = "Run 'bazel --version' to see the full error; with Bazelisk, check that the selected version names a Bazel release"
+	const bazel = "/usr/local/bin/bazel"
+	pinned := bazelpin.Pin{Version: "8.4.1", Source: bazelpin.SourceBazelversion}
 	for _, tc := range []struct {
 		name    string
 		runner  MockCommandRunner
-		offline bool
+		pin     bazelpin.Pin
+		path    string
 		env     map[string]string
 		want    DoctorCheck
 		version string
 	}{
 		{
-			name:    "installed",
+			name:    "runs and reports",
 			runner:  MockCommandRunner{Output: "bazel 7.4.1\n"},
-			want:    DoctorCheck{Name: "bazel_installed", Status: statusPass, Message: "Bazel installed (7.4.1)"},
+			want:    DoctorCheck{Name: "bazel_runs", Status: statusPass, Message: "bazel --version reports 7.4.1"},
 			version: "7.4.1",
 		},
 		{
-			name:   "not in PATH",
-			runner: MockCommandRunner{NotFound: true},
-			want:   DoctorCheck{Name: "bazel_installed", Status: statusFail, Message: "Bazel not found in PATH", Suggestion: install},
+			name:    "agrees with the pin",
+			runner:  MockCommandRunner{Output: "bazel 8.4.1\n"},
+			pin:     pinned,
+			want:    DoctorCheck{Name: "bazel_runs", Status: statusPass, Message: "bazel --version reports 8.4.1"},
+			version: "8.4.1",
 		},
 		{
-			name:   "Bazelisk cannot resolve .bazelversion",
+			name:   "differs from the pin",
+			runner: MockCommandRunner{Output: "bazel 8.4.0\n"},
+			pin:    pinned,
+			want: DoctorCheck{Name: "bazel_runs", Status: statusWarn, Message: "bazel reports 8.4.0 but .bazelversion pins 8.4.1",
+				Suggestion: "A .bazeliskrc in your home directory, or a bazel that is not Bazelisk, can select another release"},
+			version: "8.4.0",
+		},
+		{
+			name:    "a label is not compared",
+			runner:  MockCommandRunner{Output: "bazel 8.4.0\n"},
+			pin:     bazelpin.Pin{Version: "8.x", Source: bazelpin.SourceEnv},
+			want:    DoctorCheck{Name: "bazel_runs", Status: statusPass, Message: "bazel --version reports 8.4.0"},
+			version: "8.4.0",
+		},
+		{
+			name:   "Bazelisk cannot resolve the version",
 			runner: MockCommandRunner{Output: "\n2026/12/01 10:00:00 could not resolve the version 'banana' to an actual version number\n", Error: errors.New("exit status 1")},
-			want: DoctorCheck{Name: "bazel_installed", Status: statusFail,
+			want: DoctorCheck{Name: "bazel_runs", Status: statusFail,
 				Message: "bazel --version failed: 2026/12/01 10:00:00 could not resolve the version 'banana' to an actual version number", Suggestion: rerun},
-		},
-		{
-			name: "Bazelisk download fails after its progress line",
-			runner: MockCommandRunner{Output: "2026/12/01 10:00:00 Downloading https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64...\n" +
-				"2026/12/01 10:00:01 could not download Bazel: HTTP GET https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64 failed with error 404\n", Error: errors.New("exit status 1")},
-			want: DoctorCheck{Name: "bazel_installed", Status: statusFail,
-				Message: "bazel --version failed: 2026/12/01 10:00:01 could not download Bazel: HTTP GET https://releases.bazel.build/7.4.2/release/bazel-7.4.2-darwin-arm64 failed with error 404", Suggestion: rerun},
 		},
 		{
 			name:   "fails without output",
 			runner: MockCommandRunner{Error: errors.New("exit status 127")},
-			want:   DoctorCheck{Name: "bazel_installed", Status: statusFail, Message: "bazel --version failed: exit status 127", Suggestion: rerun},
+			want:   DoctorCheck{Name: "bazel_runs", Status: statusFail, Message: "bazel --version failed: exit status 127", Suggestion: rerun},
 		},
 		{
 			name:   "control characters in the output",
 			runner: MockCommandRunner{Output: "\x1b[31mboom", Error: errors.New("exit status 1")},
-			want:   DoctorCheck{Name: "bazel_installed", Status: statusFail, Message: `bazel --version failed: \x1b[31mboom`, Suggestion: rerun},
+			want:   DoctorCheck{Name: "bazel_runs", Status: statusFail, Message: `bazel --version failed: \x1b[31mboom`, Suggestion: rerun},
 		},
 		{
 			name:   "unparseable output",
 			runner: MockCommandRunner{Output: "hello\nworld"},
-			want: DoctorCheck{Name: "bazel_installed", Status: statusFail,
+			want: DoctorCheck{Name: "bazel_runs", Status: statusFail,
 				Message: "Could not parse the Bazel version from: world", Suggestion: "Run 'bazel --version' manually to check"},
 		},
 		{
-			name:   "unknown network mode does not run bazel",
+			name:   "bazel is not in PATH",
+			path:   "-",
 			runner: MockCommandRunner{Output: "bazel 7.4.1"},
-			env:    map[string]string{"BZ_OFFLINE": "maybe"},
-			want: DoctorCheck{Name: "bazel_installed", Status: statusSkipped,
-				Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
+			want:   DoctorCheck{Name: "bazel_runs", Status: statusSkipped, Message: "bazel --version not run: bazel is not in PATH"},
 		},
 		{
-			name:    "offline does not run bazel",
-			runner:  MockCommandRunner{Output: "bazel 7.4.1"},
-			offline: true,
-			want: DoctorCheck{Name: "bazel_installed", Status: statusSkipped,
-				Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
+			name:   "unknown network mode",
+			runner: MockCommandRunner{Output: "bazel 7.4.1"},
+			env:    map[string]string{"BZ_OFFLINE": "maybe"},
+			want: DoctorCheck{Name: "bazel_runs", Status: statusSkipped,
+				Message: "bazel --version not run: the network mode is unknown because the configuration did not load (see the config check)"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			quietDoctor(t)
-			if tc.offline {
-				t.Setenv("BZ_OFFLINE", "1")
-			}
+			doctorRunBazel = true
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
@@ -1030,15 +1037,40 @@ func TestCheckBazelInstalled(t *testing.T) {
 			oldRunner := commandRunner
 			commandRunner = &runner
 			t.Cleanup(func() { commandRunner = oldRunner })
+			path := bazel
+			if tc.path == "-" {
+				path = ""
+			}
 
-			check, version := checkBazelInstalled(context.Background(), io.Discard)
+			check, version := checkBazelRuns(context.Background(), io.Discard, path, tc.pin)
 			assert.Equal(t, tc.want, check)
 			assert.Equal(t, tc.version, version)
-			if tc.want.Status == statusSkipped {
-				assert.False(t, runner.Ran, "bazel was run")
-			}
+			assert.Equal(t, tc.want.Status != statusSkipped, runner.Ran)
 		})
 	}
+}
+
+func TestCheckBazelRuns_NotRunWithoutTheFlag(t *testing.T) {
+	quietDoctor(t)
+	runner := &MockCommandRunner{Output: "bazel 7.4.1"}
+	oldRunner := commandRunner
+	commandRunner = runner
+	t.Cleanup(func() { commandRunner = oldRunner })
+
+	check, version := checkBazelRuns(context.Background(), io.Discard, "/usr/local/bin/bazel", bazelpin.Pin{})
+
+	assert.Equal(t, DoctorCheck{Name: "bazel_runs", Status: statusSkipped, Message: "bazel --version not run; pass --run-bazel"}, check)
+	assert.Empty(t, version)
+	assert.False(t, runner.Ran)
+}
+
+func TestCheckBazelInstalled(t *testing.T) {
+	const install = "Install Bazelisk (https://github.com/bazelbuild/bazelisk), which provides the bazel command, or Bazel (https://bazel.build/install)"
+	quietDoctor(t)
+	t.Setenv("PATH", t.TempDir())
+	check, path := checkBazelInstalled(io.Discard)
+	assert.Equal(t, DoctorCheck{Name: "bazel_installed", Status: statusFail, Message: "Bazel not found in PATH", Suggestion: install}, check)
+	assert.Empty(t, path)
 }
 
 // Run from a subdirectory, doctor finds MODULE.bazel upward and reads
@@ -1064,38 +1096,57 @@ func TestDoctorCmd_FindsWorkspaceRootUpward(t *testing.T) {
 	versionCheck, pinned := checkBazelVersion(io.Discard, gotRoot)
 	assert.Equal(t, DoctorCheck{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"}, moduleCheck)
 	assert.Equal(t, workspace, gotRoot)
-	assert.Equal(t, DoctorCheck{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"}, versionCheck)
+	assert.Equal(t, DoctorCheck{Name: "bazel_version", Status: statusPass, Message: "Bazel 7.4.1 selected by .bazelversion"}, versionCheck)
 	assert.Equal(t, DoctorCheck{Name: "bzlmod_enabled", Status: statusFail, Message: "Bzlmod disabled by .bazelrc:2",
-		Suggestion: "Remove the option that disables Bzlmod from that line"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned))
+		Suggestion: "Remove the option that disables Bzlmod from that line"}, checkBzlmodEnabled(io.Discard, gotRoot, pinned.Version))
 }
 
 func TestCheckBazelVersion(t *testing.T) {
-	const unpinned = "Bazelisk uses the latest Bazel release without it; add .bazelversion to pin one"
+	const unpinned = "Bazelisk uses the latest Bazel release; add .bazelversion to pin one"
+	const trust = "Check that you trust that host before running bazel here"
 	for _, tc := range []struct {
-		name    string
-		content *string
-		want    DoctorCheck
-		pinned  string
+		name         string
+		env          string
+		bazeliskrc   string
+		bazelversion string
+		want         DoctorCheck
+		pin          bazelpin.Pin
 	}{
-		{"missing", nil, DoctorCheck{Name: "bazelversion_file", Status: statusWarn, Message: ".bazelversion not found in %s", Suggestion: unpinned}, ""},
-		{"empty", ptr("\n"), DoctorCheck{Name: "bazelversion_file", Status: statusWarn, Message: ".bazelversion is empty",
-			Suggestion: "Bazelisk uses the latest Bazel release; write a version such as 7.4.1 to pin one"}, ""},
-		{"first line", ptr("8.0.0\n# comment\n"), DoctorCheck{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (8.0.0)"}, "8.0.0"},
-		{"escaped", ptr("7.4.1\x1b[2J"), DoctorCheck{Name: "bazelversion_file", Status: statusPass, Message: `.bazelversion found (7.4.1\x1b[2J)`}, "7.4.1\x1b[2J"},
+		{name: "nothing pins one", want: DoctorCheck{Status: statusWarn, Message: "No Bazel version pinned in %s (USE_BAZEL_VERSION, .bazeliskrc, .bazelversion)", Suggestion: unpinned}},
+		{name: "empty .bazelversion", bazelversion: "\n", want: DoctorCheck{Status: statusWarn, Message: "No Bazel version pinned in %s (USE_BAZEL_VERSION, .bazeliskrc, .bazelversion)", Suggestion: unpinned}},
+		{name: ".bazelversion first line", bazelversion: "8.0.0\n# comment\n", want: DoctorCheck{Status: statusPass, Message: "Bazel 8.0.0 selected by .bazelversion"},
+			pin: bazelpin.Pin{Version: "8.0.0", Source: ".bazelversion"}},
+		{name: ".bazeliskrc beats .bazelversion", bazeliskrc: "USE_BAZEL_VERSION=8.1.0\n", bazelversion: "8.0.0\n",
+			want: DoctorCheck{Status: statusPass, Message: "Bazel 8.1.0 selected by USE_BAZEL_VERSION in .bazeliskrc"}, pin: bazelpin.Pin{Version: "8.1.0", Source: ".bazeliskrc"}},
+		{name: "environment beats both", env: "9.0.0", bazeliskrc: "USE_BAZEL_VERSION=8.1.0\n", bazelversion: "8.0.0\n",
+			want: DoctorCheck{Status: statusPass, Message: "Bazel 9.0.0 selected by USE_BAZEL_VERSION"}, pin: bazelpin.Pin{Version: "9.0.0", Source: "USE_BAZEL_VERSION"}},
+		{name: "escaped", bazelversion: "7.4.1\x1b[2J", want: DoctorCheck{Status: statusPass, Message: `Bazel 7.4.1\x1b[2J selected by .bazelversion`},
+			pin: bazelpin.Pin{Version: "7.4.1\x1b[2J", Source: ".bazelversion"}},
+		{name: "download host chosen by the repository", bazeliskrc: "BAZELISK_BASE_URL=https://dl.example\nBAZELISK_FORMAT_URL=https://dl.example/%v\n", bazelversion: "8.0.0\n",
+			want: DoctorCheck{Status: statusWarn, Message: "Bazel 8.0.0 selected by .bazelversion; .bazeliskrc sets BAZELISK_BASE_URL and BAZELISK_FORMAT_URL, a download host this repository chose", Suggestion: trust},
+			pin:  bazelpin.Pin{Version: "8.0.0", Source: ".bazelversion", DownloadKeys: []string{"BAZELISK_BASE_URL", "BAZELISK_FORMAT_URL"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			quietDoctor(t)
+			t.Setenv("USE_BAZEL_VERSION", tc.env)
+			t.Setenv("BAZELISK_BASE_URL", "")
+			t.Setenv("BAZELISK_FORMAT_URL", "")
 			root := t.TempDir()
-			if tc.content != nil {
-				require.NoError(t, os.WriteFile(filepath.Join(root, ".bazelversion"), []byte(*tc.content), 0o644))
+			for name, content := range map[string]string{".bazeliskrc": tc.bazeliskrc, ".bazelversion": tc.bazelversion} {
+				if content != "" {
+					require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o644))
+				}
 			}
 			want := tc.want
+			want.Name = "bazel_version"
 			if strings.Contains(want.Message, "%s") {
 				want.Message = fmt.Sprintf(want.Message, root)
 			}
-			check, pinned := checkBazelVersion(io.Discard, root)
+
+			check, pin := checkBazelVersion(io.Discard, root)
+
 			assert.Equal(t, want, check)
-			assert.Equal(t, tc.pinned, pinned)
+			assert.Equal(t, tc.pin, pin)
 		})
 	}
 }
@@ -1166,10 +1217,11 @@ func TestDoctorCmd_OfflineJSON_UsesPinnedVersion(t *testing.T) {
 	var result DoctorResult
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &result))
 	assert.Equal(t, DoctorResult{Checks: []DoctorCheck{
-		{Name: "bazel_installed", Status: statusSkipped, Message: "Bazel found at /usr/local/bin/bazel (version not checked: running bazel can download a release through Bazelisk, and the network mode is offline or unknown)"},
 		{Name: "config", Status: statusPass, Message: "Configuration loaded; network mode offline (set by environment BZ_OFFLINE)"},
+		{Name: "bazel_installed", Status: statusPass, Message: "Bazel found at /usr/local/bin/bazel (not run; pass --run-bazel to check that it starts)"},
 		{Name: "module_bazel", Status: statusPass, Message: "MODULE.bazel found (" + modulePath + ")"},
-		{Name: "bazelversion_file", Status: statusPass, Message: ".bazelversion found (7.4.1)"},
+		{Name: "bazel_version", Status: statusPass, Message: "Bazel 7.4.1 selected by .bazelversion"},
+		{Name: "bazel_runs", Status: statusSkipped, Message: "bazel --version not run; pass --run-bazel"},
 		{Name: "bzlmod_enabled", Status: statusPass, Message: "Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)"},
 		{Name: "registry_connectivity", Status: statusSkipped, Message: "Registry connectivity (skipped - offline mode)"},
 	}}, result)

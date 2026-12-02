@@ -203,7 +203,7 @@ bz completion fish > ~/.config/fish/completions/bz.fish
 
 ## Check Your Setup
 
-Run the doctor command to verify everything is configured correctly:
+Run the doctor command to verify everything is configured correctly. It reads files and pings the registry; `bz doctor --run-bazel` also runs `bazel --version`, which can download the Bazel release your checkout selects:
 
 ```bash
 bz doctor
@@ -213,10 +213,11 @@ Output:
 ```
 Checking Bazel setup...
 
-✓ Bazel installed (7.4.1)
-✓ Configuration loaded
+✓ Configuration loaded; network mode online
+✓ Bazel found at /usr/local/bin/bazel (not run; pass --run-bazel to check that it starts)
 ✓ MODULE.bazel found (/home/me/project/MODULE.bazel)
-✓ .bazelversion found (7.4.1)
+✓ Bazel 7.4.1 selected by .bazelversion
+⊘ bazel --version not run; pass --run-bazel
 ✓ Bzlmod enabled (default in Bazel 7+; the workspace .bazelrc does not set it)
 ✓ Registry reachable (bcr.bazel.build)
 

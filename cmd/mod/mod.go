@@ -22,7 +22,7 @@ func addResolutionFlags(cmd *cobra.Command, devDependencies, bazelVersion *strin
 	cmdutil.AddDevDependenciesFlag(cmd, devDependencies, cmdutil.DevDependenciesInclude,
 		"Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency")
 	cmd.Flags().StringVar(bazelVersion, "bazel-version", "",
-		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazeliskrc, then .bazelversion)")
 }
 
 // redirectHelp is the help line for a registry redirect that the commands

@@ -39,8 +39,8 @@ every module, in the layout bazel mod graph uses. A module whose version
 selection raised shows the version its parent asked for as "(was X)"; a
 module expanded elsewhere is marked "(*)" and an edge back up the tree
 "(cycle)". The modules Bazel's built-in bazel_tools requires take part only when
-bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
-.bazelversion). Your module's dev_dependency modules take part, as in Bazel;
+bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION, .bazeliskrc
+or .bazelversion). Your module's dev_dependency modules take part, as in Bazel;
 --dev-dependencies=exclude leaves them out, like Bazel's
 --ignore_dev_dependency.
 A selected version its registry yanked, on which a Bazel build fails, is
