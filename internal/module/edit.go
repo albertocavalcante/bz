@@ -202,9 +202,12 @@ func RemoveDeps(file string, src []byte, names []string) ([]byte, []string, erro
 	out.Write(src[pos:])
 	res := out.Bytes()
 
-	// Preserve a missing final newline.
+	// Preserve a missing final newline: drop a line ending that removing the
+	// last line left behind, but never a \r the kept text ends with.
 	if len(src) > 0 && src[len(src)-1] != '\n' {
-		res = bytes.TrimSuffix(bytes.TrimSuffix(res, []byte("\n")), []byte("\r"))
+		if r, ok := bytes.CutSuffix(res, []byte("\n")); ok {
+			res = bytes.TrimSuffix(r, []byte("\r"))
+		}
 	}
 	if err := validate(res); err != nil {
 		return nil, nil, err

@@ -152,6 +152,11 @@ func TestRemoveDeps_TrailingCommentAtEndOfFile(t *testing.T) {
 			want: "bazel_dep(name = \"x\", version = \"1\")\n",
 		},
 		{
+			name: "lone carriage return ending the kept last line",
+			in:   "bazel_dep(name = \"y\", version = \"2\")\nbazel_dep(name = \"x\", version = \"1\")\r",
+			want: "bazel_dep(name = \"x\", version = \"1\")\r",
+		},
+		{
 			name: "carriage return before the call",
 			in:   "bazel_dep(name = \"x\", version = \"1\")\n\rbazel_dep(name = \"y\", version = \"2\")\n",
 			want: "bazel_dep(name = \"x\", version = \"1\")\n",
