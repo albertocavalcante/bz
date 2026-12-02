@@ -75,3 +75,19 @@ func TestResolveTransitive(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchDepsKeepsATextFirstVersionAsWritten(t *testing.T) {
+	t.Parallel()
+
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"foo":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"snap@snapshot+b"}}},
+		"snap": {Versions: []string{"snapshot+b"}},
+	})
+	deps, err := FetchDeps(context.Background(), registry.NewFileRegistry(registryDir), ModuleRef{Name: "foo", Version: "1.0.0"})
+	if err != nil {
+		t.Fatalf("FetchDeps returned error: %v", err)
+	}
+	if len(deps) != 1 || deps[0] != (ModuleRef{Name: "snap", Version: "snapshot+b"}) {
+		t.Fatalf("FetchDeps = %+v, want snap@snapshot+b", deps)
+	}
+}

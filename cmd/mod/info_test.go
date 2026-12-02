@@ -299,3 +299,20 @@ func TestInfoCmd_SuggestsOnlyValidModuleNames(t *testing.T) {
 	require.ErrorIs(t, err, registry.ErrModuleNotFound)
 	assert.Equal(t, "module \"rule_go\" not found\nDid you mean: rules_go?", err.Error())
 }
+
+func TestInfoCmd_ShowsATextFirstDependencyVersion(t *testing.T) {
+	root := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"foo":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"snap@snapshot"}}},
+		"snap": {Versions: []string{"snapshot"}},
+	})
+	oldRegistry, oldJSON := registryFlag, infoJSON
+	registryFlag, infoJSON = root, false
+	defer func() { registryFlag, infoJSON = oldRegistry, oldJSON }()
+
+	var out bytes.Buffer
+	infoCmd.SetOut(&out)
+	defer infoCmd.SetOut(os.Stdout)
+
+	require.NoError(t, runInfo(infoCmd, []string{"foo@1.0.0"}))
+	assert.Contains(t, out.String(), "Dependencies:\n  snap@snapshot\n")
+}

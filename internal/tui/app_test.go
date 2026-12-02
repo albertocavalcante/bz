@@ -19,15 +19,17 @@ func testModuleFile(name, version string, deps ...struct{ name, ver string }) *m
 
 	if name != "" {
 		f.Module = &ast.ModuleDecl{
-			Name:    label.MustModule(name),
-			Version: label.MustVersion(version),
+			Name:       label.MustModule(name),
+			Version:    label.MustVersion(version),
+			VersionArg: ast.StringArg{Value: version},
 		}
 	}
 
 	for _, d := range deps {
 		f.Deps = append(f.Deps, &ast.BazelDep{
-			Name:    label.MustModule(d.name),
-			Version: label.MustVersion(d.ver),
+			Name:       label.MustModule(d.name),
+			Version:    label.MustVersion(d.ver),
+			VersionArg: ast.StringArg{Value: d.ver},
 		})
 	}
 

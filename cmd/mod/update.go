@@ -312,8 +312,7 @@ func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (
 	if _, err := bazelversion.Parse(current); err == nil && bazelversion.Compare(want, current) < 0 {
 		return "", version.None, fmt.Errorf("cannot update %s to %s: it is older than %s, declared at %s, and bz mod update does not downgrade\nhelp: set the version at %s by hand", name, want, current, where, where)
 	}
-	// With want as the only candidate, RegistryUpgrade classifies the bump and
-	// checks that bz's MODULE.bazel parser accepts the version.
+	// With want as the only candidate, RegistryUpgrade classifies the bump.
 	latest, kind, err := version.RegistryUpgrade(current, []string{want}, nil)
 	if err != nil {
 		return "", version.None, fmt.Errorf("cannot update %s to %s: %w", name, want, err)

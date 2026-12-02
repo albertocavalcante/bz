@@ -272,7 +272,7 @@ bazel_dep(name = "b", version = "1.0.0-rc_2")
 
 	err := outdatedCmd.RunE(outdatedCmd, nil)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "bazel_dep: invalid version for b: bad version 1.0.0-rc_2: does not match version pattern")
+	assert.Contains(t, err.Error(), "bazel_dep: invalid version for b: bad version 1.0.0-rc_2: does not match version pattern\n  help: a version is RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+' ('_' is not allowed)")
 }
 
 func TestOutdatedCmd_LookupFailureExitsNonZero(t *testing.T) {
@@ -368,4 +368,16 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 	assert.Contains(t, stderr.String(), "so it may be outdated")
 	assert.Contains(t, stdout.String(), "rules_python")
 	assert.NotContains(t, stdout.String(), "up to date")
+}
+
+func TestOutdatedCmd_ReportsATextFirstCurrentVersionAsWritten(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"a": {Versions: []string{"1.0.0", "snapshot+b"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"snapshot+b\")\n"})
+	var buf bytes.Buffer
+	outdatedCmd.SetOut(&buf)
+	outdatedJSON = true
+	t.Cleanup(func() { outdatedCmd.SetOut(os.Stdout); outdatedJSON = false })
+
+	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
+	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"a","current":"snapshot+b","latest":"snapshot+b","update_type":0}]}`, buf.String())
 }

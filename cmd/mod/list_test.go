@@ -227,3 +227,24 @@ func TestListCmd_EmptyFullTable(t *testing.T) {
 	require.NoError(t, listCmd.RunE(listCmd, nil))
 	assert.Equal(t, "\nNo dependencies, extensions, or overrides found.\n", out.String())
 }
+
+func TestListCmd_ShowsTextFirstVersionsAsWritten(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"without includes": {"MODULE.bazel": "module(name = \"demo\")\nbazel_dep(name = \"snap\", version = \"snapshot+b\")\n"},
+		"with an include (file column)": {
+			"MODULE.bazel":        "module(name = \"demo\")\ninclude(\"//deps:x.MODULE.bazel\")\n",
+			"deps/x.MODULE.bazel": "bazel_dep(name = \"snap\", version = \"snapshot+b\")\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			includeWorkspace(t, files)
+			var out bytes.Buffer
+			listCmd.SetOut(&out)
+			listJSON, listAll = false, false
+			t.Cleanup(func() { listCmd.SetOut(os.Stdout) })
+
+			require.NoError(t, listCmd.RunE(listCmd, nil))
+			assert.Regexp(t, `snap\s+snapshot\+b`, out.String())
+		})
+	}
+}

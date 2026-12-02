@@ -194,7 +194,7 @@ func printModuleTable(w io.Writer, name, version string, mod *module.File) error
 			if dep.DevDependency {
 				devStr = " (dev)"
 			}
-			fmt.Fprintf(tw, "  %s@%s%s\n", dep.Name, dep.Version, devStr)
+			fmt.Fprintf(tw, "  %s@%s%s\n", dep.Name, dep.VersionArg.Value, devStr)
 		}
 	}
 
