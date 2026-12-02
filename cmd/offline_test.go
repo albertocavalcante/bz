@@ -18,7 +18,6 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
-	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
@@ -38,7 +37,8 @@ func TestOfflineRegistryCommandsDoNotSendRequests(t *testing.T) {
 	}{
 		{"registry ping", func(_ *testing.T) []string { return []string{"registry", "ping", server.URL} }},
 		{"cache download", func(t *testing.T) []string {
-			return []string{"cache", "download", "--registry", server.URL, "--cache-dir", filepath.Join(t.TempDir(), "cache"), "fixture@1.0.0"}
+			t.Setenv("BZ_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+			return []string{"cache", "download", "--registry", server.URL, "fixture@1.0.0"}
 		}},
 		{"sbom", func(_ *testing.T) []string { return []string{"--registry", server.URL, "sbom"} }},
 		{"mod info", func(_ *testing.T) []string { return []string{"mod", "info", "fixture", "--registry", server.URL} }},
@@ -107,7 +107,7 @@ func TestOfflineRegistryCommandsDefaultHost(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"--offline", "registry", "ping"},
-		{"--offline", "cache", "download", "--cache-dir", t.TempDir(), "fixture@1.0.0"},
+		{"--offline", "cache", "download", "fixture@1.0.0"},
 		{"--offline", "sbom"},
 		{"--offline", "mod", "graph"},
 		{"--offline", "mod", "why", "fixture"},
@@ -132,7 +132,7 @@ func TestOfflineLocalRegistryCommands(t *testing.T) {
 		{"--offline", "mod", "graph", "--registry", origin},
 		{"--offline", "mod", "why", "fixture", "--registry", origin},
 		{"--offline", "mod", "info", "fixture", "--registry", origin},
-		{"--offline", "cache", "download", "--registry", origin, "--cache-dir", t.TempDir(), "fixture@1.0.0"},
+		{"--offline", "cache", "download", "--registry", origin, "fixture@1.0.0"},
 		{"--offline", "mod", "sync", "-c", config, "mirror"},
 		{"--offline", "mod", "sync", "-c", config, "--list"},
 	} {
@@ -303,7 +303,7 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	syncEnv(t)
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	t.Setenv("home", os.Getenv("HOME"))
-	cacheDir, err := cachepath.Resolve("")
+	cacheDir, _, err := cli.CacheDir()
 	require.NoError(t, err)
 	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"parent": {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"1.0.0": {"child@1.0.0"}}},

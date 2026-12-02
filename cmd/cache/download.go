@@ -31,7 +31,6 @@ var (
 	downloadAll      bool
 	downloadFormat   string
 	downloadRegistry string
-	downloadCacheDir string
 )
 
 var downloadCmd = &cobra.Command{
@@ -70,7 +69,6 @@ func configureDownloadCmd() {
 	downloadCmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
 	cmdutil.AddFormatFlag(downloadCmd, &downloadFormat)
 	downloadCmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
-	downloadCmd.Flags().StringVar(&downloadCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	Cmd.AddCommand(downloadCmd)
 }
 
@@ -105,7 +103,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 
-	cacheDir, err := resolveCacheDir(downloadCacheDir)
+	cacheDir, _, err := cli.CacheDir()
 	if err != nil {
 		return err
 	}

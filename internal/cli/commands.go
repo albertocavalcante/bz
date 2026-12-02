@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -240,6 +241,22 @@ func EffectiveNetworkMode() (bzconfig.NetworkMode, error) {
 		return "", err
 	}
 	return cfg.Network.Mode, nil
+}
+
+// CacheDir returns the cache directory every command reads and writes, and
+// the layer that chose it: BZ_CACHE_DIR, then the user config, then the
+// system config, then the platform default (see [bzconfig.DefaultCacheDir]).
+func CacheDir() (string, bzconfig.Source, error) {
+	cfg, err := Effective()
+	if err != nil {
+		return "", bzconfig.Source{}, err
+	}
+	src := cfg.Source(bzconfig.KeyCacheDir)
+	if !filepath.IsAbs(cfg.Cache.Dir) {
+		return "", src, fmt.Errorf("the cache directory %q (%s) is not an absolute path, so it would depend on the working directory\n"+
+			"help: set HOME or BZ_CACHE_DIR to an absolute path", cfg.Cache.Dir, src)
+	}
+	return cfg.Cache.Dir, src, nil
 }
 
 // EffectiveRegistry returns the registry URL and whether it was explicitly configured.

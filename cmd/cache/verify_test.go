@@ -28,7 +28,6 @@ func resetVerifyCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmdutil.AddFormatFlag(cmd, &verifyFormat)
-	cmd.Flags().StringVar(&verifyCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
@@ -69,7 +68,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -102,7 +102,8 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	assert.Error(t, err) // Should return error for incomplete cache
@@ -135,7 +136,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -172,7 +174,8 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	err := cmd.Execute()
 	assert.Error(t, err)
@@ -204,7 +207,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	err := cmd.Execute()
 	require.Error(t, err)
@@ -258,7 +262,8 @@ bazel_dep(name = "a", version = "1.0.0")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
@@ -288,7 +293,8 @@ func TestVerifyCmd_NoMODULEBazel(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	assert.Error(t, err) // Should error because no MODULE.bazel found
@@ -309,7 +315,8 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 	require.NoError(t, cmd.Execute())
 	out := stdout.String()
 	assert.Contains(t, out, "  - local_dep (skipped: overridden, no registry version)\n")
@@ -319,7 +326,8 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 	cmd = resetVerifyCmd()
 	stdout.Reset()
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
@@ -400,7 +408,8 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 			cmd := resetVerifyCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
-			cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+			setCacheDir(t, cacheDir)
+			cmd.SetArgs([]string{})
 			err := cmd.Execute()
 			if tt.wantErr == "" {
 				require.NoError(t, err)
@@ -432,7 +441,8 @@ bazel_dep(name = "ghost", version = "")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
@@ -472,7 +482,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 			cmd := resetVerifyCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
-			cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+			setCacheDir(t, cacheDir)
+			cmd.SetArgs([]string{})
 
 			err := cmd.Execute()
 
@@ -497,7 +508,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	require.Error(t, cmd.Execute())
 
@@ -525,7 +537,8 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
 	assert.Contains(t, stdout.String(), "rules_go@0.50.1 (missing)")
@@ -553,7 +566,8 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	cmd := resetVerifyCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 	require.NoError(t, cmd.Execute())
 	var result verifyResult
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))

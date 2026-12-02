@@ -18,6 +18,8 @@ type setting struct {
 	// built-in default.
 	low, high, def string
 	toml           func(v string) string
+	// userOrSystem marks a key a project file may not set.
+	userOrSystem bool
 	// env returns the variables that set v, or nil when the environment
 	// cannot express v.
 	env func(v string) map[string]string
@@ -74,7 +76,7 @@ func settings() []setting {
 			get:  func(e *Effective) string { return e.Network.Registry },
 		},
 		{
-			key: KeyCacheDir, low: "/low/cache", high: "/high/cache", def: defaultTestCacheDir,
+			key: KeyCacheDir, low: "/low/cache", high: "/high/cache", def: defaultTestCacheDir, userOrSystem: true,
 			toml: func(v string) string { return fmt.Sprintf("[cache]\ndir = %q\n", v) },
 			env:  func(v string) map[string]string { return map[string]string{EnvCacheDir: v} },
 			get:  func(e *Effective) string { return e.Cache.Dir },
@@ -100,6 +102,9 @@ var fileLayers = map[LayerKind]string{LayerSystem: systemFile, LayerUser: userFi
 func put(f *fakeEnv, s setting, kind LayerKind, v string) (flags Layer, ok bool) {
 	switch kind {
 	case LayerSystem, LayerUser, LayerProject:
+		if kind == LayerProject && s.userOrSystem {
+			return Layer{}, false
+		}
 		f.files[fileLayers[kind]] += s.toml(v)
 		return Layer{Kind: LayerFlag}, true
 	case LayerEnv:
@@ -174,18 +179,18 @@ func TestLoad_DefaultsWhenNothingSet(t *testing.T) {
 }
 
 // Regression: every file used to carry mode=online after per-file
-// defaults, so a project file that only set [cache] dir switched a user's
-// offline mode back to online.
+// defaults, so a project file that set only an unrelated key switched a
+// user's offline mode back to online.
 func TestLoad_LowerLayerSurvivesUnrelatedHigherFile(t *testing.T) {
 	f := newFakeEnv()
 	f.files[userFile] = "[network]\nmode = \"offline\"\n"
-	f.files[projectFile] = "[cache]\ndir = \"/project/cache\"\n"
+	f.files[projectFile] = "[commands]\ndisabled = [\"audit\"]\n"
 
 	eff := mustLoad(t, f, Layer{Kind: LayerFlag})
 	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)
 	assert.Equal(t, Source{Layer: LayerUser, Origin: userFile}, eff.Source(KeyMode))
-	assert.Equal(t, "/project/cache", eff.Cache.Dir)
-	assert.Equal(t, Source{Layer: LayerProject, Origin: projectFile}, eff.Source(KeyCacheDir))
+	assert.Equal(t, []string{"audit"}, eff.Commands.Disabled)
+	assert.Equal(t, Source{Layer: LayerProject, Origin: projectFile}, eff.Source(KeyDisabled))
 }
 
 // Regression: merge skipped values equal to the default, so a project file
@@ -377,7 +382,7 @@ func TestParseFile_UnknownKeysAreWarnings(t *testing.T) {
 
 func TestParseFile_NoWarningsForKnownKeys(t *testing.T) {
 	data := "[network]\nmode = \"online\"\nregistry = \"https://r.example\"\n[cache]\ndir = \"/c\"\n[commands]\ndisabled = []\n"
-	_, warnings, err := ParseFile(LayerProject, projectFile, []byte(data), "/home/u")
+	_, warnings, err := ParseFile(LayerUser, userFile, []byte(data), "/home/u")
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
 }

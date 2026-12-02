@@ -24,31 +24,31 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 	}{
 		{
 			name:         "clear parent directory",
-			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "-f", ".."},
+			args:         []string{"cache", "clear", "-f", ".."},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "..": invalid module name ".."`},
 		},
 		{
 			name:         "clear traversal",
-			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "-f", "../../victim"},
+			args:         []string{"cache", "clear", "-f", "../../victim"},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "../../victim": invalid module name`},
 		},
 		{
 			name:         "clear empty argument",
-			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "-f", ""},
+			args:         []string{"cache", "clear", "-f", ""},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: refusing to clear "": invalid module name ""`},
 		},
 		{
 			name:         "clear json without force",
-			args:         []string{"cache", "clear", "--cache-dir", "CACHEDIR", "--format=json"},
+			args:         []string{"cache", "clear", "--format=json"},
 			wantErrLines: 1,
 			wantStderr:   []string{"Error: refusing to clear 1 module(s) without confirmation: pass --force with --format=json"},
 		},
 		{
 			name:         "download invalid argument",
-			args:         []string{"cache", "download", "--registry", "REGDIR", "--cache-dir", "CACHEDIR", "../../x@1.0"},
+			args:         []string{"cache", "download", "--registry", "REGDIR", "../../x@1.0"},
 			wantErrLines: 1,
 			wantStderr:   []string{`Error: invalid module argument "../../x@1.0": invalid module name`},
 		},
@@ -56,7 +56,7 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 			// Per-module failures are listed on stdout and summarised once on
 			// stderr without an "Error:" line, like other download failures.
 			name:         "download all from hostile registry",
-			args:         []string{"cache", "download", "--all", "--registry", "REGDIR", "--cache-dir", "CACHEDIR"},
+			args:         []string{"cache", "download", "--all", "--registry", "REGDIR"},
 			wantErrLines: 0,
 			wantStderr:   []string{"1 of 2 module(s) failed to download"},
 			wantStdout:   []string{"Downloaded rules_go@1.0", `"rules_go"@"../../../esc": invalid module version "../../../esc"`},
@@ -85,12 +85,11 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 			for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
 				t.Setenv(k, "")
 			}
+			t.Setenv("BZ_CACHE_DIR", cacheDir)
 
 			args := append([]string(nil), tt.args...)
 			for i, a := range args {
 				switch a {
-				case "CACHEDIR":
-					args[i] = cacheDir
 				case "REGDIR":
 					args[i] = regDir
 				}

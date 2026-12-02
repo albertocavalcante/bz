@@ -23,7 +23,6 @@ import (
 	"github.com/albertocavalcante/go-bzlmod/bazeltools"
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
-	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
@@ -328,7 +327,7 @@ func resolverRegistry(command string, explicit bool, reg registry.Registry, regi
 	if explicit {
 		return "", "", cli.CheckOfflineAllowed(command)
 	}
-	dir, err := cachepath.Resolve("")
+	dir, _, err := cli.CacheDir()
 	if err != nil {
 		return "", "", err
 	}

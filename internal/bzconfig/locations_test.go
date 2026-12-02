@@ -135,42 +135,69 @@ func TestDefaultCacheDir(t *testing.T) {
 	}
 }
 
-// TestLoad_CacheDirResolution covers BZ_CACHE_DIR > [cache] dir > default.
-// The per-command --cache-dir flag is tested in cmd/cache.
+// TestLoad_CacheDirResolution covers BZ_CACHE_DIR > user config > system
+// config > default, with the source of each, and the two refusals: a project
+// file that sets [cache] dir and a relative BZ_CACHE_DIR.
 func TestLoad_CacheDirResolution(t *testing.T) {
 	tests := []struct {
-		name       string
-		file       string // project file content
-		userFile   string
-		vars       map[string]string
-		want       string
-		wantSource LayerKind
+		name               string
+		system, user, proj string // file contents
+		vars               map[string]string
+		want               string
+		wantSource         Source
+		wantErr            string
 	}{
-		{name: "default", want: defaultTestCacheDir, wantSource: LayerDefault},
-		{name: "config absolute", file: "[cache]\ndir = \"/var/cache/bz\"\n", want: "/var/cache/bz", wantSource: LayerProject},
-		{name: "config tilde", userFile: "[cache]\ndir = \"~/bzcache\"\n", want: "/home/u/bzcache", wantSource: LayerUser},
-		{name: "config relative to file", file: "[cache]\ndir = \".bzcache\"\n", want: "/work/proj/.bzcache", wantSource: LayerProject},
+		{name: "default", want: defaultTestCacheDir, wantSource: Source{Layer: LayerDefault}},
 		{
-			name: "env beats config", file: "[cache]\ndir = \"/var/cache/bz\"\n",
-			vars: map[string]string{EnvCacheDir: "/env/cache"}, want: "/env/cache", wantSource: LayerEnv,
+			name: "system file", system: "[cache]\ndir = \"/var/cache/bz\"\n",
+			want: "/var/cache/bz", wantSource: Source{Layer: LayerSystem, Origin: systemFile},
 		},
-		{name: "env tilde", vars: map[string]string{EnvCacheDir: "~/envcache"}, want: "/home/u/envcache", wantSource: LayerEnv},
+		{
+			name: "user file beats system file", system: "[cache]\ndir = \"/var/cache/bz\"\n", user: "[cache]\ndir = \"~/bzcache\"\n",
+			want: "/home/u/bzcache", wantSource: Source{Layer: LayerUser, Origin: userFile},
+		},
+		{
+			name: "user file relative to the file", user: "[cache]\ndir = \"bzcache\"\n",
+			want: "/home/u/.config/bz/bzcache", wantSource: Source{Layer: LayerUser, Origin: userFile},
+		},
+		{
+			name: "environment beats user file", user: "[cache]\ndir = \"/u/cache\"\n", vars: map[string]string{EnvCacheDir: "/env/cache"},
+			want: "/env/cache", wantSource: Source{Layer: LayerEnv, Origin: EnvCacheDir},
+		},
+		{name: "environment tilde", vars: map[string]string{EnvCacheDir: "~/envcache"}, want: "/home/u/envcache", wantSource: Source{Layer: LayerEnv, Origin: EnvCacheDir}},
+		{name: "blank environment is unset", vars: map[string]string{EnvCacheDir: "  "}, want: defaultTestCacheDir, wantSource: Source{Layer: LayerDefault}},
+		{
+			name: "relative environment is refused", vars: map[string]string{EnvCacheDir: "cache"},
+			wantErr: `BZ_CACHE_DIR: "cache" is not an absolute path` + "\n" +
+				"help: use an absolute path or one starting with ~/, so every command finds the same cache",
+		},
+		{
+			name: "project file is refused", proj: "[cache]\ndir = \"/var/cache/bz\"\n",
+			wantErr: "project config /work/proj/.bz.toml: [cache] dir is only read from the user or system config\n" +
+				"note: offline commands serve cached modules as the default registry's (an SBOM records them as https://bcr.bazel.build), " +
+				"so a repository must not choose the cache\n" +
+				"help: remove it here; set [cache] dir in your user config, or BZ_CACHE_DIR",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeEnv()
-			if tt.file != "" {
-				f.files[projectFile] = tt.file
-			}
-			if tt.userFile != "" {
-				f.files[userFile] = tt.userFile
+			for path, content := range map[string]string{systemFile: tt.system, userFile: tt.user, projectFile: tt.proj} {
+				if content != "" {
+					f.files[path] = content
+				}
 			}
 			for k, v := range tt.vars {
 				f.vars[k] = v
 			}
-			eff := mustLoad(t, f, Layer{Kind: LayerFlag})
+			eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, eff.Cache.Dir)
-			assert.Equal(t, tt.wantSource, eff.Source(KeyCacheDir).Layer)
+			assert.Equal(t, tt.wantSource, eff.Source(KeyCacheDir))
 		})
 	}
 }

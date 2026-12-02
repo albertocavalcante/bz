@@ -27,7 +27,6 @@ func resetClearCmd() *cobra.Command {
 	}
 	cmdutil.AddFormatFlag(cmd, &clearFormat)
 	cmd.Flags().BoolVarP(&clearForce, "force", "f", false, "Skip confirmation prompt")
-	cmd.Flags().StringVar(&clearCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
@@ -59,7 +58,8 @@ func TestClearCmd_EmptyCache(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -85,7 +85,8 @@ func TestClearCmd_WithModules(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -111,7 +112,8 @@ func TestClearCmd_JSONOutput(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -134,7 +136,8 @@ func TestClearCmd_NonExistentCache(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -157,7 +160,8 @@ func TestClearCmd_NoForce(t *testing.T) {
 
 	cmd.SetOut(&stdout)
 	cmd.SetIn(&stdin)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	// Without force and with "n" input, should abort
@@ -180,7 +184,8 @@ func TestClearCmd_SpecificModule(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "rules_go"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -210,7 +215,8 @@ func TestClearCmd_ModuleNotInTheCacheIsAnErrorAndClearsNothing(t *testing.T) {
 			cmd := resetClearCmd()
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
-			cmd.SetArgs(append([]string{"--cache-dir=" + cacheDir, "--force"}, tt.args...))
+			setCacheDir(t, cacheDir)
+			cmd.SetArgs(append([]string{"--force"}, tt.args...))
 
 			err := cmd.Execute()
 
@@ -227,7 +233,8 @@ func TestClearCmd_NamedModuleWithNoCacheAtAll(t *testing.T) {
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "rules_go"})
 
 	err := cmd.Execute()
 
@@ -244,7 +251,8 @@ func TestClearCmd_NamedCachedModuleIsStillCleared(t *testing.T) {
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 
@@ -260,7 +268,8 @@ func TestClearCmd_ANameGivenTwiceIsClearedAndCountedOnce(t *testing.T) {
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go", "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "rules_go", "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 
@@ -292,7 +301,8 @@ func TestClearCmd_AFailedRemovalIsAnErrorAndIsNotCounted(t *testing.T) {
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force"})
 
 	err := cmd.Execute()
 
@@ -309,7 +319,8 @@ func TestClearCmd_EveryRemovalFailing(t *testing.T) {
 	clearFormat, clearForce = "text", false
 	cmd := resetClearCmd()
 	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "rules_go"})
 
 	require.EqualError(t, cmd.Execute(), "failed to clear 1 of 1 module\n  - \"rules_go\": permission denied\nnote: nothing was cleared")
 }
@@ -323,7 +334,8 @@ func TestClearCmd_AFailedRemovalInJSONModeIsReportedAndFails(t *testing.T) {
 	cmd := resetClearCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--force", "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--force", "--format=json"})
 
 	err := cmd.Execute()
 

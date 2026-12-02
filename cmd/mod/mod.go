@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
-	"github.com/albertocavalcante/bz/internal/cachepath"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -81,7 +80,7 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 	// default registry in strict offline mode, never for an explicit registry.
 	var cache registry.Registry
 	if useOfflineCache && offline && !explicitRegistry {
-		dir, err := cachepath.Resolve("")
+		dir, _, err := cli.CacheDir()
 		if err != nil {
 			return nil, err
 		}

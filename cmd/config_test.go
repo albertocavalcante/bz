@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -526,7 +527,7 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 // TestRun_SeveralConfigErrorsAreOneList: one Error: header, then one
 // indented item per problem.
 func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
-	ws, _ := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\n[cache]\ndir = \"\"\n", "")
+	ws, userFile := configWorkspace(t, "[network]\nmode = \"ofline\"\nregistry = \"foo\"\n", "[cache]\ndir = \"\"\n")
 	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
 		ws = resolved
 	}
@@ -535,9 +536,9 @@ func TestRun_SeveralConfigErrorsAreOneList(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: 3 problems:\n"+
+		`  - empty cache dir in user config `+userFile+"\n"+
 		`  - invalid network mode "ofline" in `+src+` (want "online" or "offline")`+"\n"+
-		`  - invalid registry in `+src+`: "foo": want an https://, http:// or file:// URL or an absolute path`+"\n"+
-		`  - empty cache dir in `+src+"\n", stderr)
+		`  - invalid registry in `+src+`: "foo": want an https://, http:// or file:// URL or an absolute path`+"\n", stderr)
 }
 
 func TestRun_FlagLayerApplies(t *testing.T) {
@@ -570,4 +571,44 @@ func TestRun_HelpOnlyCommandsRunWithBrokenConfig(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Equal(t, 1, countErrorLines(stderr))
 	})
+}
+
+// A project file may not choose the cache directory: the command refuses to
+// run and names the file.
+func TestRun_ProjectConfigCacheDirIsRefused(t *testing.T) {
+	ws, _ := configWorkspace(t, "[cache]\ndir = \"/tmp/cache\"\n", "")
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	stdout, stderr, code := runCLI(t, "cache", "stats")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: project config "+filepath.Join(ws, ".bz.toml")+": [cache] dir is only read from the user or system config\n"+
+		"note: offline commands serve cached modules as the default registry's (an SBOM records them as https://bcr.bazel.build), "+
+		"so a repository must not choose the cache\n"+
+		"help: remove it here; set [cache] dir in your user config, or BZ_CACHE_DIR\n", stderr)
+}
+
+func TestRun_RelativeCacheDirEnvIsRefused(t *testing.T) {
+	configWorkspace(t, "", "")
+	t.Setenv("BZ_CACHE_DIR", "cache")
+	stdout, stderr, code := runCLI(t, "cache", "stats")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "Error: BZ_CACHE_DIR: \"cache\" is not an absolute path\n"+
+		"help: use an absolute path or one starting with ~/, so every command finds the same cache\n", stderr)
+}
+
+// The user file chooses the cache when BZ_CACHE_DIR is unset, and stats says so.
+func TestRun_StatsNamesTheCacheDirSource(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	_, userFile := configWorkspace(t, "", "[cache]\ndir = "+strconv.Quote(cacheDir)+"\n")
+	t.Setenv("BZ_CACHE_DIR", "")
+	stdout, stderr, code := runCLI(t, "cache", "stats")
+	assert.Equal(t, 0, code, stderr)
+	assert.True(t, strings.HasPrefix(stdout, "Cache: "+cacheDir+" (user config "+userFile+")\n"), stdout)
+
+	t.Setenv("BZ_CACHE_DIR", cacheDir+"-env")
+	stdout, _, _ = runCLI(t, "cache", "stats")
+	assert.True(t, strings.HasPrefix(stdout, "Cache: "+cacheDir+"-env (environment BZ_CACHE_DIR)\n"), stdout)
 }

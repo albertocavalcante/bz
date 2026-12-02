@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,6 @@ func resetStatsCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmdutil.AddFormatFlag(cmd, &statsFormat)
-	cmd.Flags().StringVar(&statsCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
@@ -56,13 +56,14 @@ func TestStatsCmd_EmptyCache(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
 
 	output := stdout.String()
-	assert.Contains(t, output, "Cache directory:")
+	assert.True(t, strings.HasPrefix(output, "Cache: "+cacheDir+" (environment BZ_CACHE_DIR)\n"), output)
 	assert.Contains(t, output, "Total modules:")
 	assert.Contains(t, output, "Total size:      0 bytes\n")
 }
@@ -79,13 +80,14 @@ func TestStatsCmd_WithModules(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
 
 	output := stdout.String()
-	assert.Contains(t, output, "Cache directory:")
+	assert.Contains(t, output, "Cache: ")
 	assert.Contains(t, output, "Total modules:")
 	assert.Contains(t, output, "2")
 	assert.Contains(t, output, "Total size:")
@@ -102,7 +104,8 @@ func TestStatsCmd_JSONOutput(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir, "--format=json"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--format=json"})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
@@ -113,6 +116,7 @@ func TestStatsCmd_JSONOutput(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, cacheDir, result.CacheDir)
+	assert.Equal(t, "environment BZ_CACHE_DIR", result.CacheDirSource)
 	assert.Equal(t, 1, result.TotalModules)
 	assert.Greater(t, result.TotalSizeBytes, int64(0))
 }
@@ -125,13 +129,14 @@ func TestStatsCmd_NonExistentCache(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
 	require.NoError(t, err)
 
 	output := stdout.String()
-	assert.Contains(t, output, "Cache directory:")
+	assert.Contains(t, output, "Cache: ")
 	assert.Contains(t, output, "Total modules:")
 	assert.Contains(t, output, "0")
 }

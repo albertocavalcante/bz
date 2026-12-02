@@ -33,7 +33,6 @@ func resetDownloadCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&downloadAll, "all", false, "Download ALL modules from registry (warning: large)")
 	cmdutil.AddFormatFlag(cmd, &downloadFormat)
 	cmd.Flags().StringVar(&downloadRegistry, "registry", "", "Registry URL to download from")
-	cmd.Flags().StringVar(&downloadCacheDir, "cache-dir", "", "Cache directory (default: ~/.cache/bz)")
 	return cmd
 }
 
@@ -79,9 +78,9 @@ func TestDownloadCmd_SpecificModules(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry=" + registryDir,
-		"--cache-dir=" + cacheDir,
 		"rules_go@0.50.1",
 	})
 
@@ -109,9 +108,9 @@ func TestDownloadCmd_NormalizesRegistryFlagBeforeUse(t *testing.T) {
 	downloadAll = false
 	downloadFormat = "text"
 	cmd := resetDownloadCmd()
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry= \t" + registryDir + "\n",
-		"--cache-dir=" + cacheDir,
 		"rules_go@0.50.1",
 	})
 
@@ -131,7 +130,8 @@ func TestDownloadCmd_ExplicitEmptyRegistryFlagIsInvalid(t *testing.T) {
 		t.Run("value="+value, func(t *testing.T) {
 			t.Setenv("BZ_REGISTRY", registryDir)
 			cmd := resetDownloadCmd()
-			cmd.SetArgs([]string{"--registry=" + value, "--cache-dir=" + t.TempDir(), "rules_go@0.50.1"})
+			setCacheDir(t, t.TempDir())
+			cmd.SetArgs([]string{"--registry=" + value, "rules_go@0.50.1"})
 
 			require.EqualError(t, cmd.Execute(), "invalid registry in flag --registry: empty registry URL")
 		})
@@ -148,7 +148,8 @@ func TestDownloadCmd_AbsentRegistryFlagFallsBackToEnvironment(t *testing.T) {
 	t.Setenv("BZ_REGISTRY", registryDir)
 
 	cmd := resetDownloadCmd()
-	cmd.SetArgs([]string{"--cache-dir=" + t.TempDir(), "rules_go@0.50.1"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"rules_go@0.50.1"})
 
 	require.NoError(t, cmd.Execute())
 }
@@ -190,9 +191,9 @@ bazel_dep(name = "gazelle", version = "0.38.0")
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry=" + registryDir,
-		"--cache-dir=" + cacheDir,
 	})
 
 	err = cmd.Execute()
@@ -226,9 +227,9 @@ func TestDownloadCmd_AllModules(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry=" + registryDir,
-		"--cache-dir=" + cacheDir,
 		"--all",
 	})
 
@@ -261,9 +262,9 @@ func TestDownloadCmd_JSONOutput(t *testing.T) {
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry=" + registryDir,
-		"--cache-dir=" + cacheDir,
 		"--format=json",
 		"rules_go@0.50.1",
 	})
@@ -293,9 +294,9 @@ func TestDownloadCmd_NoRegistry(t *testing.T) {
 	var stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
+	setCacheDir(t, cacheDir)
 	cmd.SetArgs([]string{
 		"--registry=/nonexistent/registry",
-		"--cache-dir=" + cacheDir,
 		"rules_go@0.50.1",
 	})
 
@@ -340,7 +341,8 @@ func TestDownloadCmd_RegistryFlagNeverPrintsCredentials(t *testing.T) {
 			var out bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&out)
-			cmd.SetArgs([]string{"--registry=" + tt.value, "--cache-dir=" + t.TempDir(), "rules_go@0.50.1"})
+			setCacheDir(t, t.TempDir())
+			cmd.SetArgs([]string{"--registry=" + tt.value, "rules_go@0.50.1"})
 
 			err := cmd.Execute()
 			shown := out.String()
@@ -363,10 +365,10 @@ func TestDownloadCmd_TransportFailureRedactsCredentials(t *testing.T) {
 	cmd := resetDownloadCmd()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
+	setCacheDir(t, t.TempDir())
 	cmd.SetArgs([]string{
 		"--format=json",
 		"--registry=" + registryURL.String(),
-		"--cache-dir=" + t.TempDir(),
 		"rules_go@0.50.1",
 	})
 
@@ -398,7 +400,8 @@ func TestDownloadCmd_EmptyWorkspace(t *testing.T) {
 			downloadAll = false
 			downloadFormat = "text"
 			cmd := resetDownloadCmd()
-			args := []string{"--registry=" + registryDir, "--cache-dir=" + cacheDir}
+			setCacheDir(t, cacheDir)
+			args := []string{"--registry=" + registryDir}
 			if asJSON {
 				args = append(args, "--format=json")
 			}
@@ -447,7 +450,8 @@ func TestDownloadCmd_FailureExitsNonZero(t *testing.T) {
 			downloadAll = false
 			downloadFormat = "text"
 			cmd := resetDownloadCmd()
-			args := []string{"--registry=" + srv.URL, "--cache-dir=" + t.TempDir(), "rules_go@0.50.1"}
+			setCacheDir(t, t.TempDir())
+			args := []string{"--registry=" + srv.URL, "rules_go@0.50.1"}
 			if asJSON {
 				args = append(args, "--format=json")
 			}
@@ -487,7 +491,8 @@ func TestDownloadCmd_AllReportsMetadataFailures(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--all", "--format=json"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--all", "--format=json"})
 
 	err := cmd.Execute()
 	require.Error(t, err)
@@ -519,7 +524,8 @@ func TestDownloadCmd_SourceJSONErrorFails(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--registry=" + srv.URL, "--cache-dir=" + t.TempDir(), "--format=json", "rules_go@0.50.1"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"--registry=" + srv.URL, "--format=json", "rules_go@0.50.1"})
 
 	err := cmd.Execute()
 
@@ -538,7 +544,8 @@ func TestDownloadCmd_BareNameResolvesLatestVersion(t *testing.T) {
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "rules_go"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 	assert.Contains(t, stdout.String(), "rules_go@0.50.1")
@@ -552,7 +559,8 @@ func TestDownloadCmd_RejectsMalformedArgument(t *testing.T) {
 	cmd := resetDownloadCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--cache-dir=" + t.TempDir(), "a@b@c"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"a@b@c"})
 
 	err := cmd.Execute()
 	require.EqualError(t, err, "invalid module argument \"a@b@c\": more than one '@'\n"+
@@ -571,7 +579,8 @@ func TestDownloadCmd_WithoutVersionUsesLatestStable(t *testing.T) {
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "rules_go"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"--registry=" + registryDir, "rules_go"})
 
 	require.NoError(t, cmd.Execute())
 	assert.Contains(t, stdout.String(), "rules_go@1.10.0")
@@ -599,7 +608,8 @@ func TestDownloadCmd_SkipsOverriddenDependencies(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
-		cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir}, extra...))
+		setCacheDir(t, cacheDir)
+		cmd.SetArgs(append([]string{"--registry=" + registryDir}, extra...))
 		err := cmd.Execute()
 		return stdout.String(), stderr.String(), err
 	}
@@ -648,7 +658,8 @@ func runDownloadIn(t *testing.T, files map[string]string, registryDir string, ar
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir()}, args...))
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs(append([]string{"--registry=" + registryDir}, args...))
 	err = cmd.Execute()
 	return out.String(), err
 }
@@ -744,7 +755,8 @@ func TestDownloadCmd_MissingModuleFailsBeforeDownloading(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--registry=" + registryDir})
 
 	err := cmd.Execute()
 
@@ -762,7 +774,8 @@ func TestDownloadCmd_BuildMetadataVersionUsesTheNormalizedDirectory(t *testing.T
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "a@1.1.0+previous"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "a@1.1.0+previous"})
 
 	require.NoError(t, cmd.Execute(), stdout.String())
 	assert.FileExists(t, filepath.Join(cacheDir, "modules", "a", "1.1.0", "MODULE.bazel"))
@@ -787,7 +800,8 @@ func TestDownloadCmd_RequestedModulesResolveAsDependencies(t *testing.T) {
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--format=json", "m@1.0", "pair@1.0", "pair@2.0"})
+	setCacheDir(t, t.TempDir())
+	cmd.SetArgs([]string{"--registry=" + registryDir, "--format=json", "m@1.0", "pair@1.0", "pair@2.0"})
 
 	require.NoError(t, cmd.Execute())
 
@@ -805,7 +819,8 @@ func TestDownloadCmd_MissingRequestedModuleFails(t *testing.T) {
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--registry=" + registryDir, "--cache-dir=" + cacheDir, "a@1.0", "x@9.9"})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs([]string{"--registry=" + registryDir, "a@1.0", "x@9.9"})
 
 	err := cmd.Execute()
 
@@ -838,7 +853,8 @@ func TestDownloadCmd_RequestedModulesResolveOnTheirOwn(t *testing.T) {
 		cmd := resetDownloadCmd()
 		var stdout bytes.Buffer
 		cmd.SetOut(&stdout)
-		cmd.SetArgs(append([]string{"--registry=" + registryDir, "--cache-dir=" + t.TempDir(), "--format=json"}, args...))
+		setCacheDir(t, t.TempDir())
+		cmd.SetArgs(append([]string{"--registry=" + registryDir, "--format=json"}, args...))
 		require.NoError(t, cmd.Execute())
 		var got downloadResult
 		require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))

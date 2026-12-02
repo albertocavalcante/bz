@@ -239,3 +239,16 @@ func TestFlagError_SearchVerboseIsNowDetails(t *testing.T) {
 		require.EqualError(t, err, want+"\nhelp: use --details\nRun 'bz mod search --help' for usage.", spelled)
 	}
 }
+
+// --cache-dir is gone from every cache command; the error says where the
+// directory comes from now.
+func TestCacheDirFlagIsRemoved(t *testing.T) {
+	const want = "unknown flag: --cache-dir\nhelp: --cache-dir was removed; set BZ_CACHE_DIR or [cache] dir in your user config (bz cache stats shows the directory in use)"
+	for _, sub := range []string{"clear", "download", "stats", "verify"} {
+		t.Run(sub, func(t *testing.T) {
+			_, stderr, code := runCLI(t, "cache", sub, "--cache-dir", "/tmp/x")
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, want)
+		})
+	}
+}

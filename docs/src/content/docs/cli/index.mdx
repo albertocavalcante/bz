@@ -675,6 +675,10 @@ Output is sorted and has no random identifiers. SPDX requires a creation time, t
 
 For air-gapped environments, bz provides cache management commands.
 
+All `bz cache` commands use the cache directory from `BZ_CACHE_DIR`, then
+`[cache] dir` in the user or system config, then the default. There is no
+`--cache-dir` flag.
+
 ### `bz cache download`
 
 Download modules and their transitive dependencies to the local cache.
@@ -723,26 +727,26 @@ bz cache download --all              # cache ALL modules (large!)
 | `--all` | Download ALL modules from registry (warning: very large) |
 | `--format` | Output format: `text` (default) or `json` |
 | `--registry` | Registry URL to download from |
-| `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 ### `bz cache stats`
 
-Show statistics about the local module cache.
+Show statistics about the local module cache. The first line names the
+directory and what chose it: `default`, `environment BZ_CACHE_DIR`,
+`user config <path>` or `system config <path>`. `--format=json` adds
+`cache_dir` and `cache_dir_source`.
 
 ```bash
 bz cache stats
 bz cache stats --format=json
-bz cache stats --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
-| `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
 ```
-Cache directory: /home/user/.cache/bz
+Cache: ~/.cache/bz (default)
 Total modules:   15
 Total versions:  42
 Total size:      12.5 MB
@@ -756,13 +760,11 @@ Check that cached `MODULE.bazel` files are readable and parseable across exact d
 ```bash
 bz cache verify
 bz cache verify --format=json
-bz cache verify --cache-dir=/path/to/cache
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
-| `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 **Example output:**
 ```
@@ -796,7 +798,6 @@ A module you name that is not in the cache is an error and nothing is cleared (`
 |------|-------------|
 | `-f`, `--force` | Skip confirmation prompt |
 | `--format` | Output format: `text` (default) or `json`; `json` cannot prompt, so clearing needs `--force`. With `json`, modules that could not be removed are listed under `failed`, and the exit status is 1 |
-| `--cache-dir` | Cache directory (default: `~/.cache/bz`) |
 
 ---
 
