@@ -3,6 +3,7 @@ package mod
 import (
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -44,6 +45,9 @@ module expanded elsewhere is marked "(*)" and an edge back up the tree
 bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
 .bazelversion). Your module's dev_dependency modules take part, as in Bazel;
 --ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
+A selected version its registry yanked, on which a Bazel build fails, is
+named in a note on stderr unless BZLMOD_ALLOW_YANKED_VERSIONS allows it, as
+in Bazel.
 
 Output formats:
   - ascii (default): ASCII art tree
@@ -126,25 +130,31 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	allowedYanked, err := resolve.ParseAllowedYankedVersions(os.Getenv(resolve.AllowYankedEnv), nil, "")
+	if err != nil {
+		return err
+	}
 
 	var result *resolve.Result
 	err = cli.WithSpinner("Resolving dependency graph...", func() error {
 		var err error
 		result, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-			Command:          "mod graph",
-			RegistryURL:      registryURL,
-			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp:     redirectHelp,
-			IncludeDev:       !graphIgnoreDev,
-			BazelVersion:     graphBazelVersion,
-			BazelVersionFlag: "--bazel-version",
+			Command:               "mod graph",
+			RegistryURL:           registryURL,
+			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
+			RedirectHelp:          redirectHelp,
+			IncludeDev:            !graphIgnoreDev,
+			BazelVersion:          graphBazelVersion,
+			BazelVersionFlag:      "--bazel-version",
+			Yanked:                resolve.YankedNoted,
+			AllowedYankedVersions: allowedYanked,
 		})
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+graphUnfetchedNote(result.UnfetchedOverrides))
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+graphUnfetchedNote(result.UnfetchedOverrides)+result.YankedNote())
 	root := graphTree(f, result.Graph)
 
 	out := cmd.OutOrStdout()

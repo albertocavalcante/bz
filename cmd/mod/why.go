@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -40,6 +41,9 @@ the paths from your module to the selected version of the given module,
 shortest first. --all lists longer paths too, up to 100. Your module's
 dev_dependency modules take part, as in bazel mod explain;
 --ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
+A selected version its registry yanked, on which a Bazel build fails, is
+named in a note on stderr unless BZLMOD_ALLOW_YANKED_VERSIONS allows it, as
+in Bazel.
 
 Examples:
   bz mod why protobuf
@@ -92,25 +96,31 @@ func runWhy(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	allowedYanked, err := resolve.ParseAllowedYankedVersions(os.Getenv(resolve.AllowYankedEnv), nil, "")
+	if err != nil {
+		return err
+	}
 
 	var resolved *resolve.Result
 	err = cli.WithSpinner("Resolving dependency graph...", func() error {
 		var err error
 		resolved, err = resolve.Run(cmdutil.CommandContext(cmd), f, resolve.Options{
-			Command:          "mod why",
-			RegistryURL:      registryURL,
-			ExplicitRegistry: registryFlag != "" || cli.GetRegistry() != "",
-			RedirectHelp:     redirectHelp,
-			IncludeDev:       !whyIgnoreDev,
-			BazelVersion:     whyBazelVersion,
-			BazelVersionFlag: "--bazel-version",
+			Command:               "mod why",
+			RegistryURL:           registryURL,
+			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
+			RedirectHelp:          redirectHelp,
+			IncludeDev:            !whyIgnoreDev,
+			BazelVersion:          whyBazelVersion,
+			BazelVersionFlag:      "--bazel-version",
+			Yanked:                resolve.YankedNoted,
+			AllowedYankedVersions: allowedYanked,
 		})
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), resolved.BazelNote)
+	fmt.Fprint(cmd.ErrOrStderr(), resolved.BazelNote+resolved.YankedNote())
 
 	rootName := f.Name()
 	if rootName == "" {

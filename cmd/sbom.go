@@ -145,7 +145,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 		IncludeDev:            sbomIncludeDev,
 		BazelVersion:          sbomBazelVersion,
 		BazelVersionFlag:      "--bazel-version",
-		CheckYanked:           true,
+		Yanked:                resolve.YankedFail,
 		AllowedYankedVersions: allowedYanked,
 		AllowYankedFlag:       "--" + allowYankedFlag,
 	})
@@ -168,7 +168,7 @@ func runSBOM(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedOverridesNote(result.UnfetchedOverrides)+allowedYankedNote(graph))
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedOverridesNote(result.UnfetchedOverrides)+allowedYankedNote(graph)+result.YankedNote())
 
 	if sbomOutput == "" {
 		return cmdutil.WriteJSON(cmd.OutOrStdout(), doc)

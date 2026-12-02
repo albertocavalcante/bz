@@ -47,14 +47,26 @@ type Options struct {
 	// without one.
 	BazelVersion     string
 	BazelVersionFlag string
-	// CheckYanked fails resolution on a selected yanked version, as Bazel
-	// does, unless AllowedYankedVersions (see ParseAllowedYankedVersions)
-	// allows it; an allowed one is marked YankAllowed in the result.
-	// AllowYankedFlag names the command's flag in that error.
-	CheckYanked           bool
+	// Yanked says what to do about a selected version its registry yanked
+	// that AllowedYankedVersions (see ParseAllowedYankedVersions) does not
+	// allow; an allowed one is marked YankAllowed in the result.
+	// AllowYankedFlag names the command's flag in the YankedFail error.
+	Yanked                YankedPolicy
 	AllowedYankedVersions []string
 	AllowYankedFlag       string
 }
+
+// YankedPolicy is what Run does about selected yanked versions.
+type YankedPolicy int
+
+const (
+	// YankedUnchecked reads no registry metadata.
+	YankedUnchecked YankedPolicy = iota
+	// YankedNoted reads it and leaves the versions to Result.YankedNote.
+	YankedNoted
+	// YankedFail fails resolution on them, as Bazel does.
+	YankedFail
+)
 
 // Result is a resolved module graph.
 type Result struct {
@@ -88,8 +100,12 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if opts.IncludeDev {
 		resolveOpts = append(resolveOpts, gobzlmod.WithDevDeps())
 	}
-	if opts.CheckYanked {
-		resolveOpts = append(resolveOpts, gobzlmod.WithYankedCheck(true), gobzlmod.WithYankedBehavior(gobzlmod.YankedVersionError),
+	if opts.Yanked != YankedUnchecked {
+		behavior := gobzlmod.YankedVersionAllow
+		if opts.Yanked == YankedFail {
+			behavior = gobzlmod.YankedVersionError
+		}
+		resolveOpts = append(resolveOpts, gobzlmod.WithYankedCheck(true), gobzlmod.WithYankedBehavior(behavior),
 			gobzlmod.WithAllowedYankedVersions(opts.AllowedYankedVersions...))
 	}
 	if err := versionlessDep(f, opts.IncludeDev); err != nil {
@@ -107,8 +123,9 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 				cacheDir, len(missing), version, strings.Join(missing, ", "), strings.Join(missing, " "))
 		}
 	}
-	// With these options the resolver's only warnings are about unfetched
-	// overrides, which callers report from UnfetchedOverrides.
+	// With these options the resolver's warnings are about unfetched
+	// overrides and unreadable metadata, which callers report from
+	// UnfetchedOverrides and YankedNote.
 	list, err := gobzlmod.Resolve(ctx, gobzlmod.FileSource(f.Path), resolveOpts...)
 	if err != nil {
 		if yanked := (*gobzlmod.YankedVersionsError)(nil); errors.As(err, &yanked) {
