@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/term"
 )
 
 // spinnerModel is the bubbletea model for the spinner.
@@ -70,8 +71,8 @@ func (m spinnerModel) View() string {
 
 // spinnerEnabled reports whether to animate: only when the output is a terminal
 // and TERM does not say the terminal cannot animate.
-func spinnerEnabled(isTerminal bool, term string) bool {
-	return isTerminal && term != "dumb"
+func spinnerEnabled(isTerminal bool, termName string) bool {
+	return isTerminal && termName != "dumb"
 }
 
 // WithSpinner runs a function while displaying a spinner with the given message.
@@ -110,11 +111,9 @@ func WithSpinnerWriter(w io.Writer, message string, fn func() error) error {
 	return final.err
 }
 
-// isTerminal checks if the file is a terminal.
+// isTerminal reports whether f is a terminal. A character device is not enough:
+// /dev/null is one, and a spinner on "2>/dev/null" would start bubbletea for
+// nothing.
 func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
+	return term.IsTerminal(f.Fd())
 }

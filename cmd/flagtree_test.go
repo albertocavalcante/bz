@@ -283,6 +283,11 @@ func checkDocCommand(root *cobra.Command, c docCommand) string {
 		default:
 			continue
 		}
+		for _, r := range removedGlobalFlags {
+			if f.Name == r.name {
+				return fmt.Sprintf("%s: %s uses the removed flag --%s (in: bz %s)", c.where, cmd.CommandPath(), r.name, strings.Join(c.args, " "))
+			}
+		}
 		if f.NoOptDefVal != "" {
 			continue // a bool flag takes a value only after "="
 		}
@@ -385,6 +390,23 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 			assert.Contains(t, got, tt.want, strings.Join(tt.args, " "))
 		}
 	}
+}
+
+// A removed flag stays registered, hidden, so the parser can print its hint; the
+// drift test must still treat it as gone.
+func TestCheckDocCommandRejectsRemovedGlobalFlags(t *testing.T) {
+	old := removedGlobalFlags
+	t.Cleanup(func() { removedGlobalFlags = old })
+	removedGlobalFlags = []removedGlobalFlag{{name: "quiet", shorthand: "q", hint: "gone"}}
+	root := &cobra.Command{Use: "bz"}
+	registerRemovedGlobalFlags(root, removedGlobalFlags)
+	root.AddCommand(&cobra.Command{Use: "list", Run: func(*cobra.Command, []string) {}})
+
+	for _, args := range [][]string{{"list", "--quiet"}, {"--quiet", "list"}, {"list", "-q"}, {"-q", "list"}} {
+		got := checkDocCommand(root, docCommand{where: "x:1", args: args})
+		assert.Contains(t, got, "removed flag --quiet", strings.Join(args, " "))
+	}
+	assert.Empty(t, checkDocCommand(root, docCommand{where: "x:1", args: []string{"list"}}))
 }
 
 func TestCommandsInExtractsInvocations(t *testing.T) {

@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestSpinnerEnabled(t *testing.T) {
 	tests := []struct {
@@ -21,5 +24,27 @@ func TestSpinnerEnabled(t *testing.T) {
 				t.Errorf("spinnerEnabled(%v, %q) = %v, want %v", tt.isTerminal, tt.term, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIsTerminalIsFalseForDevNull(t *testing.T) {
+	f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Errorf("isTerminal(%s) = true, want false", os.DevNull)
+	}
+}
+
+func TestIsTerminalIsFalseForARegularFile(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("isTerminal(regular file) = true, want false")
 	}
 }
