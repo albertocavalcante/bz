@@ -402,8 +402,9 @@ func TestOutdatedCmd_OfflineSaysSoOnceAndHelpsAccordingly(t *testing.T) {
 		{
 			name: "flag",
 			setup: func(t *testing.T) {
-				cli.Global.Offline = true
-				t.Cleanup(func() { cli.Global.Offline = false })
+				offline := true
+				cli.Global.Offline = &offline
+				t.Cleanup(func() { cli.Global.Offline = nil })
 			},
 			note: "offline mode is set by flag --offline, and it never asks the registry, so it may be outdated",
 			help: "run it without --offline",
