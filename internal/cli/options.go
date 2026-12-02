@@ -11,8 +11,8 @@ import (
 
 // Options holds global CLI options that affect output behavior.
 type Options struct {
-	// NoColor disables colored output.
-	NoColor bool
+	// Color is --color: "auto", "always" or "never" ("" means auto).
+	Color string
 
 	// Offline enables strict offline mode - no network access, use cache only.
 	// Useful for air-gapped environments.
@@ -30,24 +30,35 @@ type Options struct {
 // This is set by the root command's PersistentPreRun.
 var Global Options
 
-// IsColorEnabled returns true if colored output should be used.
-// It checks both the --no-color flag and environment variables.
-func IsColorEnabled() bool {
-	if Global.NoColor {
-		return false
+// ColorMode resolves how output is colored from --color and NO_COLOR
+// (https://no-color.org/): the flag wins; otherwise a non-empty NO_COLOR means
+// "never"; an empty NO_COLOR counts as unset. "auto" leaves the decision to
+// terminal detection.
+func ColorMode(flag, noColor string) string {
+	switch {
+	case flag == "always" || flag == "never":
+		return flag
+	case noColor != "":
+		return "never"
+	default:
+		return "auto"
 	}
-	// Also respect NO_COLOR environment variable (https://no-color.org/)
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
-		return false
-	}
-	return true
 }
 
-// ConfigureLipgloss sets up lipgloss based on color settings.
-// Call this after parsing flags to ensure colors are properly disabled.
+// IsColorEnabled returns false when output must not be colored.
+func IsColorEnabled() bool {
+	return ColorMode(Global.Color, os.Getenv("NO_COLOR")) != "never"
+}
+
+// ConfigureLipgloss sets up lipgloss based on color settings. Call it after
+// parsing flags. "always" colors even when output is not a terminal, so it is
+// for a human piping to a pager, not for machine output (which never uses styles).
 func ConfigureLipgloss() {
-	if !IsColorEnabled() {
+	switch ColorMode(Global.Color, os.Getenv("NO_COLOR")) {
+	case "never":
 		lipgloss.SetColorProfile(termenv.Ascii)
+	case "always":
+		lipgloss.SetColorProfile(termenv.ANSI256)
 	}
 }
 

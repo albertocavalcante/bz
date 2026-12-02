@@ -9,7 +9,7 @@ import (
 
 func TestStyleSuccess_ReturnsGreenText(t *testing.T) {
 	// Reset global state for clean test
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 
 	// Call ConfigureLipgloss to set up color profile
@@ -23,7 +23,7 @@ func TestStyleSuccess_ReturnsGreenText(t *testing.T) {
 }
 
 func TestStyleWarning_ReturnsYellowText(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -33,7 +33,7 @@ func TestStyleWarning_ReturnsYellowText(t *testing.T) {
 }
 
 func TestStyleError_ReturnsRedText(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -43,7 +43,7 @@ func TestStyleError_ReturnsRedText(t *testing.T) {
 }
 
 func TestStyleInfo_ReturnsBlueText(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -53,7 +53,7 @@ func TestStyleInfo_ReturnsBlueText(t *testing.T) {
 }
 
 func TestStyleMuted_ReturnsGrayText(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -64,7 +64,7 @@ func TestStyleMuted_ReturnsGrayText(t *testing.T) {
 
 func TestStyles_RespectNoColorFlag(t *testing.T) {
 	// Set no-color flag
-	Global = Options{NoColor: true}
+	Global = Options{Color: "never"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -78,7 +78,7 @@ func TestStyles_RespectNoColorFlag(t *testing.T) {
 
 func TestStyles_RespectNoColorEnv(t *testing.T) {
 	// Set NO_COLOR env var
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Setenv("NO_COLOR", "1")
 	defer os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
@@ -92,7 +92,7 @@ func TestStyles_RespectNoColorEnv(t *testing.T) {
 }
 
 func TestSuccessIcon_ReturnsGreenCheckmark(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -101,7 +101,7 @@ func TestSuccessIcon_ReturnsGreenCheckmark(t *testing.T) {
 }
 
 func TestErrorIcon_ReturnsRedX(t *testing.T) {
-	Global = Options{NoColor: false}
+	Global = Options{Color: "auto"}
 	os.Unsetenv("NO_COLOR")
 	ConfigureLipgloss()
 
@@ -110,14 +110,14 @@ func TestErrorIcon_ReturnsRedX(t *testing.T) {
 }
 
 func TestSuccessIcon_NoColorReturnsPlainCheckmark(t *testing.T) {
-	Global = Options{NoColor: true}
+	Global = Options{Color: "never"}
 	ConfigureLipgloss()
 
 	assert.Equal(t, "\u2713", SuccessIcon())
 }
 
 func TestErrorIcon_NoColorReturnsPlainX(t *testing.T) {
-	Global = Options{NoColor: true}
+	Global = Options{Color: "never"}
 	ConfigureLipgloss()
 
 	assert.Equal(t, "\u2717", ErrorIcon())

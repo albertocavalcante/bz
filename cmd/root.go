@@ -212,7 +212,9 @@ func configureRootCmd() {
 	registerRemovedGlobalFlags(rootCmd, removedGlobalFlags)
 
 	// Global flags
-	rootCmd.PersistentFlags().BoolVar(&cli.Global.NoColor, "no-color", false, "Disable colored output")
+	color := cmdutil.NewEnum(&cli.Global.Color, "auto", "auto", "always", "never")
+	rootCmd.PersistentFlags().Var(color, "color", "When to color output; auto colors a terminal unless NO_COLOR is set")
+	_ = rootCmd.RegisterFlagCompletionFunc("color", color.Complete)
 
 	// Network/offline flags for air-gapped environments
 	rootCmd.PersistentFlags().BoolVar(&cli.Global.Offline, "offline", false, "Disable all network access, use cache only (for air-gapped environments)")

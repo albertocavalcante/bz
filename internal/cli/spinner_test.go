@@ -76,7 +76,7 @@ func TestWithSpinnerWriter_NonTerminalWritesNothing(t *testing.T) {
 
 func TestWithSpinner_NoColorMode(t *testing.T) {
 	// Set no-color mode
-	Global = Options{NoColor: true}
+	Global = Options{Color: "never"}
 	defer func() { Global = Options{} }()
 
 	ConfigureLipgloss()
