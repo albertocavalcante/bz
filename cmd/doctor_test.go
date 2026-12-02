@@ -47,7 +47,10 @@ func (m *MockCommandRunner) Run(ctx context.Context, name string, args ...string
 func setupDoctorTest(t *testing.T) string {
 	t.Helper()
 
-	tmpDir := t.TempDir()
+	// The working directory is reported with symlinks resolved (/var is a
+	// link on macOS), so tests compare against the resolved path.
+	tmpDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	t.Chdir(tmpDir)
 
 	return tmpDir

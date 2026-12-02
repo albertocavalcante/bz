@@ -46,6 +46,16 @@ func onlineRegistry(t *testing.T) {
 	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
 }
 
+// resolved returns dir with symlinks resolved: doctor finds the workspace
+// from the working directory, which the operating system reports that way
+// (/var is a link on macOS).
+func resolved(t *testing.T, dir string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+	return dir
+}
+
 func doctorChecks(t *testing.T, stdout string) map[string]DoctorCheck {
 	t.Helper()
 	var result DoctorResult
@@ -61,6 +71,7 @@ func doctorChecks(t *testing.T, stdout string) map[string]DoctorCheck {
 // Bazelisk may answer by downloading a release.
 func TestDoctor_DoesNotRunBazelByDefault(t *testing.T) {
 	ws, _ := configWorkspace(t, "", "")
+	ws = resolved(t, ws)
 	calls := fakeBazel(t)
 	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bazelversion"), []byte("8.4.1\n"), 0o644))
 	t.Setenv("USE_BAZEL_VERSION", "")
@@ -83,6 +94,7 @@ func TestDoctor_DoesNotRunBazelByDefault(t *testing.T) {
 
 func TestDoctor_RunBazelRunsIt(t *testing.T) {
 	ws, _ := configWorkspace(t, "", "")
+	ws = resolved(t, ws)
 	calls := fakeBazel(t)
 	require.NoError(t, os.WriteFile(filepath.Join(ws, ".bazelversion"), []byte("8.4.1\n"), 0o644))
 	t.Setenv("USE_BAZEL_VERSION", "")
@@ -132,7 +144,7 @@ func TestDoctor_RunBazelRefusedOffline(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			source := tc.source
-			replace := map[string]string{"%USER%": userFile, "%PROJECT%": filepath.Join(ws, ".bz.toml")}
+			replace := map[string]string{"%USER%": userFile, "%PROJECT%": filepath.Join(resolved(t, ws), ".bz.toml")}
 			if system {
 				env := bzconfig.OSEnvironment().Isolated(filepath.Dir(filepath.Dir(userFile)))
 				env.SystemConfigPath = filepath.Join(t.TempDir(), "config.toml")
