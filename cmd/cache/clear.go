@@ -157,7 +157,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 	}
 	defer root.Close()
 
-	result := removeTargets(out, root, modulesDir, modulesToClear)
+	result := removeTargets(root, modulesDir, modulesToClear)
 	result.Skipped = skipped
 
 	if clearJSON {
@@ -183,15 +183,12 @@ func runClear(cmd *cobra.Command, args []string) error {
 // removeTargets removes the named modules and reports what happened. Only what
 // was actually removed is counted: a failed module adds neither to the module
 // count nor to the bytes.
-func removeTargets(out io.Writer, root *os.Root, modulesDir string, names []string) clearResult {
+func removeTargets(root *os.Root, modulesDir string, names []string) clearResult {
 	var result clearResult
 	for _, moduleName := range names {
 		size := moduleSize(modulesDir, moduleName)
 		if err := removeModule(root, moduleName); err != nil {
 			result.Failed = append(result.Failed, clearFailure{Name: moduleName, Error: err.Error()})
-			if !clearJSON {
-				fmt.Fprintf(out, "  %s Failed to clear %s: %v\n", cli.ErrorIcon(), moduleName, err)
-			}
 			continue
 		}
 		result.ModulesCleared++

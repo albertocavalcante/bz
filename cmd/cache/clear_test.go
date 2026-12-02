@@ -295,8 +295,7 @@ func TestClearCmd_AFailedRemovalIsAnErrorAndIsNotCounted(t *testing.T) {
 	err := cmd.Execute()
 
 	require.EqualError(t, err, "failed to clear 1 of 2 modules\n  - \"gazelle\": permission denied\nnote: cleared 1 module (1.0 KB); the rest are still in the cache")
-	assert.NotContains(t, stdout.String(), "Cache cleared.")
-	assert.NotContains(t, stdout.String(), "Cleared 1 module", "no success line")
+	assert.Empty(t, stdout.String(), "the failure is reported once, in the error")
 	assert.DirExists(t, filepath.Join(cacheDir, "modules", "gazelle"))
 	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
 }
