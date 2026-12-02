@@ -47,15 +47,15 @@ func TestExactlyOne(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	t.Parallel()
-	clear := &cobra.Command{Use: "clear [modules...]", Args: Names("module")}
+	clearCmd := &cobra.Command{Use: "clear [modules...]", Args: Names("module")}
 	root := &cobra.Command{Use: "bz"}
-	root.AddCommand(clear)
+	root.AddCommand(clearCmd)
 
-	require.NoError(t, clear.Args(clear, nil))
-	require.NoError(t, clear.Args(clear, []string{"rules_go", "gazelle@0.38.0"}))
+	require.NoError(t, clearCmd.Args(clearCmd, nil))
+	require.NoError(t, clearCmd.Args(clearCmd, []string{"rules_go", "gazelle@0.38.0"}))
 	for _, word := range []string{"false", "true", "FALSE", "True"} {
-		assert.EqualError(t, clear.Args(clear, []string{"rules_go", word}),
+		assert.EqualError(t, clearCmd.Args(clearCmd, []string{"rules_go", word}),
 			`unexpected argument "`+word+`": "bz clear" takes module names`+"\n"+`help: a bool flag takes a value only after "=", for example --offline=false`, word)
 	}
-	require.NoError(t, clear.Args(clear, []string{"falsey", "true_module"}), "only the exact words are refused")
+	require.NoError(t, clearCmd.Args(clearCmd, []string{"falsey", "true_module"}), "only the exact words are refused")
 }
