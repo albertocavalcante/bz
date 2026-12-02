@@ -1,0 +1,160 @@
+package cmd
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/cmdutil"
+)
+
+// flagTestRoot is a small tree wired like the real one: bz > mod > list, with
+// the real flag error function.
+func flagTestRoot(t *testing.T) (root *cobra.Command, run func(args ...string) error) {
+	t.Helper()
+	var format string
+	var limit int
+	var offline *bool
+	root = &cobra.Command{Use: "bz", SilenceErrors: true, SilenceUsage: true}
+	root.SetFlagErrorFunc(flagError)
+	mod := &cobra.Command{Use: "mod"}
+	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return nil }}
+	require.NoError(t, cmdutil.AddEnum(list, list.Flags(), cmdutil.NewEnum(&format, "text", "text", "json"), "format", "", "Output format"))
+	list.Flags().Var(cmdutil.NewMinInt(&limit, 20, 0, "no limit"), "limit", "Most results")
+	root.PersistentFlags().Var(cmdutil.NewOptionalBool(&offline), "offline", "Use no network")
+	mod.AddCommand(list)
+	root.AddCommand(mod)
+	return root, func(args ...string) error {
+		root.SetArgs(args)
+		root.SetOut(&bytes.Buffer{})
+		root.SetErr(&bytes.Buffer{})
+		return root.Execute()
+	}
+}
+
+func TestFlagError_InvalidValues(t *testing.T) {
+	const usage = "\nRun 'bz mod list --help' for usage."
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"enum, no near match", []string{"--format=yaml"}, `invalid --format "yaml": want text or json` + usage},
+		{"enum, wrong case", []string{"--format=JSON"}, `invalid --format "JSON": want text or json` + "\nhelp: did you mean json?" + usage},
+		{"enum, typo", []string{"--format", "jsno"}, `invalid --format "jsno": want text or json` + "\nhelp: did you mean json?" + usage},
+		{"enum, empty", []string{"--format="}, `invalid --format "": want text or json` + usage},
+		{"limit, negative", []string{"--limit=-1"}, `invalid --limit "-1": want 0 (no limit) or more` + usage},
+		{"limit, not a number", []string{"--limit=many"}, `invalid --limit "many": want a whole number` + usage},
+		{"optional bool", []string{"--offline=maybe"}, `invalid --offline "maybe": want true or false` + usage},
+		{"missing value", []string{"--format"}, `flag needs an argument: --format` + usage},
+		{"unknown flag", []string{"--nope"}, `unknown flag: --nope` + usage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, run := flagTestRoot(t)
+			err := run(append([]string{"mod", "list"}, tt.args...)...)
+			require.EqualError(t, err, tt.want)
+		})
+	}
+}
+
+func TestFlagError_RemovedFlagHints(t *testing.T) {
+	old := removedFlags
+	t.Cleanup(func() { removedFlags = old })
+	removedFlags = map[removedFlag]string{
+		{"mod list", "--all-of-it"}: "use --limit=0",
+		{"*", "--no-color"}:         "use --color=never",
+		{"*", "-q"}:                 "the quiet flag was removed",
+	}
+	const usage = "\nRun 'bz mod list --help' for usage."
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"command-specific", []string{"mod", "list", "--all-of-it"}, "unknown flag: --all-of-it\nhelp: use --limit=0" + usage},
+		{"every command", []string{"mod", "list", "--no-color"}, "unknown flag: --no-color\nhelp: use --color=never" + usage},
+		{"shorthand", []string{"mod", "list", "-q"}, "unknown shorthand flag: 'q' in -q\nhelp: the quiet flag was removed" + usage},
+		{"shorthand in a group", []string{"mod", "list", "-zq"}, "unknown shorthand flag: 'z' in -zq\nhelp: the quiet flag was removed" + usage},
+		{"--json when --format has json", []string{"mod", "list", "--json"}, "unknown flag: --json\nhelp: use --format=json" + usage},
+		{"unrelated unknown flag", []string{"mod", "list", "--zzz"}, "unknown flag: --zzz" + usage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, run := flagTestRoot(t)
+			require.EqualError(t, run(tt.args...), tt.want)
+		})
+	}
+}
+
+func TestFlagError_JSONHintNeedsAFormatFlagWithJSON(t *testing.T) {
+	root := &cobra.Command{Use: "bz", SilenceErrors: true, SilenceUsage: true}
+	root.SetFlagErrorFunc(flagError)
+	var format string
+	cmd := &cobra.Command{Use: "plain", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return nil }}
+	cmd.Flags().Var(cmdutil.NewEnum(&format, "dot", "dot", "mermaid"), "format", "Graph format")
+	root.AddCommand(cmd)
+	root.SetArgs([]string{"plain", "--json"})
+
+	require.EqualError(t, root.Execute(), "unknown flag: --json\nRun 'bz plain --help' for usage.")
+}
+
+func TestRemovedGlobalFlags(t *testing.T) {
+	flags := []removedGlobalFlag{
+		{name: "prefer-offline", hint: "use --offline, or set BZ_OFFLINE=0 to force online"},
+		{name: "quiet", shorthand: "q", hint: "the spinner is off when stderr is not a terminal"},
+	}
+	build := func() (*cobra.Command, *bool) {
+		ran := false
+		root := &cobra.Command{
+			Use: "bz", SilenceErrors: true, SilenceUsage: true,
+			PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+				return checkRemovedGlobalFlags(cmd, flags)
+			},
+		}
+		root.SetFlagErrorFunc(flagError)
+		registerRemovedGlobalFlags(root, flags)
+		list := &cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { ran = true; return nil }}
+		root.AddCommand(&cobra.Command{Use: "mod"})
+		root.Commands()[0].AddCommand(list)
+		return root, &ran
+	}
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"before the subcommand", []string{"--prefer-offline", "mod", "list"}, "unknown flag: --prefer-offline\nhelp: use --offline, or set BZ_OFFLINE=0 to force online\nRun 'bz mod list --help' for usage."},
+		{"after the subcommand", []string{"mod", "list", "--prefer-offline"}, "unknown flag: --prefer-offline\nhelp: use --offline, or set BZ_OFFLINE=0 to force online\nRun 'bz mod list --help' for usage."},
+		{"shorthand before the subcommand", []string{"-q", "mod", "list"}, "unknown flag: --quiet\nhelp: the spinner is off when stderr is not a terminal\nRun 'bz mod list --help' for usage."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, ran := build()
+			root.SetArgs(tt.args)
+			require.EqualError(t, root.Execute(), tt.want)
+			assert.False(t, *ran, "the command must not run")
+		})
+	}
+
+	t.Run("hidden from help", func(t *testing.T) {
+		root, _ := build()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetArgs([]string{"--help"})
+		require.NoError(t, root.Execute())
+		assert.NotContains(t, out.String(), "prefer-offline")
+		assert.NotContains(t, out.String(), "quiet")
+	})
+
+	t.Run("a command without the flag runs", func(t *testing.T) {
+		root, ran := build()
+		root.SetArgs([]string{"mod", "list"})
+		require.NoError(t, root.Execute())
+		assert.True(t, *ran)
+	})
+}

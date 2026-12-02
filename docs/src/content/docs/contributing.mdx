@@ -140,6 +140,15 @@ bz/
    Then open a Pull Request on GitHub.
 </Steps>
 
+### Adding or changing a flag
+
+- Use the shared value types in `internal/cmdutil`: `Enum` for a fixed set of values (help shows `--format text|json`, an invalid value gets a "did you mean" line, and `AddEnum` registers shell completion), `MinInt` for a number with a minimum, and `OptionalBool` for a bool that must tell "not given" from `false`.
+- Give every command that takes no arguments `Args: cmdutil.NoArgs`-style validation; `TestEveryLeafCommandValidatesItsArguments` fails for a leaf without one.
+- Do not define a flag with the name or shorthand of a root flag, and do not add a `PersistentPreRunE` below the root (the tests in `cmd/flagtree_test.go` check both).
+- Run `go test ./cmd -run TestFlagsGolden -update` and commit `cmd/testdata/flags.golden`: the diff shows the change to the command-line surface.
+- A removed flag stays as a hint in `removedFlags` (or `removedGlobalFlags` for a root flag) until the first release, so users see what replaced it.
+- Every `bz ...` line in the docs, the README and each command's help text must name real commands, flags and enum values; `TestDocsAndHelpTextUseOnlyRealFlags` checks them.
+
 ## Pull Request Guidelines
 
 - Keep PRs focused - one feature or fix per PR

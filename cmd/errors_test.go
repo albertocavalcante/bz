@@ -17,7 +17,9 @@ import (
 // consecutive run() calls in one process do not leak state into each other.
 func resetCommandTree(c *cobra.Command) {
 	reset := func(f *pflag.Flag) {
-		if sv, ok := f.Value.(pflag.SliceValue); ok {
+		if r, ok := f.Value.(interface{ Reset() }); ok {
+			r.Reset()
+		} else if sv, ok := f.Value.(pflag.SliceValue); ok {
 			_ = sv.Replace(nil)
 		} else {
 			_ = f.Value.Set(f.DefValue)

@@ -42,6 +42,9 @@ Environment Variables:
 	// Enable typo suggestions with minimum edit distance of 2
 	SuggestionsMinimumDistance: 2,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkRemovedGlobalFlags(cmd, removedGlobalFlags); err != nil {
+			return err
+		}
 		// Validate mutually exclusive flags
 		if err := cli.ValidateOfflineFlags(); err != nil {
 			return err
@@ -198,10 +201,8 @@ func configureRootCmd() {
 	// nor append usage text to runtime failures.
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = true
-	rootCmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		hint := fmt.Sprintf("Run '%s --help' for usage.", c.CommandPath())
-		return fmt.Errorf("%w\n%s", err, hint)
-	})
+	rootCmd.SetFlagErrorFunc(flagError)
+	registerRemovedGlobalFlags(rootCmd, removedGlobalFlags)
 
 	// Global flags
 	rootCmd.PersistentFlags().BoolVarP(&cli.Global.Quiet, "quiet", "q", false, "Reduce output, only show errors and essential info")
