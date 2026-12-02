@@ -34,50 +34,35 @@ func useRulesGoRegistry(t *testing.T) {
 func TestInfoCmd_ShowsMetadataWithoutVersion(t *testing.T) {
 	useRulesGoRegistry(t)
 	infoJSON = false
-
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
-	// Without version, should show metadata
-	err := runInfo(infoCmd, []string{"rules_go"})
-	require.NoError(t, err)
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go"}))
 
-	output := stdout.String()
-	assert.Contains(t, output, "rules_go")
-	assert.Contains(t, output, "Latest:")
-	assert.Contains(t, output, "Versions:")
+	assert.Equal(t, "Name:      rules_go\nLatest:    0.50.1\nVersions:  2 available\n\nRecent versions:\n  0.50.1\n  0.50.0\n", stdout.String())
 }
 
 func TestInfoCmd_FetchesFromRegistry(t *testing.T) {
 	useRulesGoRegistry(t)
 	infoJSON = false
-
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
-	// Use a real module that exists in BCR
-	err := runInfo(infoCmd, []string{"rules_go@0.50.1"})
-	require.NoError(t, err)
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go@0.50.1"}))
 
-	output := stdout.String()
-	assert.Contains(t, output, "rules_go")
-	assert.Contains(t, output, "0.50.1")
+	assert.Equal(t, "Name:     rules_go\nVersion:  0.50.1\n\nDependencies:\n  bazel_skylib@1.5.0\n", stdout.String())
 }
 
 func TestInfoCmd_JSONOutput(t *testing.T) {
 	useRulesGoRegistry(t)
 	infoJSON = true
 	defer func() { infoJSON = false }()
-
 	var stdout bytes.Buffer
 	infoCmd.SetOut(&stdout)
 
-	err := runInfo(infoCmd, []string{"rules_go@0.50.1"})
-	require.NoError(t, err)
+	require.NoError(t, runInfo(infoCmd, []string{"rules_go@0.50.1"}))
 
-	output := stdout.String()
-	assert.Contains(t, output, `"name"`)
-	assert.Contains(t, output, `"dependencies"`)
+	assert.Equal(t, "{\n  \"dependencies\": [\n    {\n      \"name\": \"bazel_skylib\",\n      \"version\": \"1.5.0\"\n    }\n  ],\n  \"name\": \"rules_go\",\n  \"version\": \"0.50.1\"\n}\n", stdout.String())
 }
 
 func TestInfoCmd_SuggestsModuleOnTypo(t *testing.T) {
