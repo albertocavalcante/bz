@@ -24,8 +24,10 @@ type Module struct {
 	// git_override that bz does not fetch; it has no DirectDeps.
 	DepsUnknown bool
 	Source      *Source // nil when unknown
-	// YankReason is set for a version its registry yanked that the user
-	// allowed (Bazel's --allow_yanked_versions); the document records it.
+	// Yanked marks a version its registry yanked that the user allowed
+	// (Bazel's --allow_yanked_versions); the document records it with
+	// YankReason, which a registry may leave empty.
+	Yanked     bool
 	YankReason string
 }
 
@@ -180,6 +182,12 @@ func displayName(m Module) string {
 // yankedComment says that a yanked version is in the graph because the user
 // allowed it.
 func yankedComment(m Module) string {
-	return "Yanked from its registry, for the reason: " + m.YankReason +
+	return "Yanked from its registry, for the reason: " + YankReason(m) +
 		". Allowed with --allow-yanked-versions or BZLMOD_ALLOW_YANKED_VERSIONS (Bazel's --allow_yanked_versions)."
+}
+
+// YankReason is the reason a yanked module's registry gave, or "no reason
+// given" when it gave none.
+func YankReason(m Module) string {
+	return cmp.Or(m.YankReason, "no reason given")
 }

@@ -40,13 +40,13 @@ var goldenGraph = Graph{
 	Transitive: true,
 }
 
-// yankedGraph has a version its registry yanked that the user allowed, with
-// a reason holding characters JSON must escape.
+// yankedGraph has two versions their registry yanked that the user allowed:
+// one with a reason holding characters JSON must escape, one with no reason.
 var yankedGraph = Graph{
 	Root: Module{Name: "app", Version: "1.0", DirectDeps: []string{"lib@1.0"}},
 	Deps: []Module{
-		{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}, YankReason: "broken \"release\"\nuse 1.1"},
-		{Name: "base", Version: "1.0", Registry: bcr},
+		{Name: "lib", Version: "1.0", Registry: bcr, DirectDeps: []string{"base@1.0"}, Yanked: true, YankReason: "broken \"release\"\nuse 1.1"},
+		{Name: "base", Version: "1.0", Registry: bcr, Yanked: true},
 	},
 	Transitive: true,
 }

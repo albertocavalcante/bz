@@ -92,8 +92,8 @@ func CycloneDX(g Graph, meta Meta) (CycloneDXBOM, error) {
 
 	for _, m := range g.Deps {
 		comp := cycloneDXComponent(m, "library")
-		if m.YankReason != "" {
-			comp.Properties = []CycloneDXProperty{{Name: yankedProperty, Value: m.YankReason}}
+		if m.Yanked {
+			comp.Properties = []CycloneDXProperty{{Name: yankedProperty, Value: YankReason(m)}}
 		}
 		bom.Components = append(bom.Components, comp)
 		if g.Transitive && !m.DepsUnknown {

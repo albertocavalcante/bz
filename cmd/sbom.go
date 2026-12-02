@@ -229,8 +229,8 @@ func withoutPath(err error) error {
 func allowedYankedNote(g sbom.Graph) string {
 	var b strings.Builder
 	for _, m := range g.Deps {
-		if m.YankReason != "" {
-			fmt.Fprintf(&b, "  %s@%s: %s\n", m.Name, m.Version, display.Escape(m.YankReason))
+		if m.Yanked {
+			fmt.Fprintf(&b, "  %s@%s: %s\n", m.Name, m.Version, display.Escape(sbom.YankReason(m)))
 		}
 	}
 	if b.Len() == 0 {
@@ -274,7 +274,7 @@ func sbomGraph(f *module.File, result *gobzlmod.ResolutionList, registryURL stri
 			dep.Source = &sbom.Source{Type: s.Type, URL: s.URL, Remote: s.Remote, Commit: s.Commit, Tag: s.Tag, Branch: s.Branch}
 		}
 		if m.Yanked && m.YankAllowed {
-			dep.YankReason = m.YankReason
+			dep.Yanked, dep.YankReason = true, m.YankReason
 		}
 		if m.Depth == 1 {
 			g.Root.DirectDeps = append(g.Root.DirectDeps, dep.Key())

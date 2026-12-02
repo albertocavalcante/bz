@@ -100,7 +100,7 @@ func SPDX(g Graph, meta Meta) (SPDXDocument, error) {
 	}
 	for _, m := range append([]Module{g.Root}, g.Deps...) {
 		pkg := spdxPackage(m)
-		if m.YankReason != "" {
+		if m.Yanked {
 			pkg.Annotations = []SPDXAnnotation{{
 				AnnotationDate: doc.CreationInfo.Created,
 				AnnotationType: "OTHER",

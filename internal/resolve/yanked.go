@@ -18,7 +18,8 @@ const AllowYankedEnv = "BZLMOD_ALLOW_YANKED_VERSIONS"
 // YankedVersionsUtil.parseAllowedYankedVersions does (Bazel 9.3.3): the
 // environment value first, then each flag value, every one a comma-separated
 // list of <module name>@<version> or "all", which allows every version.
-// flagName names the command's flag in errors.
+// Its errors are modeled on Bazel's, naming the command's flag, flagName, in
+// place of --allow_yanked_versions.
 func ParseAllowedYankedVersions(env string, flags []string, flagName string) ([]string, error) {
 	var allowed []string
 	inputs := make([]struct{ value, context string }, 0, len(flags)+1)
@@ -68,7 +69,15 @@ func yankedError(err *gobzlmod.YankedVersionsError, flagName string) error {
 		for i := range rest {
 			others[i] = rest[i].Name + "@" + rest[i].Version
 		}
-		msg += fmt.Sprintf("\nnote: %d more selected versions are yanked: %s", len(rest), strings.Join(others, ", "))
+		msg += fmt.Sprintf("\nnote: %s yanked: %s", moreSelected(len(rest)), strings.Join(others, ", "))
 	}
 	return fmt.Errorf("%s", msg)
+}
+
+// moreSelected counts n more selected versions, with its verb.
+func moreSelected(n int) string {
+	if n == 1 {
+		return "1 more selected version is"
+	}
+	return fmt.Sprintf("%d more selected versions are", n)
 }

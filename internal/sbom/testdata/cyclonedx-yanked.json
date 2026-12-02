@@ -24,7 +24,13 @@
       "name": "base",
       "version": "1.0",
       "purl": "pkg:bazel/base@1.0",
-      "bom-ref": "base@1.0"
+      "bom-ref": "base@1.0",
+      "properties": [
+        {
+          "name": "bz:yanked",
+          "value": "no reason given"
+        }
+      ]
     },
     {
       "type": "library",

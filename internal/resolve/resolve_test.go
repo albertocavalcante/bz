@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -254,6 +255,11 @@ func TestYankedError(t *testing.T) {
 	assert.Equal(t, "Yanked version detected in your resolved dependency graph: a@1.0, for the reason: "+display.Escape("bad\x1b[2Jrelease")+".\n"+
 		"Yanked versions may contain serious vulnerabilities and should not be used. To fix this, use a bazel_dep on a newer "+
 		"version of this module. To continue using this version, allow it using the --allow-yanked-versions flag or the "+
-		"BZLMOD_ALLOW_YANKED_VERSIONS env variable.\nnote: 1 more selected versions are yanked: b@2.0", err.Error())
+		"BZLMOD_ALLOW_YANKED_VERSIONS env variable.\nnote: 1 more selected version is yanked: b@2.0", err.Error())
 	assert.NotContains(t, err.Error(), "\x1b")
+
+	err = yankedError(&gobzlmod.YankedVersionsError{Modules: []gobzlmod.ModuleToResolve{
+		{Name: "a", Version: "1.0"}, {Name: "b", Version: "2.0"}, {Name: "c", Version: "3.0"},
+	}}, "--allow-yanked-versions")
+	assert.True(t, strings.HasSuffix(err.Error(), "\nnote: 2 more selected versions are yanked: b@2.0, c@3.0"), err.Error())
 }

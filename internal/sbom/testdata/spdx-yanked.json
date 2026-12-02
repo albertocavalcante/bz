@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "app",
-  "documentNamespace": "https://spdx.org/spdxdocs/app-1.0-ce6d97e4bb3bf234cd6f684425b9183422a3487711b74f97587cd8e35dee0e2d",
+  "documentNamespace": "https://spdx.org/spdxdocs/app-1.0-52a7ac61f52feed48b3855907adefc94ae5fd91697812584e7b2ca25c257dbe6",
   "creationInfo": {
     "created": "2026-01-02T03:04:05Z",
     "creators": [
@@ -35,6 +35,14 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:bazel/base@1.0"
+        }
+      ],
+      "annotations": [
+        {
+          "annotationDate": "2026-01-02T03:04:05Z",
+          "annotationType": "OTHER",
+          "annotator": "Tool: bz-1.4.0",
+          "comment": "Yanked from its registry, for the reason: no reason given. Allowed with --allow-yanked-versions or BZLMOD_ALLOW_YANKED_VERSIONS (Bazel's --allow_yanked_versions)."
         }
       ]
     },
