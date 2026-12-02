@@ -249,15 +249,23 @@ func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int
 				return err
 			}
 		}
-		name, isConfig := strings.CutPrefix(o.word, "--config=")
+		var name string
 		switch {
-		case isConfig:
-		case o.word != "--config":
-			return nil // another option, such as --configure
-		case len(chain) == 0:
+		case len(chain) > 0 && strings.HasPrefix(o.word, "--config"):
+			// Inside a definition Bazel takes any word that starts with
+			// --config as a config and its value after "="
+			// (ConfigExpander.getExpansion).
+			i := strings.Index(o.word, "=")
+			if i < 0 {
+				return fmt.Errorf("%s: config %s uses %s without =value, which Bazel rejects in a config definition; write --config=<name>", o.where, display.Escape(chain[len(chain)-1]), display.Escape(o.word))
+			}
+			name = o.word[i+1:]
+		case strings.HasPrefix(o.word, "--config="):
+			name = strings.TrimPrefix(o.word, "--config=")
+		case o.word == "--config":
 			return fmt.Errorf("%s: --config needs a value", o.where)
 		default:
-			return fmt.Errorf("%s: config %s uses --config without =value, which Bazel rejects in a config definition; write --config=<name>", o.where, display.Escape(chain[len(chain)-1]))
+			return nil // another option, such as --configure
 		}
 		for _, c := range chain {
 			if c == name {
