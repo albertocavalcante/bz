@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -380,4 +382,125 @@ func TestOutdatedCmd_ReportsATextFirstCurrentVersionAsWritten(t *testing.T) {
 
 	require.NoError(t, outdatedCmd.RunE(outdatedCmd, nil))
 	assert.JSONEq(t, `{"total":1,"outdated":0,"failed":0,"dependencies":[{"name":"a","current":"snapshot+b","latest":"snapshot+b","update_type":0}]}`, buf.String())
+}
+
+func TestOutdatedCmd_OfflineSaysSoOnceAndHelpsAccordingly(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T)
+		note  string
+		help  string
+	}{
+		{
+			name: "environment",
+			setup: func(t *testing.T) {
+				t.Setenv("BZ_OFFLINE", "1")
+			},
+			note: "offline mode is set by environment BZ_OFFLINE, and it never asks the registry, so it may be outdated",
+			help: "set BZ_OFFLINE=0 or unset it, or pass --offline=false for this run",
+		},
+		{
+			name: "flag",
+			setup: func(t *testing.T) {
+				offline := true
+				cli.Global.Offline = &offline
+				t.Cleanup(func() { cli.Global.Offline = nil })
+			},
+			note: "offline mode is set by flag --offline, and it never asks the registry, so it may be outdated",
+			help: "run it without --offline",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cli.ResetCachedConfig()
+			t.Cleanup(cli.ResetCachedConfig)
+			tmpDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"),
+				[]byte("module(name = \"app\", version = \"1.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
+			t.Chdir(tmpDir)
+			tt.setup(t)
+			outdatedFormat = "text"
+			var stdout, stderr bytes.Buffer
+			outdatedCmd.SetOut(&stdout)
+			outdatedCmd.SetErr(&stderr)
+			defer outdatedCmd.SetOut(os.Stdout)
+			defer outdatedCmd.SetErr(os.Stderr)
+
+			err := outdatedCmd.RunE(outdatedCmd, []string{})
+
+			require.Error(t, err)
+			assert.Equal(t, "Module    Current  Latest  Update\n"+
+				"------    -------  ------  ------\n"+
+				"rules_go  0.50.1   "+cli.Error("error")+"   You are in offline mode but 'rules_go' is not cached.\n", stdout.String())
+			assert.Equal(t, "Error: could not check 1 of 1 dependency: rules_go\n"+
+				"note: "+tt.note+"\n"+
+				"help: "+tt.help+" (the table above shows each error)\n", stderr.String())
+		})
+	}
+}
+
+func TestOutdatedCmd_OfflineJSONSaysOffline(t *testing.T) {
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	tmpDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"),
+		[]byte("module(name = \"app\", version = \"1.0\")\nbazel_dep(name = \"rules_go\", version = \"0.50.1\")\n"), 0o644))
+	t.Chdir(tmpDir)
+	t.Setenv("BZ_OFFLINE", "1")
+	outdatedFormat = "json"
+	t.Cleanup(func() { outdatedFormat = "text" })
+	var stdout bytes.Buffer
+	outdatedCmd.SetOut(&stdout)
+	outdatedCmd.SetErr(&bytes.Buffer{})
+	defer outdatedCmd.SetOut(os.Stdout)
+	defer outdatedCmd.SetErr(os.Stderr)
+
+	require.Error(t, outdatedCmd.RunE(outdatedCmd, []string{}))
+
+	var got struct {
+		Dependencies []OutdatedDep `json:"dependencies"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+	require.Len(t, got.Dependencies, 1)
+	assert.Equal(t, "You are in offline mode but 'rules_go' is not cached.", got.Dependencies[0].Error)
+	assert.True(t, got.Dependencies[0].Offline)
+}
+
+// The note and help name the layer that selected offline mode, as every other
+// offline error does.
+func TestLookupFailureReport_OfflineNamesTheSetting(t *testing.T) {
+	const head = "Error: could not check 2 of 3 dependencies: a, b\n"
+	const tail = " (the table above shows each error)\n"
+	tests := []struct {
+		name   string
+		source bzconfig.Source
+		user   string
+		want   string
+	}{
+		{
+			"flag", bzconfig.Source{Layer: bzconfig.LayerFlag, Origin: "--offline"}, "",
+			"note: offline mode is set by flag --offline, and it never asks the registry, so they may be outdated\nhelp: run it without --offline",
+		},
+		{
+			"environment", bzconfig.Source{Layer: bzconfig.LayerEnv, Origin: "BZ_OFFLINE"}, "",
+			"note: offline mode is set by environment BZ_OFFLINE, and it never asks the registry, so they may be outdated\nhelp: set BZ_OFFLINE=0 or unset it, or pass --offline=false for this run",
+		},
+		{
+			"user file", bzconfig.Source{Layer: bzconfig.LayerUser, Origin: "/home/u/.config/bz/config.toml"}, "",
+			"note: offline mode is set by user config /home/u/.config/bz/config.toml, and it never asks the registry, so they may be outdated\n" +
+				`help: set [network] mode = "online" in that file, or pass --offline=false for this run`,
+		},
+		{
+			"system file", bzconfig.Source{Layer: bzconfig.LayerSystem, Origin: "/etc/bz/config.toml"}, "/home/u/.config/bz/config.toml",
+			"note: offline mode is set by system config /etc/bz/config.toml, and it never asks the registry, so they may be outdated\n" +
+				`help: set [network] mode = "online" in your user config /home/u/.config/bz/config.toml, which overrides the system file, or pass --offline=false for this run`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := lookupFailureReport([]string{"a", "b"}, 3, false, &offlineSource{source: tt.source, userConfig: tt.user})
+
+			assert.Equal(t, head+tt.want+tail, got)
+		})
+	}
 }
