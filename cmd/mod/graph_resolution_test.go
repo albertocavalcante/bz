@@ -22,9 +22,9 @@ func runGraphOn(t *testing.T, mods map[string]testutil.TestModule, files map[str
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, ""
+	graphFormat, graphDepth, graphDevDeps, graphBazelVersion = "text", 0, "include", ""
 	t.Cleanup(func() {
-		graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, ""
+		graphFormat, graphDepth, graphDevDeps, graphBazelVersion = "text", 0, "include", ""
 		graphCmd.SetOut(os.Stdout)
 		graphCmd.SetErr(os.Stderr)
 	})
@@ -84,12 +84,12 @@ bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
 	out, _ := runGraphOn(t, mods, files, nil)
 	assert.Equal(t, "m\n├── a@1.0.0\n└── tool@1.0.0 (dev)\n    └── helper@1.0.0 (dev)\n", out)
 
-	out, _ = runGraphOn(t, mods, files, func() { graphIgnoreDev = true })
+	out, _ = runGraphOn(t, mods, files, func() { graphDevDeps = "exclude" })
 	assert.Equal(t, "m\n└── a@1.0.0\n", out)
 }
 
 // Dev dependencies take part in selection by default, as in bazel mod graph,
-// so one can raise a version; --ignore-dev-dependency leaves them out, as
+// so one can raise a version; --dev-dependencies=exclude leaves them out, as
 // Bazel's --ignore_dev_dependency does.
 func TestGraph_DevDependenciesTakePartInSelection(t *testing.T) {
 	mods := map[string]testutil.TestModule{
@@ -103,7 +103,7 @@ bazel_dep(name = "dd", version = "1.0", dev_dependency = True)
 	out, _ := runGraphOn(t, mods, files, nil)
 	assert.Equal(t, "m\n├── dd@1.0 (dev)\n│   └── vv@2.0 (*)\n└── vv@2.0 (was 1.0)\n", out)
 
-	out, _ = runGraphOn(t, mods, files, func() { graphIgnoreDev = true })
+	out, _ = runGraphOn(t, mods, files, func() { graphDevDeps = "exclude" })
 	assert.Equal(t, "m\n└── vv@1.0\n", out)
 }
 
@@ -141,7 +141,7 @@ bazel_dep(name = "tool", version = "1.0.0", dev_dependency = True)
 func TestGraph_UnknownBazelVersionFlag(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\n"})
-	graphFormat, graphDepth, graphIgnoreDev, graphBazelVersion = "text", 0, false, "1.0.0"
+	graphFormat, graphDepth, graphDevDeps, graphBazelVersion = "text", 0, "include", "1.0.0"
 	t.Cleanup(func() { graphBazelVersion = "" })
 
 	err := graphCmd.RunE(graphCmd, nil)

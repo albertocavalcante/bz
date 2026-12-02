@@ -342,7 +342,7 @@ bz mod graph --format=dot          # Graphviz DOT format
 bz mod graph --format=mermaid      # Mermaid diagram
 bz mod graph --format=json         # JSON structure
 bz mod graph --depth=2             # limit depth
-bz mod graph --ignore-dev-dependency  # without your dev_dependency modules
+bz mod graph --dev-dependencies=exclude  # without your dev_dependency modules
 bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencies
 ```
 
@@ -350,7 +350,7 @@ bz mod graph --bazel-version=8.4.0 # with that release's bazel_tools dependencie
 |------|-------------|
 | `--format` | Output format: `text` (default, the tree `bazel mod graph` prints), `json`, `dot` (Graphviz) or `mermaid` |
 | `--depth` | Maximum depth to show (0 = unlimited), counted along each path |
-| `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
+| `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
 Every module is shown at its selected version. When selection or an override
@@ -359,9 +359,9 @@ shows it as `name@2.0.0 (was 1.0.0)` (`"requested_version"` in JSON).
 
 Your module's `dev_dependency` modules take part in selection, as they do in
 `bazel mod graph`, so they can raise the versions shown; a module that only
-they require is marked `(dev)` (`"dev_dependency"`). `--ignore-dev-dependency`
+they require is marked `(dev)` (`"dev_dependency"`). `--dev-dependencies=exclude`
 leaves them out, as Bazel's `--ignore_dev_dependency` does. `bz sbom` is the
-other way round: it leaves them out unless `--include-dev` is set, because an
+other way round: it leaves them out unless `--dev-dependencies=include` is set, because an
 SBOM describes what ships.
 
 A selected version that its registry has yanked fails a Bazel build, so a note
@@ -409,11 +409,14 @@ Display statistics about module dependencies.
 ```bash
 bz mod stats
 bz mod stats --format=json
+bz mod stats --dev-dependencies=exclude
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
+| `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
+| `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
 **Example output:**
 ```
@@ -428,9 +431,13 @@ Dependency Statistics:
 The figures describe the graph [`bz mod graph`](#bz-mod-graph) shows: your
 `MODULE.bazel` resolved the way Bazel does, with minimal version selection and
 your overrides, so each module counts once per selected version. Your module's
-`dev_dependency` modules take part, as in Bazel. The modules Bazel's built-in
+`dev_dependency` modules take part, as in Bazel, unless
+`--dev-dependencies=exclude` is set. The modules Bazel's built-in
 `bazel_tools` requires take part only when bz knows the Bazel release
-(`USE_BAZEL_VERSION` or `.bazelversion`).
+(`--bazel-version`, `USE_BAZEL_VERSION` or `.bazelversion`). Both flags work as
+in `bz mod graph`, so with the same flags the figures describe the same graph.
+The direct and dev figures count declarations whatever `--dev-dependencies`
+says.
 
 | Figure | What it counts |
 |--------|----------------|
@@ -456,14 +463,14 @@ graph [`bz mod graph`](#bz-mod-graph) shows: selected versions, overrides and
 bz mod why protobuf                # why is protobuf included?
 bz mod why protobuf --all          # also longer paths, up to 100
 bz mod why protobuf --format=json
-bz mod why protobuf --ignore-dev-dependency  # not through your dev_dependency modules
+bz mod why protobuf --dev-dependencies=exclude  # not through your dev_dependency modules
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--all` | Show all paths, up to 100 (default: shortest paths only) |
 | `--format` | Output format: `text` (default) or `json` |
-| `--ignore-dev-dependency` | Leave out your module's `dev_dependency` modules, like Bazel's `--ignore_dev_dependency` |
+| `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
 | `--bazel-version` | Bazel release whose `bazel_tools` dependencies take part in selection (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 
 **Example output:**
@@ -479,7 +486,7 @@ order of their module names and versions. With several selected versions of
 the module (a `multiple_version_override`), each version's shortest paths are
 listed, the farther ones too. Your module's `dev_dependency`
 modules take part, as in `bazel mod explain`, unless
-`--ignore-dev-dependency` is set. A graph can have exponentially many
+`--dev-dependencies=exclude` is set. A graph can have exponentially many
 paths, so at most 100 are listed, though every selected version keeps at
 least its shortest path; when paths are left out, a note says so
 (`"truncated"` in JSON).
@@ -651,7 +658,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) bz sbom   # reproducible SPDX
 | `--format` | SBOM format: `spdx` (SPDX 2.3 JSON, the default) or `cyclonedx` (CycloneDX 1.4 JSON) |
 | `--output` | Output file path (default: stdout) |
 | `--include-transitive` | Include transitive dependencies (default: true) |
-| `--include-dev` | Include the root module's `dev_dependency` modules (default: false: an SBOM describes what ships, so unlike `bz mod graph` it leaves them out) |
+| `--dev-dependencies` | `include` or `exclude` (default `exclude`): whether your module's `dev_dependency` modules are listed. An SBOM lists what ships, so unlike `bz mod graph` it leaves them out by default; listed dev modules are not marked as such |
 | `--allow-yanked-versions` | Yanked versions to allow, as comma-separated `<module name>@<version>` or `all`; repeatable. Maps to Bazel's `--allow_yanked_versions`; `BZLMOD_ALLOW_YANKED_VERSIONS` is read too (default: none) |
 | `--bazel-version` | Bazel release whose built-in module dependencies take part in resolution (default: `USE_BAZEL_VERSION`, then `.bazelversion`) |
 | `--registry` | Registry URL |

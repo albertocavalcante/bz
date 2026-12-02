@@ -21,9 +21,9 @@ func runWhyOn(t *testing.T, mods map[string]testutil.TestModule, files map[strin
 	useRegistry(t, mods)
 	includeWorkspace(t, files)
 	t.Setenv("USE_BAZEL_VERSION", "")
-	whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
+	whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
 	t.Cleanup(func() {
-		whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
+		whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
 		whyCmd.SetOut(os.Stdout)
 		whyCmd.SetErr(os.Stderr)
 	})
@@ -138,9 +138,9 @@ func TestWhy_DevDependencies(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "helper is required by:\n  m -> tool@1.0.0 -> helper@1.0.0\n", out)
 
-	_, err = runWhyOn(t, mods, files, "helper", func() { whyIgnoreDev = true })
+	_, err = runWhyOn(t, mods, files, "helper", func() { whyDevDeps = "exclude" })
 	require.EqualError(t, err, "\"helper\" is not a dependency of m\n"+
-		"help: --ignore-dev-dependency leaves out dev_dependency modules; drop it to search them too\n"+
+		"help: --dev-dependencies=exclude leaves out dev_dependency modules; pass --dev-dependencies=include to search them too\n"+
 		"help: run 'bz mod list' to see the declared dependencies")
 }
 
@@ -265,7 +265,7 @@ func TestWhy_NotesYankedVersions(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
 	t.Setenv("USE_BAZEL_VERSION", "")
 	t.Setenv(resolve.AllowYankedEnv, "")
-	whyFormat, whyAll, whyIgnoreDev, whyBazelVersion = "text", false, false, ""
+	whyFormat, whyAll, whyDevDeps, whyBazelVersion = "text", false, "include", ""
 	var out, stderr bytes.Buffer
 	whyCmd.SetOut(&out)
 	whyCmd.SetErr(&stderr)

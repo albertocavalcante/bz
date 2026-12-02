@@ -18,7 +18,7 @@ import (
 var (
 	graphFormat       string
 	graphDepth        int
-	graphIgnoreDev    bool
+	graphDevDeps      string
 	graphBazelVersion string
 )
 
@@ -41,7 +41,8 @@ module expanded elsewhere is marked "(*)" and an edge back up the tree
 "(cycle)". The modules Bazel's built-in bazel_tools requires take part only when
 bz knows the Bazel release (--bazel-version, USE_BAZEL_VERSION or
 .bazelversion). Your module's dev_dependency modules take part, as in Bazel;
---ignore-dev-dependency leaves them out, like Bazel's --ignore_dev_dependency.
+--dev-dependencies=exclude leaves them out, like Bazel's
+--ignore_dev_dependency.
 A selected version its registry yanked, on which a Bazel build fails, is
 named in a note on stderr unless BZLMOD_ALLOW_YANKED_VERSIONS allows it, as
 in Bazel.
@@ -58,7 +59,7 @@ Examples:
   bz mod graph --format=json
   bz mod graph --depth=2
   bz mod graph --format=mermaid
-  bz mod graph --ignore-dev-dependency
+  bz mod graph --dev-dependencies=exclude
   bz mod graph --bazel-version=8.4.0`,
 	RunE: runGraph,
 }
@@ -71,10 +72,7 @@ func configureGraphCmd() {
 	graphCmd.Flags().IntVar(&graphDepth, "depth", 0, "Maximum depth to traverse (0 = unlimited)")
 	// Bazel's --ignore_dev_dependency (RepositoryOptions, Bazel 9.3.3): dev
 	// dependencies take part unless it is set.
-	graphCmd.Flags().BoolVar(&graphIgnoreDev, "ignore-dev-dependency", false,
-		"Leave out the root module's dev_dependency modules, like Bazel's --ignore_dev_dependency")
-	graphCmd.Flags().StringVar(&graphBazelVersion, "bazel-version", "",
-		"Bazel release whose built-in module dependencies take part in resolution (default: USE_BAZEL_VERSION, then .bazelversion)")
+	addResolutionFlags(graphCmd, &graphDevDeps, &graphBazelVersion)
 	Cmd.AddCommand(graphCmd)
 }
 
@@ -131,7 +129,7 @@ func runGraph(cmd *cobra.Command, args []string) error {
 			RegistryURL:           registryURL,
 			ExplicitRegistry:      registryFlag != "" || cli.GetRegistry() != "",
 			RedirectHelp:          redirectHelp,
-			IncludeDev:            !graphIgnoreDev,
+			IncludeDev:            graphDevDeps == cmdutil.DevDependenciesInclude,
 			BazelVersion:          graphBazelVersion,
 			BazelVersionFlag:      "--bazel-version",
 			Yanked:                resolve.YankedNoted,
@@ -142,7 +140,7 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+graphUnfetchedNote(result.UnfetchedOverrides)+result.YankedNote())
+	fmt.Fprint(cmd.ErrOrStderr(), result.BazelNote+unfetchedNote(result.UnfetchedOverrides, "shown")+result.YankedNote())
 	root := graphTree(f, result.Graph)
 
 	out := cmd.OutOrStdout()
@@ -158,9 +156,9 @@ func runGraph(cmd *cobra.Command, args []string) error {
 	}
 }
 
-// graphUnfetchedNote names the git_override and archive_override modules
-// whose dependencies are not shown.
-func graphUnfetchedNote(names []string) string {
+// unfetchedNote names the git_override and archive_override modules whose
+// dependencies are not verb ("shown", "counted").
+func unfetchedNote(names []string, verb string) string {
 	if len(names) == 0 {
 		return ""
 	}
@@ -169,8 +167,8 @@ func graphUnfetchedNote(names []string) string {
 		count = fmt.Sprintf("%d modules use", len(names))
 	}
 	return fmt.Sprintf("note: %s git_override or archive_override, which bz does not fetch: %s\n"+
-		"  their dependencies are not shown, and other modules may be shown at lower versions than Bazel selects\n",
-		count, strings.Join(names, ", "))
+		"  their dependencies are not %s, and other modules may be %s at lower versions than Bazel selects\n",
+		count, strings.Join(names, ", "), verb, verb)
 }
 
 // graphTree turns the resolved graph into the printed tree the way bazel mod

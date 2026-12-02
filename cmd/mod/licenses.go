@@ -35,6 +35,7 @@ var licensesCmd = &cobra.Command{
 	Args:  cmdutil.NoArgs,
 	Short: "Show license information for dependencies",
 	Long: `Display license information for all dependencies in MODULE.bazel.
+Direct dependencies include dev_dependency modules.
 
 Reads the "license" key of each registry source.json. That key is specific to
 bz: the Bazel Central Registry does not publish license data, so against it

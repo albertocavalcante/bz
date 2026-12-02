@@ -48,11 +48,14 @@ func TestStats_CountsOverriddenModulesAsResolved(t *testing.T) {
 	other := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"viareg": {Versions: []string{"1.0.0"}}})
 	root := strings.Replace(statsOverrideRoot, "https://example.com/reg", (&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String(), 1)
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(root), 0o644))
-	var buf bytes.Buffer
+	var buf, stderr bytes.Buffer
 	statsCmd.SetOut(&buf)
-	t.Cleanup(func() { statsCmd.SetOut(os.Stdout) })
+	statsCmd.SetErr(&stderr)
+	t.Cleanup(func() { statsCmd.SetOut(os.Stdout); statsCmd.SetErr(os.Stderr) })
 
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
+	assert.Equal(t, "note: 1 module uses git_override or archive_override, which bz does not fetch: forked\n"+
+		"  their dependencies are not counted, and other modules may be counted at lower versions than Bazel selects\n", stderr.String())
 	assert.Equal(t, "\nDependency Statistics:\n"+
 		"  Direct dependencies:               5\n"+
 		"  Transitive dependencies:           1\n"+

@@ -113,7 +113,7 @@ func resetSBOMFlags() {
 	sbomFormat = "spdx"
 	sbomOutput = ""
 	sbomIncludeTransitive = true
-	sbomIncludeDev = false
+	sbomDevDeps = "exclude"
 	sbomBazelVersion = ""
 	cli.Global.Registry = ""
 }
@@ -806,7 +806,7 @@ func TestSBOMCmd_ResolvedPackageSet(t *testing.T) {
 		},
 		{
 			name:     "with dev dependencies",
-			flags:    func() { sbomIncludeDev = true },
+			flags:    func() { sbomDevDeps = "include" },
 			packages: []string{"my_module@1.0.0 NOASSERTION", loc("base", "1.1"), loc("devtool", "0.1"), loc("lib_y", "2.0.0"), loc("rules_x", "1.0.0")},
 			relationships: []string{
 				"DOCUMENT DESCRIBES my_module@1.0.0",
@@ -932,25 +932,25 @@ include("//:dev.MODULE.bazel", dev_dependency = True)
 	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout) })
 
 	for _, tt := range []struct {
-		includeDev bool
-		packages   []string
+		devDeps  string
+		packages []string
 	}{
-		{false, []string{"my_module@1.0.0", "base@1.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
-		{true, []string{"my_module@1.0.0", "base@1.1", "devtool@0.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
+		{"exclude", []string{"my_module@1.0.0", "base@1.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
+		{"include", []string{"my_module@1.0.0", "base@1.1", "devtool@0.1", "lib_y@2.0.0", "rules_x@1.0.0"}},
 	} {
 		resetSBOMFlags()
-		sbomIncludeDev = tt.includeDev
+		sbomDevDeps = tt.devDeps
 		cli.Global.Registry = registryDir
 		var buf bytes.Buffer
 		sbomCmd.SetOut(&buf)
 
-		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}), "include-dev=%v", tt.includeDev)
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}), "dev-dependencies=%s", tt.devDeps)
 
 		packages, _ := spdxSummary(t, buf.Bytes())
 		for i, p := range packages {
 			packages[i], _, _ = strings.Cut(p, " ")
 		}
-		assert.Equal(t, tt.packages, packages, "include-dev=%v", tt.includeDev)
+		assert.Equal(t, tt.packages, packages, "dev-dependencies=%s", tt.devDeps)
 	}
 }
 

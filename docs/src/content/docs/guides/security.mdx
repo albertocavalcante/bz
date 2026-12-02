@@ -432,7 +432,7 @@ Both formats validate against the official SPDX 2.3 and CycloneDX 1.4 JSON schem
 
 ### Which Modules Are Listed
 
-bz resolves your `MODULE.bazel` statically with minimal version selection and your overrides, and lists the selected versions, not every version some dependency asks for. A module the registry cannot serve fails the command and names the module. Files your `MODULE.bazel` includes with `include()` count as part of it; one included with `dev_dependency = True` is read only with `--include-dev`. bz does not evaluate Starlark, so a version, name or override argument computed from a variable or expression fails the command. A `bazel_dep` without a version fails too, as in Bazel, unless a `git_override`, `archive_override`, `local_path_override` or a `single_version_override` that sets `version` gives it one.
+bz resolves your `MODULE.bazel` statically with minimal version selection and your overrides, and lists the selected versions, not every version some dependency asks for. A module the registry cannot serve fails the command and names the module. Files your `MODULE.bazel` includes with `include()` count as part of it; one included with `dev_dependency = True` is read only with `--dev-dependencies=include`. bz does not evaluate Starlark, so a version, name or override argument computed from a variable or expression fails the command. A `bazel_dep` without a version fails too, as in Bazel, unless a `git_override`, `archive_override`, `local_path_override` or a `single_version_override` that sets `version` gives it one.
 
 A selected version that its registry has yanked fails the command, with Bazel's message and the registry's reason, as it fails a Bazel build. To list it anyway, allow it as Bazel does: `--allow-yanked-versions` (Bazel's `--allow_yanked_versions`) or `BZLMOD_ALLOW_YANKED_VERSIONS`, each a comma-separated list of `<module name>@<version>` or `all`; the flag can be repeated. An allowed yanked version is marked in the document, with an SPDX annotation on its package or a `bz:yanked` property on its CycloneDX component, both carrying the reason ("no reason given" when the registry gave none), and named on stderr. A module with a non-registry override is never yanked. When a module's `metadata.json` cannot be read, its version cannot be checked, and a note on stderr names it with the reason; a registry without the file yanks nothing, as in Bazel. `bz mod graph` and `bz mod why` name selected yanked versions in a note instead of failing.
 
@@ -446,7 +446,7 @@ bz sbom --include-transitive=true
 bz sbom --include-transitive=false
 
 # Also list your module's dev_dependency modules
-bz sbom --include-dev
+bz sbom --dev-dependencies=include
 ```
 
 Dev dependencies are left out by default because an SBOM describes what ships; this matches `bazel build --ignore_dev_dependency`. A plain `bazel build` resolves them too, so with dev dependencies present Bazel can select higher versions of shared modules than this SBOM shows.

@@ -83,6 +83,20 @@ func AddFormatFlag(cmd *cobra.Command, target *string) {
 	cobra.CheckErr(AddEnum(cmd, cmd.Flags(), NewEnum(target, FormatText, FormatText, FormatJSON), "format", "", "Output format"))
 }
 
+// Values of --dev-dependencies, which says whether the root module's
+// dev_dependency modules take part.
+const (
+	DevDependenciesInclude = "include"
+	DevDependenciesExclude = "exclude"
+)
+
+// AddDevDependenciesFlag registers --dev-dependencies include|exclude on cmd,
+// bound to target and defaulting to def.
+func AddDevDependenciesFlag(cmd *cobra.Command, target *string, def, usage string) {
+	e := NewEnum(target, def, DevDependenciesInclude, DevDependenciesExclude)
+	cobra.CheckErr(AddEnum(cmd, cmd.Flags(), e, "dev-dependencies", "", usage))
+}
+
 // JoinOr renders values as "a", "a or b" or "a, b or c".
 func JoinOr(values []string) string {
 	switch len(values) {
