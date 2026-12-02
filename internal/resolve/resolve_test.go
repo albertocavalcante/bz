@@ -263,3 +263,29 @@ func TestYankedError(t *testing.T) {
 	}}, "--allow-yanked-versions")
 	assert.True(t, strings.HasSuffix(err.Error(), "\nnote: 2 more selected versions are yanked: b@2.0, c@3.0"), err.Error())
 }
+
+// YankedNote names selected yanked versions that were not allowed, with the
+// registry's reason escaped, and versions whose metadata could not be read.
+func TestYankedNote(t *testing.T) {
+	result := &Result{ResolutionList: &gobzlmod.ResolutionList{Modules: []gobzlmod.ModuleToResolve{
+		{Name: "a", Version: "1.0", Yanked: true, YankReason: "bad\x1b[2Jrelease"},
+		{Name: "b", Version: "2.0", Yanked: true},
+		{Name: "c", Version: "3.0", Yanked: true, YankAllowed: true, YankReason: "allowed"},
+		{Name: "d", Version: "4.0", MetadataError: "parse metadata for d: unexpected end of JSON input"},
+		{Name: "e", Version: "5.0"},
+	}}}
+	assert.Equal(t, "note: 2 selected versions are yanked, so a Bazel build fails:\n"+
+		"  a@1.0: "+display.Escape("bad\x1b[2Jrelease")+"\n"+
+		"  b@2.0: no reason given\n"+
+		"  help: depend on a newer version, or allow yanked versions with BZLMOD_ALLOW_YANKED_VERSIONS or Bazel's --allow_yanked_versions\n"+
+		"note: yanked status unknown for 1 selected version, whose metadata.json could not be read:\n"+
+		"  d@4.0: parse metadata for d: unexpected end of JSON input\n", result.YankedNote())
+
+	result.Modules = result.Modules[1:2]
+	assert.Equal(t, "note: 1 selected version is yanked, so a Bazel build fails:\n"+
+		"  b@2.0: no reason given\n"+
+		"  help: depend on a newer version, or allow yanked versions with BZLMOD_ALLOW_YANKED_VERSIONS or Bazel's --allow_yanked_versions\n", result.YankedNote())
+
+	result.Modules = nil
+	assert.Empty(t, result.YankedNote())
+}

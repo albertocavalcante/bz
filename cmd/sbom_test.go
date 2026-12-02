@@ -1444,6 +1444,34 @@ func TestSBOMCmd_FileRegistryURLForms(t *testing.T) {
 	}
 }
 
+// A metadata.json that cannot be read leaves the version unchecked, and the
+// SBOM says so on stderr; a missing one yanks nothing, as in Bazel.
+func TestSBOMCmd_UnreadableMetadataIsNoted(t *testing.T) {
+	tmpDir := setupSBOMTest(t, "module(name = \"app\", version = \"1.0\")\n\nbazel_dep(name = \"lib\", version = \"1.0\")\n")
+	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
+	metadata := filepath.Join(registryDir, "modules", "lib", "metadata.json")
+	require.NoError(t, os.WriteFile(metadata, []byte("not json"), 0o644))
+	t.Setenv("SOURCE_DATE_EPOCH", "1767225600")
+	t.Setenv(resolve.AllowYankedEnv, "")
+	t.Cleanup(func() { resetSBOMFlags(); sbomCmd.SetOut(os.Stdout); sbomCmd.SetErr(os.Stderr) })
+	run := func() string {
+		resetSBOMFlags()
+		cli.Global.Registry = registryDir
+		var errOut bytes.Buffer
+		sbomCmd.SetOut(&bytes.Buffer{})
+		sbomCmd.SetErr(&errOut)
+		require.NoError(t, sbomCmd.RunE(sbomCmd, []string{}))
+		return errOut.String()
+	}
+
+	stderr := run()
+	assert.True(t, strings.HasPrefix(stderr, "note: yanked status unknown for 1 selected version, whose metadata.json could not be read:\n  lib@1.0: parse local metadata "), stderr)
+	assert.True(t, strings.HasSuffix(stderr, "metadata.json: invalid character 'o' in literal null (expecting 'u')\n"), stderr)
+
+	require.NoError(t, os.Remove(metadata))
+	assert.Empty(t, run())
+}
+
 // A selected version its registry yanked fails the SBOM, as it fails a
 // Bazel build, unless it is allowed; an allowed one is marked, even when the
 // registry gave no reason.

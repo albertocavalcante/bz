@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/resolve"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -254,4 +255,24 @@ func TestWhy_TruncatedWhenAVersionLosesPaths(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, out, `"truncated": true`, "all=%v", all)
 	}
+}
+
+// why notes selected yanked versions as graph does.
+func TestWhy_NotesYankedVersions(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{
+		"a": {Versions: []string{"1.0.0"}, YankedVersions: map[string]string{"1.0.0": "broken build"}},
+	})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
+	t.Setenv("USE_BAZEL_VERSION", "")
+	t.Setenv(resolve.AllowYankedEnv, "")
+	whyJSON, whyAll, whyIgnoreDev, whyBazelVersion = false, false, false, ""
+	var out, stderr bytes.Buffer
+	whyCmd.SetOut(&out)
+	whyCmd.SetErr(&stderr)
+	t.Cleanup(func() { whyCmd.SetOut(os.Stdout); whyCmd.SetErr(os.Stderr) })
+
+	require.NoError(t, whyCmd.RunE(whyCmd, []string{"a"}))
+
+	assert.Contains(t, out.String(), "a@1.0.0")
+	assert.Equal(t, "note: 1 selected version is yanked, so a Bazel build fails:\n  a@1.0.0: broken build\n"+yankedHelp, stderr.String())
 }

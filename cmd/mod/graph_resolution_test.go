@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/resolve"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -231,4 +232,44 @@ func TestGraph_RepeatedChildrenComeBeforeExpanded(t *testing.T) {
 		"y": {Versions: []string{"1.0"}},
 	}, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"p\", version = \"1.0\")\nbazel_dep(name = \"y\", version = \"1.0\")\n"}, nil)
 	assert.Equal(t, "m\n├── p@1.0\n│   ├── y@1.0 (*)\n│   └── x@1.0\n└── y@1.0\n", out)
+}
+
+const yankedHelp = "  help: depend on a newer version, or allow yanked versions with BZLMOD_ALLOW_YANKED_VERSIONS or Bazel's --allow_yanked_versions\n"
+
+// A selected yanked version is named on stderr, since a Bazel build fails on
+// it, and the graph is still shown; BZLMOD_ALLOW_YANKED_VERSIONS allows it.
+func TestGraph_NotesYankedVersions(t *testing.T) {
+	mods := map[string]testutil.TestModule{
+		"a": {Versions: []string{"1.0.0"}, YankedVersions: map[string]string{"1.0.0": "broken build"}},
+		"b": {Versions: []string{"1.0.0"}, YankedVersions: map[string]string{"1.0.0": ""}},
+	}
+	files := map[string]string{"MODULE.bazel": `module(name = "m")
+bazel_dep(name = "a", version = "1.0.0")
+bazel_dep(name = "b", version = "1.0.0")
+`}
+	t.Setenv(resolve.AllowYankedEnv, "")
+
+	out, stderr := runGraphOn(t, mods, files, nil)
+	assert.Equal(t, "m\n├── a@1.0.0\n└── b@1.0.0\n", out)
+	assert.Equal(t, "note: 2 selected versions are yanked, so a Bazel build fails:\n"+
+		"  a@1.0.0: broken build\n  b@1.0.0: no reason given\n"+yankedHelp, stderr)
+
+	t.Setenv(resolve.AllowYankedEnv, "a@1.0.0")
+	_, stderr = runGraphOn(t, mods, files, nil)
+	assert.Equal(t, "note: 1 selected version is yanked, so a Bazel build fails:\n  b@1.0.0: no reason given\n"+yankedHelp, stderr)
+}
+
+// A malformed BZLMOD_ALLOW_YANKED_VERSIONS fails the command with Bazel's
+// parse error, as bazel mod graph does, before any registry access.
+func TestGraph_MalformedAllowYankedEnvFails(t *testing.T) {
+	useRegistry(t, map[string]testutil.TestModule{"a": {Versions: []string{"1.0.0"}}})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"a\", version = \"1.0.0\")\n"})
+	t.Setenv(resolve.AllowYankedEnv, "a")
+	graphCmd.SetOut(&bytes.Buffer{})
+	t.Cleanup(func() { graphCmd.SetOut(os.Stdout) })
+
+	err := graphCmd.RunE(graphCmd, nil)
+
+	require.EqualError(t, err, "parsing environment variable BZLMOD_ALLOW_YANKED_VERSIONS=a failed, "+
+		"module versions must be of the form '<module name>@<version>'")
 }

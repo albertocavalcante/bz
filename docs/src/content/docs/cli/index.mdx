@@ -346,6 +346,13 @@ leaves them out, as Bazel's `--ignore_dev_dependency` does. `bz sbom` is the
 other way round: it leaves them out unless `--include-dev` is set, because an
 SBOM describes what ships.
 
+A selected version that its registry has yanked fails a Bazel build, so a note
+on stderr names it with the registry's reason; the graph is still shown.
+`BZLMOD_ALLOW_YANKED_VERSIONS` allows a version, as in Bazel, and then it is
+not named. A version whose `metadata.json` cannot be read is named in a second
+note, since whether it is yanked is unknown. `bz mod why` prints the same
+notes.
+
 The tree has the layout of `bazel mod graph`. A module's dependencies are
 listed once, under its alphabetically first parent on a shortest path from
 the root; every other occurrence is marked `(*)` (`"repeated"`), leaves
