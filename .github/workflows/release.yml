@@ -36,6 +36,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-go
+        with:
+          cache: "false"
 
       - name: Validate release tag
         env:
@@ -101,14 +103,16 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-go
+        with:
+          cache: "false"
 
       - name: Build archive
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-        run: go run ./tools/dist build --goos "$GOOS" --goarch "$GOARCH" --version "${TAG#v}" --commit "$GITHUB_SHA"
+          MATRIX_GOOS: ${{ matrix.goos }}
+          MATRIX_GOARCH: ${{ matrix.goarch }}
+        run: go run ./tools/dist build --goos "$MATRIX_GOOS" --goarch "$MATRIX_GOARCH" --version "${TAG#v}" --commit "$(git rev-parse HEAD)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,6 +150,8 @@ jobs:
           ls -la release/
 
       - uses: ./.github/actions/setup-go
+        with:
+          cache: "false"
 
       - name: Generate checksums
         run: go run ./tools/releasegate checksums --dir release
@@ -161,4 +167,4 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: go run ./tools/releasegate publish --dir release --tag "$TAG" --commit "$GITHUB_SHA"
+        run: go run ./tools/releasegate publish --dir release --tag "$TAG" --commit "$(git rev-parse HEAD)"
