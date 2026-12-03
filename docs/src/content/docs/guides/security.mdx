@@ -31,8 +31,8 @@ bz audit
 bz audit --format=json
 
 # Filter by severity
-bz audit --severity=high       # Only high and critical
-bz audit --severity=critical   # Only critical
+bz audit --min-severity=high       # Only high and critical
+bz audit --min-severity=critical   # Only critical
 ```
 
 ### Coverage
@@ -50,7 +50,7 @@ Queried 2 of 3 direct dependencies at their upstream GitHub tags:
 Unmatchable (1):
   - bzip2@1.0.8: the source is on sourceware.org, not on github.com
 No OSV records found for the 2 direct dependencies that could be queried, at their upstream tags; this does not show the modules are free of vulnerabilities.
-Error: 1 of 3 direct dependencies was unmatchable (use --allow-unchecked to accept this)
+Error: 1 of 3 direct dependencies was unmatchable (use --allow-unmatchable to accept this)
 ```
 
 A module is also unmatchable when the registry has no `source.json` for its version, when its `bazel_dep` has no version, or when it is overridden by `archive_override`, `git_override`, `local_path_override`, `multiple_version_override`, or any override that names a `registry`. Under `multiple_version_override`, Bazel gives each dependent the lowest allowed version at or above its own, and several versions can be built at once, so no single version describes the module. A module pinned by `single_version_override(version = ...)` is queried at the pinned version, the one Bazel uses. Each queried module is listed with the repository and tag sent to OSV: OSV matches the repository name case-sensitively and answers an unknown tag as if it were clean, so check them when a module you expect findings for comes back empty. A module whose `source.json` lookup or OSV query fails is listed under `Failed`. bz reads `source.json` from the effective registry (`--registry`, `BZ_REGISTRY`, a config file, or the BCR).
@@ -59,9 +59,9 @@ Text from OSV (IDs, summaries, error responses) and from `MODULE.bazel` is print
 
 ### Severity
 
-A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vectors (those of the queried package, when the record rates each package separately). A CVSS v4 vector takes precedence over a CVSS v3 one and is scored with any threat and environmental metrics it carries (so `E:U` lowers it); a CVSS v3 vector gives its base score. With several vectors of the same version, the highest rating wins. A GitHub advisory without a CVSS vector uses GitHub's own rating, with `MODERATE` shown as `MEDIUM`. A score of 0.0 is `NONE`, which any `--severity` threshold hides.
+A finding's severity is the CVSS qualitative rating of the OSV record's CVSS vectors (those of the queried package, when the record rates each package separately). A CVSS v4 vector takes precedence over a CVSS v3 one and is scored with any threat and environmental metrics it carries (so `E:U` lowers it); a CVSS v3 vector gives its base score. With several vectors of the same version, the highest rating wins. A GitHub advisory without a CVSS vector uses GitHub's own rating, with `MODERATE` shown as `MEDIUM`. A score of 0.0 is `NONE`, which any `--min-severity` threshold hides.
 
-A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors and Ubuntu priorities are not used), or when any of its CVSS v3 or v4 vectors does not parse. `--severity` never hides `UNKNOWN` findings.
+A finding is `UNKNOWN` when its record has no rating bz can use (CVSS v2 vectors and Ubuntu priorities are not used), or when any of its CVSS v3 or v4 vectors does not parse. `--min-severity` never hides `UNKNOWN` findings.
 
 ### Fixed Versions and Suggested Fixes
 
@@ -112,13 +112,13 @@ This only finds records for modules whose name equals the upstream package name,
 
 | Situation | Exit code |
 |-----------|-----------|
-| No records at or above `--severity` for the queried modules (a note is printed on stderr) | 0 |
+| No records at or above `--min-severity` for the queried modules (a note is printed on stderr) | 0 |
 | Vulnerabilities found | 1 |
-| Any `source.json` lookup or OSV query failed | 1 (also with `--allow-unchecked`) |
-| Any direct dependency unmatchable | 1, unless `--allow-unchecked` |
-| Invalid `--severity` or `--ecosystem` value | 1 |
+| Any `source.json` lookup or OSV query failed | 1 (also with `--allow-unmatchable`) |
+| Any direct dependency unmatchable | 1, unless `--allow-unmatchable` |
+| Invalid `--min-severity` or `--ecosystem` value | 1 |
 
-`--allow-unchecked` accepts unmatchable dependencies: they are still listed, but do not fail the run. A failed lookup is never accepted. A project that passes only with `--allow-unchecked` has not been audited for those dependencies: read the `Queried N of M direct dependencies` line, or the `summary` object in the JSON output.
+`--allow-unmatchable` accepts unmatchable dependencies: they are still listed, but do not fail the run. A failed lookup is never accepted. A project that passes only with `--allow-unmatchable` has not been audited for those dependencies: read the `Queried N of M direct dependencies` line, or the `summary` object in the JSON output.
 
 ### CI/CD Integration
 
@@ -134,10 +134,10 @@ jobs:
       - name: Install bz
         run: go install github.com/albertocavalcante/bz@<version>
       - name: Security audit
-        run: bz audit --severity=high
+        run: bz audit --min-severity=high
 ```
 
-Adding `--allow-unchecked` lets the job pass while some dependencies remain unmatchable. Use it only when you accept that those dependencies are not audited.
+Adding `--allow-unmatchable` lets the job pass while some dependencies remain unmatchable. Use it only when you accept that those dependencies are not audited.
 
 ```yaml
 # GitLab CI example
@@ -152,7 +152,7 @@ security_scan:
 
 ### JSON Output Schema
 
-From the same project (`bz audit --format=json --allow-unchecked`):
+From the same project (`bz audit --format=json --allow-unmatchable`):
 
 ```json
 {
@@ -173,7 +173,7 @@ From the same project (`bz audit --format=json --allow-unchecked`):
 
 With `--ecosystem`, `summary.ecosystem` holds the forced ecosystem and each `query` names the module as the package.
 
-`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.hidden` counts findings below the `--severity` threshold, which are left out of `vulnerabilities`. `modules` lists every direct dependency with its `status`: `checked` (the `query` was answered), `unmatchable` or `failed`, with the `reason`. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
+`summary.scope` is always `direct`: only direct dependencies are counted and audited. `summary.hidden` counts findings below the `--min-severity` threshold, which are left out of `vulnerabilities`. `modules` lists every direct dependency with its `status`: `checked` (the `query` was answered), `unmatchable` or `failed`, with the `reason`. After the project has been loaded, JSON is written to stdout on every path, including failures; the exit status carries the verdict.
 
 ---
 

@@ -21,12 +21,12 @@ import (
 
 var (
 	auditFormat       string
-	auditSeverity     string
+	auditMinSeverity  string
 	auditSuggestFixes bool
 	auditEcosystem    string
 	auditUnverified   bool
 
-	auditAllowUnchecked bool
+	auditAllowUnmatchable bool
 )
 
 // osvClient replaces the OSV API client in tests. It is nil in production, where
@@ -80,14 +80,14 @@ by name, so check that the module is that project. --format=json includes the
 same suggestions under "fixes".
 
 Exit status is non-zero when vulnerabilities are found, when any lookup fails,
-or when any module is unmatchable. --allow-unchecked accepts unmatchable
+or when any module is unmatchable. --allow-unmatchable accepts unmatchable
 modules; failed lookups and vulnerabilities still fail the run.
 
 Examples:
   bz audit                                 # Query each module's upstream repository at its tag
   bz audit --format=json                   # Output as JSON
-  bz audit --severity=high                 # Only show high/critical vulnerabilities
-  bz audit --allow-unchecked               # Do not fail on unmatchable modules
+  bz audit --min-severity=high             # Only show high/critical vulnerabilities
+  bz audit --allow-unmatchable             # Do not fail on unmatchable modules
   bz audit --ecosystem=Go                  # Query every module as a Go package named after the module
   bz audit --ecosystem=Go --suggest-fixes  # Also suggest registry versions that fix the findings`,
 	RunE:          runAudit,
@@ -97,12 +97,14 @@ Examples:
 
 func configureAuditCmd() {
 	cmdutil.AddFormatFlag(auditCmd, &auditFormat)
-	auditCmd.Flags().StringVar(&auditSeverity, "severity", "", "Minimum severity to report (critical, high, medium, low)")
+	minSeverity := cmdutil.NewEnum(&auditMinSeverity, "", "critical", "high", "medium", "low")
+	cobra.CheckErr(cmdutil.AddEnum(auditCmd, auditCmd.Flags(), minSeverity, "min-severity", "",
+		"Report only findings at or above this severity, and fail only on them; findings of unknown severity are always reported"))
 	auditCmd.Flags().BoolVar(&auditSuggestFixes, "suggest-fixes", false,
 		"Suggest the registry version that fixes each finding and the bz mod update command for it; needs --ecosystem (matches are by module name) and reads the registry")
 	auditCmd.Flags().StringVar(&auditEcosystem, "ecosystem", "", "OSV ecosystem to query for every module, with the module name as the package name (e.g., Go, PyPI, crates.io, npm, Maven)")
 	auditCmd.Flags().BoolVar(&auditUnverified, "ecosystem-unverified", false, "Accept an --ecosystem name that is not in bz's list of OSV ecosystems (a misspelling then matches nothing)")
-	auditCmd.Flags().BoolVar(&auditAllowUnchecked, "allow-unchecked", false, "Do not fail on unmatchable modules (failed lookups and vulnerabilities still fail)")
+	auditCmd.Flags().BoolVar(&auditAllowUnmatchable, "allow-unmatchable", false, "Do not fail on modules bz cannot match to OSV records (failed lookups and vulnerabilities still fail)")
 	rootCmd.AddCommand(auditCmd)
 }
 
@@ -126,21 +128,6 @@ type AuditVuln struct {
 	Fixed    string   `json:"fixed,omitempty"`
 	Link     string   `json:"link,omitempty"`
 	Aliases  []string `json:"aliases,omitempty"`
-}
-
-// validSeverities lists the values accepted by --severity.
-var validSeverities = []string{"critical", "high", "medium", "low"}
-
-// parseSeverityFlag validates the --severity value. An empty value means no filter.
-func parseSeverityFlag(value string) (osv.Severity, error) {
-	if value == "" {
-		return osv.SeverityUnknown, nil
-	}
-	sev := osv.ParseSeverity(value)
-	if sev == osv.SeverityUnknown {
-		return sev, fmt.Errorf("invalid --severity %q: must be one of %s", value, strings.Join(validSeverities, ", "))
-	}
-	return sev, nil
 }
 
 // severityFiltered reports whether a finding is hidden by the threshold.
@@ -184,7 +171,7 @@ type AuditSummary struct {
 	Checked     int    `json:"checked"`
 	Unmatchable int    `json:"unmatchable"`
 	Failed      int    `json:"failed"`
-	// Hidden counts findings below the --severity threshold.
+	// Hidden counts findings below the --min-severity threshold.
 	Hidden int `json:"hidden"`
 }
 
@@ -198,10 +185,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	minSeverity, err := parseSeverityFlag(auditSeverity)
-	if err != nil {
-		return err
-	}
+	minSeverity := osv.ParseSeverity(auditMinSeverity)
 
 	ecosystem, err := resolveEcosystem(cmd.ErrOrStderr())
 	if err != nil {
@@ -296,7 +280,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 }
 
 // findings turns one module's OSV records into reported findings, leaving out
-// those below the --severity threshold; shown are the records reported.
+// those below the --min-severity threshold; shown are the records reported.
 func findings(cov ModuleCoverage, vulns []osv.Vulnerability, threshold osv.Severity) (shown []*osv.Vulnerability, found []AuditVuln, hidden int) {
 	for i := range vulns {
 		v := &vulns[i]
@@ -352,7 +336,7 @@ func resolveEcosystem(stderr io.Writer) (string, error) {
 
 // auditVerdict turns the findings and coverage into the command's exit status.
 // Vulnerabilities and failed lookups always fail the run; unmatchable modules
-// fail it unless --allow-unchecked is set.
+// fail it unless --allow-unmatchable is set.
 func auditVerdict(vulns int, s AuditSummary) error {
 	var parts []string
 	if vulns > 0 {
@@ -361,8 +345,8 @@ func auditVerdict(vulns int, s AuditSummary) error {
 	if s.Failed > 0 {
 		parts = append(parts, fmt.Sprintf("lookups failed for %d of %s", s.Failed, deps(s.Total)))
 	}
-	if n := s.Unmatchable; n > 0 && !auditAllowUnchecked {
-		parts = append(parts, fmt.Sprintf("%d of %s %s unmatchable (use --allow-unchecked to accept this)", n, deps(s.Total), wasWere(n)))
+	if n := s.Unmatchable; n > 0 && !auditAllowUnmatchable {
+		parts = append(parts, fmt.Sprintf("%d of %s %s unmatchable (use --allow-unmatchable to accept this)", n, deps(s.Total), wasWere(n)))
 	}
 	if len(parts) == 0 {
 		return nil

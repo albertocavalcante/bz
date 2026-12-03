@@ -34,11 +34,11 @@ func setupAuditTest(t *testing.T, moduleContent string) string {
 
 func resetAuditFlags() {
 	auditFormat = "text"
-	auditSeverity = ""
+	auditMinSeverity = ""
 	auditSuggestFixes = false
 	// Mock-backed tests exercise reporting, which needs modules to be queryable.
 	auditEcosystem = "Go"
-	auditAllowUnchecked = false
+	auditAllowUnmatchable = false
 }
 
 func TestAuditCmd_NoVulnerabilities(t *testing.T) {
@@ -144,7 +144,7 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 	assert.Equal(t, "GHSA-test-1234", result.Vulnerabilities[0].ID)
 }
 
-// --severity hides findings below the threshold and counts them, but never a
+// --min-severity hides findings below the threshold and counts them, but never a
 // finding of unknown severity, which could be anything.
 func TestAuditCmd_SeverityFilter(t *testing.T) {
 	severities := []osv.Severity{osv.SeverityCritical, osv.SeverityHigh, osv.SeverityMedium, osv.SeverityLow, osv.SeverityNone, osv.SeverityUnknown}
@@ -167,7 +167,7 @@ func TestAuditCmd_SeverityFilter(t *testing.T) {
 		t.Run(cmp.Or(tt.threshold, "unset"), func(t *testing.T) {
 			setupAuditTest(t, `bazel_dep(name = "rules_go", version = "0.46.0")`)
 			resetAuditFlags()
-			auditFormat, auditSeverity = "json", tt.threshold
+			auditFormat, auditMinSeverity = "json", tt.threshold
 			oldClient := osvClient
 			osvClient = &mockOSV{Vulnerabilities: map[string][]osv.Vulnerability{"rules_go@0.46.0": all}}
 			t.Cleanup(func() { osvClient = oldClient })

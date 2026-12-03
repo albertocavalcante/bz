@@ -80,7 +80,7 @@ bz mod why protobuf              # Why is protobuf included?
 
 ```bash
 bz audit                         # Vulnerability scan
-bz audit --severity=high         # Only high/critical
+bz audit --min-severity=high         # Only high/critical
 bz mod licenses                  # List all licenses
 bz mod licenses --check --deny=GPL-3.0-only
 bz sbom --format=cyclonedx       # Generate SBOM
