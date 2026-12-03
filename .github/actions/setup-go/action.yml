@@ -1,6 +1,11 @@
 name: Set up Go
 description: Install the Go toolchain pinned in go.mod and cache modules. Run actions/checkout first.
 
+inputs:
+  cache:
+    description: Restore and save the shared module cache. Release jobs pass "false".
+    default: "true"
+
 runs:
   using: composite
   steps:
@@ -8,7 +13,7 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
+        cache: ${{ inputs.cache }}
         cache-dependency-path: |
           go.sum
           tools.go.sum

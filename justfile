@@ -272,10 +272,7 @@ docs-deploy:
 release $RELEASE_TAG:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ ! "$RELEASE_TAG" =~ ^v0\.1\.0-rc\.[123456789][0123456789]*$ ]]; then
-        printf 'Expected a v0.1.0 release candidate tag such as v0.1.0-rc.1, got %s\n' "$RELEASE_TAG" >&2
-        exit 1
-    fi
+    go run ./tools/releasegate tag "$RELEASE_TAG"
     git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
     echo "Created tag $RELEASE_TAG"
     echo "Run 'git push origin $RELEASE_TAG' to trigger release workflow"
