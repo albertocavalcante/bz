@@ -28,6 +28,7 @@ func TestColorAlwaysDoesNotChangeMachineOutput(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("module(name = \"m\", version = \"1.0\")\n"), 0o644))
 	t.Chdir(dir)
+	t.Setenv("SOURCE_DATE_EPOCH", "1700000000")
 	registry := testutil.SetupTestRegistry(t, nil)
 	// --color sets lipgloss's process-wide profile; put it back for other tests.
 	prev := lipgloss.ColorProfile()
