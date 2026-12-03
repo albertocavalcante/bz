@@ -134,3 +134,22 @@ jobs:
 
       - name: Run ghalint
         run: go tool -modfile=tools.go.mod ghalint run -c tools/lint/ghalint.yaml
+
+  # The one check to require: skipped jobs count as success, failures and
+  # cancellations do not.
+  ci-ok:
+    runs-on: ubuntu-24.04
+    name: CI result
+    timeout-minutes: 5
+    if: always()
+    needs: [build, lint, dprint, govulncheck, actions-lint]
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null
