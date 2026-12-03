@@ -144,6 +144,9 @@ func readArchive(t *testing.T, path string) map[string]string {
 		}
 		defer zr.Close()
 		for _, f := range zr.File {
+			if !f.Modified.Equal(zipEpoch) || f.Mode().Perm() != 0o755 {
+				t.Errorf("zip entry %s not normalized: mtime %v mode %v", f.Name, f.Modified, f.Mode())
+			}
 			rc, _ := f.Open()
 			b, _ := io.ReadAll(rc)
 			rc.Close()
