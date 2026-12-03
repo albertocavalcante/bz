@@ -22,7 +22,6 @@ import (
 
 var (
 	licensesFormat          string
-	licensesCheck           bool
 	licensesAllow           []string
 	licensesDeny            []string
 	licensesAllowUnknown    bool
@@ -43,12 +42,12 @@ not be fetched or parsed, or its license value is not a string. A module whose
 override takes it from somewhere other than the registry (git, archive,
 local_path, or an override that names a registry) is "overridden": no license
 is read, it is listed apart and not counted as checked or unchecked, and
---check fails on it because its license cannot be verified, unless
+the check fails on it because its license cannot be verified, unless
 --allow-overridden accepts it. A
 single_version_override that sets "version" is looked up at that version.
 
---allow, --deny, --allow-unknown and --allow-overridden each turn on the license
-check, which --check alone does not: it needs --allow or --deny. The check
+--allow or --deny turns on the license check; --allow-unknown and
+--allow-overridden only adjust it and need one of them. The check
 fails when any module is unchecked, and when any license is Unknown unless
 --allow-unknown is given. --allow and --deny compare single license
 identifiers exactly (case-insensitively), such as MIT; bz does not validate
@@ -58,7 +57,7 @@ list every identifier you mean, current and deprecated. Prefer --allow for
 compliance gates. A compound expression (OR,
 AND, WITH, "+", "/", ",") is reported as not evaluated and fails the check.
 NOASSERTION and "unknown" count as Unknown. NONE means the module has no
-license: it is shown as NONE and always fails --check, even with
+license: it is shown as NONE and always fails the check, even with
 --allow-unknown.
 
 --format=json emits the modules, the summary counts and the check result as one
@@ -75,8 +74,6 @@ Examples:
 
 func configureLicensesCmd() {
 	cmdutil.AddFormatFlag(licensesCmd, &licensesFormat)
-	licensesCmd.Flags().BoolVar(&licensesCheck, "check", false,
-		"Check licenses against the policy; implied by --allow, --deny, --allow-unknown and --allow-overridden")
 	licensesCmd.Flags().StringSliceVar(&licensesAllow, "allow", nil, "License identifiers to allow, comma-separated or repeated")
 	licensesCmd.Flags().BoolVar(&licensesAllowUnknown, "allow-unknown", false, "Accept modules whose license is Unknown (applies to a license check)")
 	licensesCmd.Flags().BoolVar(&licensesAllowOverridden, "allow-overridden", false, "Accept modules whose override takes them from outside the registry (applies to a license check)")
@@ -116,7 +113,7 @@ type LicensesSummary struct {
 	Check      *CheckResult   `json:"check,omitempty"`
 }
 
-// CheckResult is the outcome of --check.
+// CheckResult is the outcome of the license check.
 type CheckResult struct {
 	Passed bool `json:"passed"`
 	Total  int  `json:"total"`
@@ -473,9 +470,9 @@ func policySet(list []string) map[string]bool {
 	return set
 }
 
-// licenseCheckMode reports whether this run checks licenses. Every policy flag
-// turns the check on, so none is silently ignored; a flag that cannot take
-// effect is an error, including a policy flag given with no license.
+// licenseCheckMode reports whether this run checks licenses: it does when
+// --allow or --deny is given. A flag that cannot take effect is an error,
+// including a policy flag given with no license.
 func licenseCheckMode(cmd *cobra.Command) (bool, error) {
 	for _, p := range []struct {
 		name, example string
@@ -491,12 +488,9 @@ func licenseCheckMode(cmd *cobra.Command) (bool, error) {
 		}
 	}
 
-	hasPolicy := len(policySet(licensesAllow))+len(policySet(licensesDeny)) > 0
 	switch {
-	case hasPolicy:
+	case len(policySet(licensesAllow))+len(policySet(licensesDeny)) > 0:
 		return true, nil
-	case licensesCheck:
-		return false, errors.New("--check needs a policy: pass --allow or --deny\nhelp: for example --allow=MIT,Apache-2.0")
 	case licensesAllowUnknown:
 		return false, errors.New("--allow-unknown applies to a license check: add --allow or --deny")
 	case licensesAllowOverridden:

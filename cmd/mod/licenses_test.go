@@ -43,7 +43,6 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	// Reset flags
 	licensesFormat = "text"
-	licensesCheck = false
 	licensesAllow = nil
 	licensesDeny = nil
 
@@ -86,7 +85,6 @@ bazel_dep(name = "protobuf", version = "21.7")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "json"
-	licensesCheck = false
 	licensesAllow = nil
 	licensesDeny = nil
 	defer func() { licensesFormat = "text" }()
@@ -150,11 +148,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
-	licensesCheck = true
 	licensesAllow = nil
 	licensesDeny = []string{"GPL-3.0", "AGPL-3.0"}
 	defer func() {
-		licensesCheck = false
 		licensesDeny = nil
 	}()
 
@@ -191,11 +187,9 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
-	licensesCheck = true
 	licensesAllow = nil
 	licensesDeny = []string{"GPL-3.0", "AGPL-3.0"}
 	defer func() {
-		licensesCheck = false
 		licensesDeny = nil
 	}()
 
@@ -232,11 +226,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
-	licensesCheck = true
 	licensesAllow = []string{"Apache-2.0", "BSD-3-Clause", "MIT"}
 	licensesDeny = nil
 	defer func() {
-		licensesCheck = false
 		licensesAllow = nil
 	}()
 
@@ -273,11 +265,9 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
-	licensesCheck = true
 	licensesAllow = []string{"Apache-2.0", "BSD-3-Clause", "MIT"}
 	licensesDeny = nil
 	defer func() {
-		licensesCheck = false
 		licensesAllow = nil
 	}()
 
@@ -314,7 +304,6 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
-	licensesCheck = false
 	licensesAllow = nil
 	licensesDeny = nil
 
@@ -340,7 +329,6 @@ func TestLicensesCmd_NoDeps(t *testing.T) {
 	t.Chdir(tmpDir)
 
 	licensesFormat = "text"
-	licensesCheck = false
 	licensesAllow = nil
 	licensesDeny = nil
 
@@ -361,43 +349,8 @@ func TestLicensesCmd_NoModuleFile(t *testing.T) {
 	t.Chdir(tmpDir)
 
 	licensesFormat = "text"
-	licensesCheck = false
 
 	err := licensesCmd.RunE(licensesCmd, []string{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "MODULE.bazel")
-}
-
-func TestLicensesCmd_CheckRequiresDenyOrAllow(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"rules_go": {Versions: []string{"0.50.1"}, License: "Apache-2.0"},
-	})
-
-	moduleContent := `module(name = "test_module", version = "1.0.0")
-
-bazel_dep(name = "rules_go", version = "0.50.1")
-`
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "MODULE.bazel"), []byte(moduleContent), 0o644))
-
-	t.Chdir(tmpDir)
-
-	oldRegistry := cli.Global.Registry
-	cli.Global.Registry = registryDir
-	defer func() { cli.Global.Registry = oldRegistry }()
-
-	licensesFormat = "text"
-	licensesCheck = true
-	licensesAllow = nil
-	licensesDeny = nil
-	defer func() { licensesCheck = false }()
-
-	var buf bytes.Buffer
-	licensesCmd.SetOut(&buf)
-	defer licensesCmd.SetOut(os.Stdout)
-
-	err := licensesCmd.RunE(licensesCmd, []string{})
-	require.Error(t, err)
-	assert.EqualError(t, err, "--check needs a policy: pass --allow or --deny\nhelp: for example --allow=MIT,Apache-2.0")
 }

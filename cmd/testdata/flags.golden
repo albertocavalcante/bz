@@ -27,7 +27,6 @@ bz mod info | --format | text|json | text | Output format |
 bz mod licenses | --allow | stringSlice | [] | License identifiers to allow, comma-separated or repeated | 
 bz mod licenses | --allow-overridden | bool | false | Accept modules whose override takes them from outside the registry (applies to a license check) | 
 bz mod licenses | --allow-unknown | bool | false | Accept modules whose license is Unknown (applies to a license check) | 
-bz mod licenses | --check | bool | false | Check licenses against the policy; implied by --allow, --deny, --allow-unknown and --allow-overridden | 
 bz mod licenses | --deny | stringSlice | [] | License identifiers to deny, comma-separated or repeated | 
 bz mod licenses | --format | text|json | text | Output format | 
 bz mod list | --all -a | bool | false | Show all contents (extensions, overrides, etc.) | 

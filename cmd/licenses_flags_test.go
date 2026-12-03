@@ -57,8 +57,8 @@ func TestLicenses_FlagErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"check alone", []string{"--check"},
-			"Error: --check needs a policy: pass --allow or --deny\nhelp: for example --allow=MIT,Apache-2.0\n"},
+		{"check", []string{"--check"}, "Error: unknown flag: --check\n" + usage},
+		{"check with a policy", []string{"--check", "--allow=MIT"}, "Error: unknown flag: --check\n" + usage},
 		{"allow-unknown alone", []string{"--allow-unknown"},
 			"Error: --allow-unknown applies to a license check: add --allow or --deny\n"},
 		{"allow-overridden alone", []string{"--allow-overridden"},
