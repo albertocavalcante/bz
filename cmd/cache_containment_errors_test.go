@@ -76,7 +76,7 @@ func TestRun_CacheRejectionsReportedOnce(t *testing.T) {
 			t.Setenv("HOME", dir)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
 			t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, ".cache"))
-			for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
+			for _, k := range []string{"BZ_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
 				t.Setenv(k, "")
 			}
 			t.Setenv("BZ_CACHE_DIR", cacheDir)

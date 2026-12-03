@@ -12,17 +12,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
-func TestRemovedNoColorFlagHasAHint(t *testing.T) {
-	const want = "Error: unknown flag: --no-color\nhelp: use --color=never\nRun 'bz mod list --help' for usage.\n"
-	for _, args := range [][]string{{"--no-color", "mod", "list"}, {"mod", "list", "--no-color"}} {
-		stdout, stderr, code := runCLI(t, args...)
-
-		assert.Equal(t, 1, code, args)
-		assert.Empty(t, stdout, args)
-		assert.Equal(t, want, stderr, args)
-	}
-}
-
 func TestColorFlagRejectsOtherValues(t *testing.T) {
 	_, stderr, code := runCLI(t, "--color=red", "version")
 	assert.Equal(t, 1, code)

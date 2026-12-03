@@ -41,12 +41,6 @@ Environment:
 	// Enable typo suggestions with minimum edit distance of 2
 	SuggestionsMinimumDistance: 2,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := checkRemovedRootShorthand(cmd); err != nil {
-			return err
-		}
-		if err := checkRemovedGlobalFlags(cmd, removedGlobalFlags); err != nil {
-			return err
-		}
 		if err := checkRegistryFlag(cmd); err != nil {
 			return err
 		}
@@ -242,7 +236,6 @@ func configureRootCmd() {
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = true
 	rootCmd.SetFlagErrorFunc(flagError)
-	registerRemovedGlobalFlags(rootCmd, removedGlobalFlags)
 
 	// Global flags
 	color := cmdutil.NewEnum(&cli.Global.Color, "auto", "auto", "always", "never")
@@ -259,5 +252,4 @@ func configureRootCmd() {
 	rootCmd.AddCommand(cache.Cmd)
 	rootCmd.AddCommand(mod.Cmd)
 	rootCmd.AddCommand(registry.Cmd)
-	addRemovedRootShorthand(rootCmd)
 }

@@ -11,7 +11,6 @@ import (
 // Environment variable names read by bz.
 const (
 	EnvOffline         = "BZ_OFFLINE"
-	EnvPreferOffline   = "BZ_PREFER_OFFLINE" // no longer read; its presence draws a warning
 	EnvRegistry        = "BZ_REGISTRY"
 	EnvCacheDir        = "BZ_CACHE_DIR"
 	EnvDisableCommands = "BZ_DISABLE_COMMANDS"

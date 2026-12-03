@@ -98,7 +98,7 @@ func TestRun_ErrorsArePrintedOnce(t *testing.T) {
 			t.Chdir(dir)
 			t.Setenv("HOME", dir)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
-			for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
+			for _, k := range []string{"BZ_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
 				t.Setenv(k, "")
 			}
 			t.Setenv("BZ_CACHE_DIR", filepath.Join(dir, "cache"))

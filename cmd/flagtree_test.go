@@ -258,9 +258,6 @@ func checkDocCommand(root *cobra.Command, c docCommand) string {
 		if word == "--help" || word == "-h" {
 			continue // cobra adds the help flag to every command when it runs
 		}
-		if hint := removedHint(cmd, word); hint != "" {
-			return fmt.Sprintf("%s: %s uses the removed flag %s (%s) (in: bz %s)", c.where, cmd.CommandPath(), strings.SplitN(word, "=", 2)[0], hint, strings.Join(c.args, " "))
-		}
 		var f *pflag.Flag
 		var value string
 		var hasValue bool
@@ -282,15 +279,6 @@ func checkDocCommand(root *cobra.Command, c docCommand) string {
 			}
 		default:
 			continue
-		}
-		if f.Name == removedRootShorthand {
-			// The hidden flag only keeps "-v" parseable; no doc may use it.
-			return fmt.Sprintf("%s: %s has no flag %s (in: bz %s)", c.where, cmd.CommandPath(), strings.SplitN(word, "=", 2)[0], strings.Join(c.args, " "))
-		}
-		for _, r := range removedGlobalFlags {
-			if f.Name == r.name {
-				return fmt.Sprintf("%s: %s uses the removed flag --%s (in: bz %s)", c.where, cmd.CommandPath(), r.name, strings.Join(c.args, " "))
-			}
 		}
 		if f.NoOptDefVal != "" {
 			continue // a bool flag takes a value only after "="
@@ -316,23 +304,6 @@ func checkDocCommand(root *cobra.Command, c docCommand) string {
 		}
 	}
 	return ""
-}
-
-// removedHint returns the hint of the removed per-command flag that word spells
-// on cmd, or "".
-func removedHint(cmd *cobra.Command, word string) string {
-	spelled, _, _ := strings.Cut(word, "=")
-	if !strings.HasPrefix(spelled, "-") {
-		return ""
-	}
-	if len(spelled) > 2 && !strings.HasPrefix(spelled, "--") {
-		spelled = spelled[:2]
-	}
-	path := commandPathWithoutRoot(cmd)
-	if hint, ok := removedFlags[removedFlag{path, spelled}]; ok {
-		return hint
-	}
-	return removedFlags[removedFlag{"*", spelled}]
 }
 
 // docsDriftAllowlist lists invocations known to be wrong, by "file:line", with
@@ -382,7 +353,6 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 	group := &cobra.Command{Use: "group"}
 	group.AddCommand(&cobra.Command{Use: "leaf", Run: func(*cobra.Command, []string) {}})
 	root.AddCommand(group)
-	addRemovedRootShorthand(root) // as the real tree has it: -v parses but is not a flag
 
 	tests := []struct {
 		args []string
@@ -390,7 +360,6 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 	}{
 		{[]string{"-v"}, "bz has no flag -v"},
 		{[]string{"group", "-v"}, "bz group has no flag -v"},
-		{[]string{"--short-version-removed"}, "bz has no flag --short-version-removed"},
 		{[]string{"list"}, ""},
 		{[]string{"list", "--format=json", "-a"}, ""},
 		{[]string{"list", "--format", "json"}, ""},
@@ -415,45 +384,6 @@ func TestCheckDocCommandCatchesDrift(t *testing.T) {
 			assert.Contains(t, got, tt.want, strings.Join(tt.args, " "))
 		}
 	}
-}
-
-// A removed flag stays registered, hidden, so the parser can print its hint; the
-// drift test must still treat it as gone.
-func TestCheckDocCommandRejectsRemovedGlobalFlags(t *testing.T) {
-	old := removedGlobalFlags
-	t.Cleanup(func() { removedGlobalFlags = old })
-	removedGlobalFlags = []removedGlobalFlag{{name: "quiet", shorthand: "q", hint: "gone"}}
-	root := &cobra.Command{Use: "bz"}
-	registerRemovedGlobalFlags(root, removedGlobalFlags)
-	root.AddCommand(&cobra.Command{Use: "list", Run: func(*cobra.Command, []string) {}})
-
-	for _, args := range [][]string{{"list", "--quiet"}, {"--quiet", "list"}, {"list", "-q"}, {"-q", "list"}} {
-		got := checkDocCommand(root, docCommand{where: "x:1", args: args})
-		assert.Contains(t, got, "removed flag --quiet", strings.Join(args, " "))
-	}
-	assert.Empty(t, checkDocCommand(root, docCommand{where: "x:1", args: []string{"list"}}))
-}
-
-func TestCheckDocCommandRejectsRemovedPerCommandFlags(t *testing.T) {
-	old := removedFlags
-	t.Cleanup(func() { removedFlags = old })
-	removedFlags = map[removedFlag]string{
-		{"mod list", "--json"}: "use --format=json",
-		{"*", "-z"}:            "gone",
-	}
-	root := &cobra.Command{Use: "bz"}
-	mod := &cobra.Command{Use: "mod"}
-	mod.AddCommand(&cobra.Command{Use: "list", Run: func(*cobra.Command, []string) {}})
-	mod.AddCommand(&cobra.Command{Use: "stats", Run: func(*cobra.Command, []string) {}})
-	root.AddCommand(mod)
-
-	got := checkDocCommand(root, docCommand{where: "x:1", args: []string{"mod", "list", "--json"}})
-	assert.Contains(t, got, "bz mod list uses the removed flag --json (use --format=json)")
-	got = checkDocCommand(root, docCommand{where: "x:1", args: []string{"mod", "list", "--json=true"}})
-	assert.Contains(t, got, "removed flag --json")
-	got = checkDocCommand(root, docCommand{where: "x:1", args: []string{"mod", "stats", "-z"}})
-	assert.Contains(t, got, "bz mod stats uses the removed flag -z (gone)")
-	assert.Empty(t, checkDocCommand(root, docCommand{where: "x:1", args: []string{"mod", "list"}}))
 }
 
 func TestCommandsInExtractsInvocations(t *testing.T) {

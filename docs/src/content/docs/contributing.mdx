@@ -146,7 +146,6 @@ bz/
 - Give every command an `Args` validator (`cobra.NoArgs` when it takes none); `TestEveryLeafCommandValidatesItsArguments` fails for a leaf without one.
 - Do not define a flag with the name or shorthand of a root flag, and do not add a `PersistentPreRunE` below the root (the tests in `cmd/flagtree_test.go` check both).
 - Run `go test ./cmd -run TestFlagsGolden -update` and commit `cmd/testdata/flags.golden`: the diff shows the change to the command-line surface.
-- A removed flag stays as a hint in `removedFlags` (or `removedGlobalFlags` for a root flag) until the first release, so users see what replaced it.
 - Every `bz ...` line in the docs, the README and each command's help text must name real commands, flags and enum values; `TestDocsAndHelpTextUseOnlyRealFlags` checks them.
 
 ## Pull Request Guidelines

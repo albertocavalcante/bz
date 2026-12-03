@@ -328,34 +328,6 @@ func TestAudit_SuggestFixesNeedsEcosystem(t *testing.T) {
 	assert.Empty(t, queries())
 }
 
-func TestAudit_FixFlagIsGone(t *testing.T) {
-	stdout, stderr, code := runCLI(t, "audit", "--fix")
-
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stdout)
-	assert.Equal(t, "Error: unknown flag: --fix\n"+
-		"help: \"Fixed In\" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem\n"+
-		"Run 'bz audit --help' for usage.\n", stderr)
-}
-
-func TestAudit_RenamedFlagsHint(t *testing.T) {
-	tests := []struct{ flag, help string }{
-		{"--allow-unchecked", "renamed to --allow-unmatchable"},
-		{"--severity=high", "renamed to --min-severity"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.flag, func(t *testing.T) {
-			stdout, stderr, code := runCLI(t, "audit", tt.flag)
-
-			assert.Equal(t, 1, code)
-			assert.Empty(t, stdout)
-			assert.Equal(t, "Error: unknown flag: "+strings.SplitN(tt.flag, "=", 2)[0]+"\n"+
-				"help: "+tt.help+"\n"+
-				"Run 'bz audit --help' for usage.\n", stderr)
-		})
-	}
-}
-
 // The stderr note explains an exit status of 0, so a failing run has none.
 func TestAudit_NoEmptyAnswerNoteWhenTheRunFails(t *testing.T) {
 	auditProject(t, upstreamProject)

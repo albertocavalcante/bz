@@ -470,22 +470,6 @@ func TestConfigMode_InvalidValueMessages(t *testing.T) {
 	assert.EqualError(t, load("wifi"), `invalid network mode "wifi"`+tail)
 }
 
-func TestLoadLayers_WarnsOnceAboutRemovedPreferOffline(t *testing.T) {
-	f := newFakeEnv()
-	f.vars[EnvPreferOffline] = "1"
-	loaded, err := LoadLayers(f.env())
-	require.NoError(t, err)
-	const want = "BZ_PREFER_OFFLINE is no longer read (it behaved like online mode); unset it, or set BZ_OFFLINE=0 to force online"
-	assert.Equal(t, 1, strings.Count(strings.Join(loaded.Warnings, "\n"), want), loaded.Warnings)
-	eff, err := loaded.Resolve(Layer{})
-	require.NoError(t, err)
-	assert.Equal(t, NetworkModeOnline, eff.Network.Mode, "the variable must not change the mode")
-
-	quiet, err := LoadLayers(newFakeEnv().env())
-	require.NoError(t, err)
-	assert.Empty(t, quiet.Warnings)
-}
-
 // BZ_OFFLINE=0 is a real vote for online: it beats an offline system file.
 func TestLoad_EnvOfflineFalseBeatsSystemOffline(t *testing.T) {
 	f := newFakeEnv()

@@ -28,7 +28,7 @@ bz mod search --registry=https://my.registry rules_go
 
 ### Progress spinner
 
-Commands that wait on the network show a spinner on stderr, only when stderr is a terminal. Set `TERM=dumb` to turn it off on a terminal. There is no `--quiet` flag (it was removed): redirect stderr, or pipe the output, and nothing animates.
+Commands that wait on the network show a spinner on stderr, only when stderr is a terminal. Set `TERM=dumb` to turn it off on a terminal. Redirect stderr, or pipe the output, and nothing animates.
 
 ### Arguments
 
@@ -300,7 +300,7 @@ bz mod search grpc --format=json --registry=/path
 | Flag | Description |
 |------|-------------|
 | `--details` | Show the latest version (and homepage, when the registry has one) of each result, with one registry request per result |
-| `-L`, `--limit` | Maximum number of results; `0` lists all, with one registry request per result under `--details` (default: 20). `-n` was removed |
+| `-L`, `--limit` | Maximum number of results; `0` lists all, with one registry request per result under `--details` (default: 20) |
 | `--format` | Output format: `text` (default) or `json` |
 
 Matching is fuzzy on module names. Results are sorted exact match first, then prefix matches, then alphabetically. See [`bz mod search`](/bz/cli/mod-search/).
@@ -467,7 +467,7 @@ bz mod why protobuf --dev-dependencies=exclude  # not through your dev_dependenc
 
 | Flag | Description |
 |------|-------------|
-| `--paths` | `shortest` (default) or `all`: which paths to list; `all` is as `bazel mod all_paths`. `--all` was removed |
+| `--paths` | `shortest` (default) or `all`: which paths to list; `all` is as `bazel mod all_paths` |
 | `-L`, `--limit` | Maximum number of paths for each selected version; `0` lists all, which can take long on large graphs (default: 100). A cut list ends with a note naming each version and `help: pass --limit=0 to list all`, and `--format=json` sets `"truncated": true` |
 | `--format` | Output format: `text` (default) or `json` |
 | `--dev-dependencies` | `include` (default) or `exclude`: whether your module's `dev_dependency` modules take part in resolution; `exclude` is Bazel's `--ignore_dev_dependency` |
