@@ -139,7 +139,7 @@ type Violation struct {
 const unknownLicense = "Unknown"
 
 func runLicenses(cmd *cobra.Command, args []string) error {
-	checking, err := licenseCheckMode()
+	checking, err := licenseCheckMode(cmd)
 	if err != nil {
 		return err
 	}
@@ -475,15 +475,18 @@ func policySet(list []string) map[string]bool {
 
 // licenseCheckMode reports whether this run checks licenses. Every policy flag
 // turns the check on, so none is silently ignored; a flag that cannot take
-// effect is an error.
-func licenseCheckMode() (bool, error) {
+// effect is an error, including a policy flag given with no license.
+func licenseCheckMode(cmd *cobra.Command) (bool, error) {
 	for _, p := range []struct {
-		flag  string
-		items []string
-	}{{"--allow", licensesAllow}, {"--deny", licensesDeny}} {
+		name, example string
+		items         []string
+	}{{"allow", "MIT,Apache-2.0", licensesAllow}, {"deny", "GPL-3.0-only", licensesDeny}} {
+		if cmd.Flags().Changed(p.name) && len(policySet(p.items)) == 0 {
+			return false, fmt.Errorf("invalid --%[1]s \"\": want at least one license identifier\nhelp: for example --%[1]s=%[2]s", p.name, p.example)
+		}
 		for _, item := range p.items {
 			if notALicense(item) {
-				return false, fmt.Errorf("%s cannot list %q: it is not a license\nhelp: use --allow-unknown to accept modules whose license is unknown", p.flag, strings.TrimSpace(item))
+				return false, fmt.Errorf("--%s cannot list %q: it is not a license\nhelp: use --allow-unknown to accept modules whose license is unknown", p.name, strings.TrimSpace(item))
 			}
 		}
 	}
