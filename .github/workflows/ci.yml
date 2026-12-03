@@ -37,13 +37,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools.go.sum
+        uses: ./.github/actions/setup-go
 
       - name: Build
         run: go build -v ./...
@@ -72,13 +66,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools.go.sum
+        uses: ./.github/actions/setup-go
 
       - name: Check that go.mod and tools.go.mod are tidy
         run: |
@@ -124,13 +112,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools.go.sum
+        uses: ./.github/actions/setup-go
 
       # Pinned in tools.go.mod. Exits non-zero only for vulnerabilities whose
       # vulnerable symbols are actually called.
@@ -151,13 +133,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools.go.sum
+        uses: ./.github/actions/setup-go
 
       # actionlint runs the runner's preinstalled shellcheck on run: scripts.
       - name: Run actionlint
