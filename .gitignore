@@ -14,7 +14,7 @@ bz
 coverage.html
 
 # Build output
-dist/
+/dist/
 
 # IDE
 .idea/
