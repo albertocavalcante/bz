@@ -557,20 +557,20 @@ Display license information for all dependencies.
 ```bash
 bz mod licenses                          # list all licenses
 bz mod licenses --format=json            # output as JSON
-bz mod licenses --summary                # show license counts only
-bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
-bz mod licenses --check --allow=MIT,Apache-2.0
+bz mod licenses --deny=GPL-3.0-only,GPL-3.0-or-later
+bz mod licenses --allow=MIT,Apache-2.0
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
-| `--summary` | Show license summary only |
-| `--check` | Check licenses against policy (requires `--allow` or `--deny`) |
-| `--allow` | Comma-separated list of allowed licenses |
-| `--deny` | Comma-separated list of denied licenses |
-| `--allow-unknown` | With `--check`, accept modules whose license is `Unknown` |
-| `--allow-overridden` | With `--check`, accept modules whose override takes them from outside the registry |
+| `--check` | Check licenses against the policy; implied by `--allow`, `--deny`, `--allow-unknown` and `--allow-overridden`. Alone it fails: it needs `--allow` or `--deny` |
+| `--allow` | License identifiers to allow, comma-separated or repeated |
+| `--deny` | License identifiers to deny, comma-separated or repeated |
+| `--allow-unknown` | Accept modules whose license is `Unknown`; applies to a license check, so it needs `--allow` or `--deny` |
+| `--allow-overridden` | Accept modules whose override takes them from outside the registry; applies to a license check, so it needs `--allow` or `--deny` |
+
+`--allow` and `--deny` cannot list `Unknown`, `NONE` or `NOASSERTION`: they are not licenses. Use `--allow-unknown` to accept modules whose license is unknown.
 
 Licenses come from a `license` key in each registry `source.json`. That key is
 specific to bz: the Bazel Central Registry does not provide license data, so
@@ -609,8 +609,8 @@ A `single_version_override` that sets `version` is looked up at that version.
 
 With `--format=json`, each unchecked module has an `error` and an `error_kind`: `fetch` when the lookup failed in transit, `malformed` when the registry served `source.json` data bz cannot read.
 
-`--format=json` combines with `--summary` and `--check`. Every document has
-`summary`, `unchecked` and `overridden`. `--summary --format=json` omits `modules`. `--check --format=json`
+The text output ends with a `Summary:` line. `--format=json` always emits the
+full document, with `modules`, `summary`, `unchecked` and `overridden`; a check
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
 through by `--allow-unknown`), `overridden_accepted` (overridden modules let
 through by `--allow-overridden`) and `violations`. A failed check still prints the
@@ -632,13 +632,13 @@ Summary: 3 Apache-2.0
 **Policy checking:**
 ```bash
 # Only allow specific licenses (the recommended gate)
-bz mod licenses --check --allow=MIT,Apache-2.0,BSD-3-Clause
+bz mod licenses --allow=MIT,Apache-2.0,BSD-3-Clause
 
 # Deny the common GPL, LGPL and AGPL identifiers (current and deprecated); add any others you need
-bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0
+bz mod licenses --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0
 
 # Same, but accept modules with no license data (every module on the BCR)
-bz mod licenses --check --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0 --allow-unknown
+bz mod licenses --deny=GPL-2.0-only,GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later,GPL-2.0,GPL-3.0,LGPL-2.1,LGPL-3.0,AGPL-3.0 --allow-unknown
 ```
 
 ### `bz sbom`

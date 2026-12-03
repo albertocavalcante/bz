@@ -24,13 +24,12 @@ bz mod graph | --depth | int | 0 | Maximum depth to traverse; 0 means no limit |
 bz mod graph | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod graph | --format | text|json|dot|mermaid | text | Output format: text tree (as bazel mod graph prints), JSON, Graphviz DOT or Mermaid | 
 bz mod info | --format | text|json | text | Output format | 
-bz mod licenses | --allow | string |  | Comma-separated list of allowed licenses | 
-bz mod licenses | --allow-overridden | bool | false | With --check, accept modules whose override takes them from outside the registry | 
-bz mod licenses | --allow-unknown | bool | false | With --check, accept modules whose license is Unknown | 
-bz mod licenses | --check | bool | false | Check licenses against policy | 
-bz mod licenses | --deny | string |  | Comma-separated list of denied licenses | 
+bz mod licenses | --allow | stringSlice | [] | License identifiers to allow, comma-separated or repeated | 
+bz mod licenses | --allow-overridden | bool | false | Accept modules whose override takes them from outside the registry (applies to a license check) | 
+bz mod licenses | --allow-unknown | bool | false | Accept modules whose license is Unknown (applies to a license check) | 
+bz mod licenses | --check | bool | false | Check licenses against the policy; implied by --allow, --deny, --allow-unknown and --allow-overridden | 
+bz mod licenses | --deny | stringSlice | [] | License identifiers to deny, comma-separated or repeated | 
 bz mod licenses | --format | text|json | text | Output format | 
-bz mod licenses | --summary | bool | false | Show license summary only | 
 bz mod list | --all -a | bool | false | Show all contents (extensions, overrides, etc.) | 
 bz mod list | --format | text|json | text | Output format | 
 bz mod outdated | --format | text|json | text | Output format | 

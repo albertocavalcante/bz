@@ -23,9 +23,8 @@ import (
 var (
 	licensesFormat          string
 	licensesCheck           bool
-	licensesSummary         bool
-	licensesAllow           string
-	licensesDeny            string
+	licensesAllow           []string
+	licensesDeny            []string
 	licensesAllowUnknown    bool
 	licensesAllowOverridden bool
 )
@@ -48,7 +47,8 @@ is read, it is listed apart and not counted as checked or unchecked, and
 --allow-overridden accepts it. A
 single_version_override that sets "version" is looked up at that version.
 
-Use --check with --allow or --deny to verify license compliance. The check
+--allow, --deny, --allow-unknown and --allow-overridden each turn on the license
+check, which --check alone does not: it needs --allow or --deny. The check
 fails when any module is unchecked, and when any license is Unknown unless
 --allow-unknown is given. --allow and --deny compare single license
 identifiers exactly (case-insensitively), such as MIT; bz does not validate
@@ -61,26 +61,26 @@ NOASSERTION and "unknown" count as Unknown. NONE means the module has no
 license: it is shown as NONE and always fails --check, even with
 --allow-unknown.
 
---format=json composes with --check and --summary: the same facts are emitted as
-one JSON document, and a failed check still exits non-zero.
+--format=json emits the modules, the summary counts and the check result as one
+JSON document, and a failed check still exits non-zero. The text output ends
+with a Summary line.
 
 Examples:
   bz mod licenses                         # List all licenses
   bz mod licenses --format=json           # Output as JSON
-  bz mod licenses --summary               # Show license summary only
-  bz mod licenses --check --deny=GPL-3.0-only,GPL-3.0-or-later
-  bz mod licenses --check --allow=MIT,Apache-2.0`,
+  bz mod licenses --deny=GPL-3.0-only,GPL-3.0-or-later
+  bz mod licenses --allow=MIT,Apache-2.0`,
 	RunE: runLicenses,
 }
 
 func configureLicensesCmd() {
 	cmdutil.AddFormatFlag(licensesCmd, &licensesFormat)
-	licensesCmd.Flags().BoolVar(&licensesCheck, "check", false, "Check licenses against policy")
-	licensesCmd.Flags().BoolVar(&licensesSummary, "summary", false, "Show license summary only")
-	licensesCmd.Flags().StringVar(&licensesAllow, "allow", "", "Comma-separated list of allowed licenses")
-	licensesCmd.Flags().BoolVar(&licensesAllowUnknown, "allow-unknown", false, "With --check, accept modules whose license is Unknown")
-	licensesCmd.Flags().BoolVar(&licensesAllowOverridden, "allow-overridden", false, "With --check, accept modules whose override takes them from outside the registry")
-	licensesCmd.Flags().StringVar(&licensesDeny, "deny", "", "Comma-separated list of denied licenses")
+	licensesCmd.Flags().BoolVar(&licensesCheck, "check", false,
+		"Check licenses against the policy; implied by --allow, --deny, --allow-unknown and --allow-overridden")
+	licensesCmd.Flags().StringSliceVar(&licensesAllow, "allow", nil, "License identifiers to allow, comma-separated or repeated")
+	licensesCmd.Flags().BoolVar(&licensesAllowUnknown, "allow-unknown", false, "Accept modules whose license is Unknown (applies to a license check)")
+	licensesCmd.Flags().BoolVar(&licensesAllowOverridden, "allow-overridden", false, "Accept modules whose override takes them from outside the registry (applies to a license check)")
+	licensesCmd.Flags().StringSliceVar(&licensesDeny, "deny", nil, "License identifiers to deny, comma-separated or repeated")
 	Cmd.AddCommand(licensesCmd)
 }
 
@@ -106,7 +106,7 @@ type LicensesOutput struct {
 	LicensesSummary
 }
 
-// LicensesSummary is the whole document under --summary. Unchecked counts
+// LicensesSummary holds the counts of the document. Unchecked counts
 // modules whose lookup failed and Overridden those whose source is not the
 // registry; modules in either state are not in Summary.
 type LicensesSummary struct {
@@ -139,8 +139,9 @@ type Violation struct {
 const unknownLicense = "Unknown"
 
 func runLicenses(cmd *cobra.Command, args []string) error {
-	if licensesCheck && licensesAllow == "" && licensesDeny == "" {
-		return fmt.Errorf("--check requires --allow or --deny flag")
+	checking, err := licenseCheckMode(cmd)
+	if err != nil {
+		return err
 	}
 
 	f, err := module.FindAndLoad()
@@ -164,16 +165,13 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 
 	out := cmd.OutOrStdout()
 	summary := LicensesSummary{Summary: buildSummary(licenses), Unchecked: countUnchecked(licenses), Overridden: countOverridden(licenses)}
-	if licensesCheck {
+	if checking {
 		summary.Check = checkLicenses(licenses)
 	}
 
-	switch {
-	case licensesFormat == cmdutil.FormatJSON && licensesSummary:
-		err = cmdutil.WriteJSON(out, summary)
-	case licensesFormat == cmdutil.FormatJSON:
+	if licensesFormat == cmdutil.FormatJSON {
 		err = cmdutil.WriteJSON(out, LicensesOutput{Modules: licenses, LicensesSummary: summary})
-	default:
+	} else {
 		err = printLicensesText(out, licenses, summary)
 	}
 	if err != nil {
@@ -224,13 +222,7 @@ func printLicensesText(w io.Writer, licenses []ModuleLicense, r LicensesSummary)
 		return nil
 	}
 
-	var err error
-	if licensesSummary {
-		err = printLicensesSummary(w, r.Summary)
-	} else {
-		err = printLicensesTable(w, licenses)
-	}
-	if err != nil {
+	if err := printLicensesTable(w, licenses); err != nil {
 		return err
 	}
 	if r.Overridden > 0 {
@@ -395,18 +387,6 @@ func printLicensesTable(w io.Writer, licenses []ModuleLicense) error {
 	return tw.Flush()
 }
 
-func printLicensesSummary(w io.Writer, summary map[string]int) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-
-	fmt.Fprintln(tw, "License\tCount")
-	fmt.Fprintln(tw, "-------\t-----")
-	for _, lc := range sortedCounts(summary) {
-		fmt.Fprintf(tw, "%s\t%d\n", bzconfig.DisplayPath(lc.name), lc.count)
-	}
-
-	return tw.Flush()
-}
-
 type licenseCount struct {
 	name  string
 	count int
@@ -483,14 +463,56 @@ func isSingleSPDXID(s string) bool {
 	return spdxID.MatchString(s)
 }
 
-func policySet(list string) map[string]bool {
+func policySet(list []string) map[string]bool {
 	set := make(map[string]bool)
-	for _, item := range strings.Split(list, ",") {
+	for _, item := range list {
 		if item = strings.TrimSpace(item); item != "" {
 			set[strings.ToLower(item)] = true
 		}
 	}
 	return set
+}
+
+// licenseCheckMode reports whether this run checks licenses. Every policy flag
+// turns the check on, so none is silently ignored; a flag that cannot take
+// effect is an error, including a policy flag given with no license.
+func licenseCheckMode(cmd *cobra.Command) (bool, error) {
+	for _, p := range []struct {
+		name, example string
+		items         []string
+	}{{"allow", "MIT,Apache-2.0", licensesAllow}, {"deny", "GPL-3.0-only", licensesDeny}} {
+		if cmd.Flags().Changed(p.name) && len(policySet(p.items)) == 0 {
+			return false, fmt.Errorf("invalid --%[1]s \"\": want at least one license identifier\nhelp: for example --%[1]s=%[2]s", p.name, p.example)
+		}
+		for _, item := range p.items {
+			if notALicense(item) {
+				return false, fmt.Errorf("--%s cannot list %q: it is not a license\nhelp: use --allow-unknown to accept modules whose license is unknown", p.name, strings.TrimSpace(item))
+			}
+		}
+	}
+
+	hasPolicy := len(policySet(licensesAllow))+len(policySet(licensesDeny)) > 0
+	switch {
+	case hasPolicy:
+		return true, nil
+	case licensesCheck:
+		return false, errors.New("--check needs a policy: pass --allow or --deny\nhelp: for example --allow=MIT,Apache-2.0")
+	case licensesAllowUnknown:
+		return false, errors.New("--allow-unknown applies to a license check: add --allow or --deny")
+	case licensesAllowOverridden:
+		return false, errors.New("--allow-overridden applies to a license check: add --allow or --deny")
+	}
+	return false, nil
+}
+
+// notALicense reports whether item is one of the values bz uses for a module
+// without usable license data, which no policy can allow or deny by name.
+func notALicense(item string) bool {
+	switch strings.ToLower(strings.TrimSpace(item)) {
+	case "unknown", "none", "noassertion":
+		return true
+	}
+	return false
 }
 
 func checkLicenses(licenses []ModuleLicense) *CheckResult {
