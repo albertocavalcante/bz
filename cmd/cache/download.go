@@ -16,9 +16,11 @@ import (
 
 	"github.com/albertocavalcante/go-bzlmod/graph"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/coord"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/modulearg"
 	"github.com/albertocavalcante/bz/internal/registry"
@@ -106,6 +108,15 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	registryURL := regOpts.RegistryURL
+	if regOpts.ExplicitRegistry {
+		shown := httpclient.DisplayURL(registryURL)
+		if regOpts.RegistrySource.Layer == bzconfig.LayerProject {
+			return fmt.Errorf("the registry %s is set by %s; bz cache download fills the shared cache that offline mode reads as the default registry, "+
+				"so a project file cannot choose its source\nhelp: pass --registry (or set BZ_REGISTRY) to download from it on purpose",
+				shown, regOpts.RegistrySource)
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: downloading from %s, set by %s\n", shown, regOpts.RegistrySource)
+	}
 
 	// Create registry client
 	reg, err := registry.New(registryURL)

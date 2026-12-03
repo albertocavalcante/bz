@@ -425,7 +425,7 @@ func TestDownloadCmd_FailureExitsNonZero(t *testing.T) {
 			err := cmd.Execute()
 			require.Error(t, err)
 			assert.True(t, cmdutil.IsAlreadyReported(err))
-			assert.Equal(t, "1 of 1 module(s) failed to download\n", stderr.String())
+			assert.Equal(t, "note: downloading from "+srv.URL+", set by flag --registry\n1 of 1 module(s) failed to download\n", stderr.String())
 
 			if asJSON {
 				var got downloadResult
@@ -584,7 +584,7 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 
 	stdout, stderr, err := run()
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
+	assert.Equal(t, "note: downloading from "+registryDir+", set by flag --registry\n", stderr)
 	assert.Equal(t, "Skipping forked: overridden (git) at MODULE.bazel:4:1; its source does not come from a registry\n"+
 		"  ✓ Downloaded plain@1.0.0\n\nDownloaded 1 module(s) to "+cacheDir+"\n", stdout)
 
@@ -829,4 +829,41 @@ func TestDownloadCmd_RequestedModulesResolveOnTheirOwn(t *testing.T) {
 	shared := run("s1@1.0", "s2@1.0")
 	assert.Equal(t, []string{"s1@1.0", "s2@1.0", "shared@1.0"}, shared.Modules)
 	assert.Equal(t, 3, shared.Downloaded)
+}
+
+// A repository's .bz.toml must not choose where the shared cache is filled
+// from: offline mode reads that cache as the default registry.
+func TestDownloadCmd_RefusesAProjectRegistry(t *testing.T) {
+	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.50.1"}},
+	})
+	project := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(project, "MODULE.bazel"), []byte(`module(name = "app")`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(project, ".bz.toml"), []byte("[network]\nregistry = \""+registryDir+"\"\n"), 0o600))
+	t.Chdir(project)
+	resolved, err := filepath.EvalSymlinks(project)
+	require.NoError(t, err)
+	t.Setenv("BZ_REGISTRY", "")
+	cacheDir := t.TempDir()
+	setCacheDir(t, cacheDir)
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+
+	cmd := resetDownloadCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"rules_go@0.50.1"})
+	err = cmd.Execute()
+
+	require.EqualError(t, err, "the registry "+registryDir+" is set by project config "+filepath.Join(resolved, ".bz.toml")+
+		"; bz cache download fills the shared cache that offline mode reads as the default registry, so a project file cannot choose its source\n"+
+		"help: pass --registry (or set BZ_REGISTRY) to download from it on purpose")
+	assert.NoDirExists(t, filepath.Join(cacheDir, "modules", "rules_go"))
+
+	cmd = resetDownloadCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--registry=" + registryDir, "rules_go@0.50.1"})
+	require.NoError(t, cmd.Execute())
+	assert.FileExists(t, filepath.Join(cacheDir, "modules", "rules_go", "metadata.json"))
 }

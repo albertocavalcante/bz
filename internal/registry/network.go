@@ -23,6 +23,9 @@ type NetworkError struct {
 
 	// Suggestions are helpful hints for resolving the issue.
 	Suggestions []string
+
+	// Note explains the failure, such as where the registry was set.
+	Note string
 }
 
 // Error returns a short error message for programmatic use.
@@ -42,6 +45,9 @@ func (e *NetworkError) Help() string {
 	var sb strings.Builder
 	if e.URL != "" {
 		sb.WriteString("  registry: " + httpclient.DisplayURL(e.URL) + "\n")
+	}
+	if e.Note != "" {
+		sb.WriteString("  note: " + e.Note + "\n")
 	}
 	for _, suggestion := range e.Suggestions {
 		first, rest, _ := strings.Cut(suggestion, "\n")
@@ -120,6 +126,30 @@ type NetworkAwareRegistry struct {
 
 	// offline reads only the cache and fails on a miss.
 	offline bool
+
+	// source says where an explicit registry was set; bz's cache is never
+	// read for it, so a miss does not suggest filling the cache.
+	source string
+}
+
+// WithSource marks the registry as explicitly chosen by source, which a miss
+// in offline mode names.
+func (r *NetworkAwareRegistry) WithSource(source string) *NetworkAwareRegistry {
+	r.source = source
+	return r
+}
+
+// miss adapts a cache-miss error to an explicit registry: it names the source
+// and drops the suggestion to run `bz cache download`, which cannot help
+// because the cache is not read for such a registry.
+func (r *NetworkAwareRegistry) miss(err *NetworkError) *NetworkError {
+	if r.source == "" {
+		return err
+	}
+	err.Note = fmt.Sprintf("the registry %s is set by %s, and bz's cache is not read for an explicitly chosen registry",
+		httpclient.DisplayURL(err.URL), r.source)
+	err.Suggestions = err.Suggestions[1:]
+	return err
 }
 
 // NewNetworkAware creates a network-aware registry that respects network settings.
@@ -162,12 +192,12 @@ func (r *NetworkAwareRegistry) GetMetadata(ctx context.Context, module string) (
 		r,
 		func() (*Metadata, error) {
 			if r.cache == nil {
-				return nil, NewOfflineCacheMissError(module, r.inner.String())
+				return nil, r.miss(NewOfflineCacheMissError(module, r.inner.String()))
 			}
 			meta, err := r.cache.GetMetadata(ctx, module)
 			if err != nil {
 				if errors.Is(err, ErrModuleNotFound) {
-					return nil, NewOfflineCacheMissError(module, r.inner.String())
+					return nil, r.miss(NewOfflineCacheMissError(module, r.inner.String()))
 				}
 				return nil, err
 			}
@@ -185,12 +215,12 @@ func (r *NetworkAwareRegistry) GetModuleBazel(ctx context.Context, module, versi
 		r,
 		func() ([]byte, error) {
 			if r.cache == nil {
-				return nil, NewOfflineVersionMissError(module, version, r.inner.String())
+				return nil, r.miss(NewOfflineVersionMissError(module, version, r.inner.String()))
 			}
 			content, err := r.cache.GetModuleBazel(ctx, module, version)
 			if err != nil {
 				if errors.Is(err, ErrModuleNotFound) || errors.Is(err, ErrVersionNotFound) {
-					return nil, NewOfflineVersionMissError(module, version, r.inner.String())
+					return nil, r.miss(NewOfflineVersionMissError(module, version, r.inner.String()))
 				}
 				return nil, err
 			}
@@ -235,7 +265,7 @@ func (r *NetworkAwareRegistry) GetSource(ctx context.Context, module, version st
 		r,
 		func() ([]byte, error) {
 			if r.cache == nil {
-				return nil, NewOfflineVersionMissError(module, version, r.inner.String())
+				return nil, r.miss(NewOfflineVersionMissError(module, version, r.inner.String()))
 			}
 			sg := r.sourceGetter(r.cache)
 			if sg == nil {
@@ -243,7 +273,7 @@ func (r *NetworkAwareRegistry) GetSource(ctx context.Context, module, version st
 			}
 			data, err := sg.GetSource(ctx, module, version)
 			if err != nil {
-				return nil, NewOfflineVersionMissError(module, version, r.inner.String())
+				return nil, r.miss(NewOfflineVersionMissError(module, version, r.inner.String()))
 			}
 			return data, nil
 		},

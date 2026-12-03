@@ -62,7 +62,11 @@ func createRegistry(useOfflineCache bool) (registry.Registry, error) {
 		}
 		cache = registry.NewCacheRegistry(dir)
 	}
-	return registry.NewNetworkAware(inner, cache, offline), nil
+	reg := registry.NewNetworkAware(inner, cache, offline)
+	if explicitRegistry {
+		reg.WithSource(src.String())
+	}
+	return reg, nil
 }
 
 // Cmd is the root command for module operations

@@ -325,6 +325,12 @@ func TestRegistry_SourceOfEachLayer(t *testing.T) {
 			wantURL: "https://env.example", wantFrom: "environment BZ_REGISTRY", wantExpl: true},
 		{name: "flag beats environment", files: map[string]string{projectPath: "https://project.example"}, env: "https://env.example", flag: "https://flag.example",
 			wantURL: "https://flag.example", wantFrom: "flag --registry", wantExpl: true},
+		{name: "a trailing slash on the default URL is explicit", files: map[string]string{userPath: bzconfig.DefaultRegistry + "/"},
+			wantURL: bzconfig.DefaultRegistry + "/", wantFrom: "user config " + userPath, wantExpl: true},
+		{name: "http for the default host is explicit", files: map[string]string{userPath: "http://bcr.bazel.build"},
+			wantURL: "http://bcr.bazel.build", wantFrom: "user config " + userPath, wantExpl: true},
+		{name: "userinfo on the default URL is explicit", files: map[string]string{userPath: "https://u:p@bcr.bazel.build"},
+			wantURL: "https://u:p@bcr.bazel.build", wantFrom: "user config " + userPath, wantExpl: true},
 		{name: "the default URL named in a file is not explicit", files: map[string]string{userPath: bzconfig.DefaultRegistry},
 			wantURL: bzconfig.DefaultRegistry, wantFrom: "user config " + userPath, wantExpl: false},
 	}

@@ -725,6 +725,8 @@ bz cache download --all              # cache ALL modules (large!)
 | `--all` | Download ALL modules from registry (warning: very large) |
 | `--format` | Output format: `text` (default) or `json` |
 
+The download uses the effective registry and prints it with its source on stderr when it is not the default. A registry set only by a repository's `.bz.toml` is refused, because the shared cache this fills is read by offline mode as the default registry; pass `--registry` or set `BZ_REGISTRY` to choose it on purpose.
+
 ### `bz cache stats`
 
 Show statistics about the local module cache. The first line names the

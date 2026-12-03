@@ -146,3 +146,23 @@ func TestRun_EmptyRegistryFlagIsRefused(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, "invalid registry in flag --registry: empty registry URL")
 }
+
+// An explicit registry is never read from bz's cache, so an offline miss names
+// where the registry was set and does not suggest filling the cache.
+func TestRun_OfflineInfoOfAnExplicitRegistryNamesItsSource(t *testing.T) {
+	ws, _ := configWorkspace(t, registryConfig("https://project.example"), "")
+	resolved, err := filepath.EvalSymlinks(ws)
+	require.NoError(t, err)
+	t.Setenv("BZ_REGISTRY", "")
+
+	_, stderr, code := runCLI(t, "--offline", "mod", "info", "rules_go")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "note: the registry https://project.example is set by project config "+filepath.Join(resolved, ".bz.toml")+
+		", and bz's cache is not read for an explicitly chosen registry")
+	assert.NotContains(t, stderr, "bz cache download")
+
+	_, stderr, code = runCLI(t, "--offline", "--registry", "https://flag.example", "mod", "info", "rules_go@1.0.0")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "set by flag --registry")
+	assert.NotContains(t, stderr, "bz cache download")
+}
