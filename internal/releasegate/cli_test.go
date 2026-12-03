@@ -37,7 +37,7 @@ func TestMainUsageErrors(t *testing.T) {
 			t.Errorf("args %q: exit %d, want 1", args, code)
 		}
 	}
-	code, _, stderr := runMain(t, nil, "publish", "--dir", "d", "--tag", "t", "--commit", "c")
+	code, _, stderr := runMain(t, nil, "publish", "--dir", "d", "--tag", "v0.1.0-rc.1", "--commit", "c")
 	if code != 1 || !strings.Contains(stderr, "GITHUB_REPOSITORY is not set") {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
@@ -72,5 +72,34 @@ func TestMainPublishDryRun(t *testing.T) {
 		"publish", "--dir", dir, "--tag", "v0.1.0-rc.1", "--commit", "abc", "--dry-run")
 	if code != 0 || !strings.Contains(stdout, "dry run") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+type panicClient struct{ Client }
+
+func TestPublishRejectsBadTagBeforeAnyCall(t *testing.T) {
+	env := map[string]string{"GITHUB_REPOSITORY": "o/r"}
+	for _, tag := range []string{"--x", "v0.1.0-rc.1/x", "v0.1.0"} {
+		var out, errb bytes.Buffer
+		code := run(context.Background(), panicClient{}, []string{"publish", "--dir", "d", "--tag", tag, "--commit", "c"},
+			func(k string) string { return env[k] }, &out, &errb)
+		if code != 1 || !strings.Contains(errb.String(), "expected a v0.1.0 release candidate tag") {
+			t.Errorf("tag %q: exit %d, stderr %q", tag, code, errb.String())
+		}
+	}
+}
+
+func TestMainRejectsExtraArgsAndHelp(t *testing.T) {
+	for _, args := range [][]string{{"checksums", "--dir", "d", "extra"}, {"publish", "--dir", "d", "--tag", "t", "--commit", "c", "extra"}} {
+		code, _, stderr := runMain(t, map[string]string{"GITHUB_REPOSITORY": "o/r"}, args...)
+		if code != 1 || !strings.Contains(stderr, `unexpected argument "extra"`) {
+			t.Errorf("args %q: exit %d, stderr %q", args, code, stderr)
+		}
+	}
+	for _, args := range [][]string{{"-h"}, {"--help"}, {"publish", "-h"}, {"checksums", "--help"}} {
+		code, stdout, _ := runMain(t, nil, args...)
+		if code != 0 || !strings.Contains(stdout, "usage: releasegate") {
+			t.Errorf("args %q: exit %d, stdout %q", args, code, stdout)
+		}
 	}
 }

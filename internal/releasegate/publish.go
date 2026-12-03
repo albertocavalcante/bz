@@ -186,7 +186,8 @@ func compareAssets(local []string, uploaded []Asset) error {
 	if slices.Equal(local, got) {
 		return nil
 	}
-	return fmt.Errorf("uploaded assets differ from the local files\n%s", diffLines(local, got))
+	return fmt.Errorf("uploaded assets differ from the local files: expected %d assets, got %d\n%s",
+		len(local), len(got), diffLines(local, got))
 }
 
 // diffLines lists lines only in want with "-" and lines only in got with "+".

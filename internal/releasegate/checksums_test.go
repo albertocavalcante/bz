@@ -1,6 +1,7 @@
 package releasegate
 
 import (
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
@@ -74,5 +75,14 @@ func TestVerifyChecksumsReportsEveryProblem(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+}
+
+func TestVerifyChecksumsIgnoresNonRegularEntries(t *testing.T) {
+	m := releaseFS()
+	m["link"] = &fstest.MapFile{Mode: fs.ModeSymlink | 0o777, Data: []byte("bz-linux-amd64.tar.gz")}
+	m["subdir/file"] = &fstest.MapFile{Data: []byte("x")}
+	if _, err := VerifyChecksums(m); err != nil {
+		t.Errorf("symlinks and directories must not count as files, as with find -type f: %v", err)
 	}
 }

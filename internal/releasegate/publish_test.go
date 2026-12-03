@@ -77,7 +77,7 @@ func newFake() *fakeClient {
 	}
 }
 
-func run(f *fakeClient, dry bool) (string, error) {
+func publishFake(f *fakeClient, dry bool) (string, error) {
 	var out bytes.Buffer
 	err := Publish(context.Background(), f, f.fsys, PublishOptions{
 		Dir: "release", Repo: testRepo, Tag: testTag, Commit: testCommit, DryRun: dry, Out: &out,
@@ -137,6 +137,12 @@ func TestPublish(t *testing.T) {
 			},
 			"-bz-darwin-amd64.tar.gz\tuploaded\tsha256:",
 			[]string{"ListReleases", "TagCommit", createCall, "ListReleases", "ListAssets"}},
+		{"duplicate remote asset",
+			func(f *fakeClient) {
+				f.assets = func(m fstest.MapFS) []Asset { a := goodAssets(m); return append(a, a[0]) }
+			},
+			"expected 11 assets, got 12",
+			[]string{"ListReleases", "TagCommit", createCall, "ListReleases", "ListAssets"}},
 		{"extra remote asset",
 			func(f *fakeClient) {
 				f.assets = func(m fstest.MapFS) []Asset {
@@ -166,7 +172,7 @@ func TestPublish(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake()
 			tc.setup(f)
-			out, err := run(f, false)
+			out, err := publishFake(f, false)
 			switch {
 			case tc.wantErr == "" && err != nil:
 				t.Fatalf("error: %v", err)
@@ -185,7 +191,7 @@ func TestPublish(t *testing.T) {
 
 func TestPublishDryRunMakesNoCalls(t *testing.T) {
 	f := newFake()
-	out, err := run(f, true)
+	out, err := publishFake(f, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +208,7 @@ func TestPublishDryRunMakesNoCalls(t *testing.T) {
 func TestPublishDryRunChecksLocalFiles(t *testing.T) {
 	f := newFake()
 	delete(f.fsys, checksumsFile)
-	if _, err := run(f, true); err == nil {
+	if _, err := publishFake(f, true); err == nil {
 		t.Fatal("want error for missing checksums.txt")
 	}
 }
