@@ -14,45 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    runs-on: ubuntu-24.04
-    name: Detect changes
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      # code=false only when every changed file is documentation (docs/** or
-      # *.md) outside .github/. Anything else, or any failure to compute the
-      # diff, runs the full pipeline.
-      - name: Classify changed files
-        id: diff
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          code=true
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]] &&
-            git fetch --no-tags --depth=1 origin "$BASE" &&
-            files=$(git diff --name-only "$BASE" HEAD) && [[ -n "$files" ]]; then
-            code=false
-            while IFS= read -r f; do
-              case "$f" in
-                .github/*) code=true ;;
-                docs/* | *.md) ;;
-                *) code=true ;;
-              esac
-            done <<<"$files"
-            echo "$files"
-          fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
-
   build:
     strategy:
       fail-fast: false
@@ -64,8 +25,6 @@ jobs:
             name: darwin-arm64
 
     runs-on: ${{ matrix.os }}
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     name: Build (${{ matrix.name }})
     timeout-minutes: 15
     permissions:
@@ -95,8 +54,6 @@ jobs:
 
   lint:
     runs-on: ubuntu-24.04
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     name: Lint (Go)
     timeout-minutes: 15
     permissions:
@@ -136,8 +93,6 @@ jobs:
 
   govulncheck:
     runs-on: ubuntu-24.04
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     name: Vulnerability Check
     timeout-minutes: 10
     permissions:
@@ -159,8 +114,6 @@ jobs:
 
   actions-lint:
     runs-on: ubuntu-24.04
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     name: Lint (Actions)
     timeout-minutes: 10
     permissions:
@@ -189,7 +142,7 @@ jobs:
     name: CI result
     timeout-minutes: 5
     if: always()
-    needs: [changes, build, lint, dprint, govulncheck, actions-lint]
+    needs: [build, lint, dprint, govulncheck, actions-lint]
     permissions:
       contents: read
 
