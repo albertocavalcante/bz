@@ -7,8 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// --limit and --depth take 0 (no limit) or more; --paths takes shortest or
-// all; -n and --all are gone and name their replacements.
+// --limit and --depth take 0 (no limit) or more; --paths takes shortest or all.
 func TestLimitFlags_Errors(t *testing.T) {
 	tests := []struct {
 		path, extra, flag, want string
@@ -19,8 +18,6 @@ func TestLimitFlags_Errors(t *testing.T) {
 		{"mod why", "x", "--limit=-1", `invalid --limit "-1": want 0 (all) or more`},
 		{"mod why", "x", "--paths=longest", `invalid --paths "longest": want shortest or all`},
 		{"mod graph", "", "--depth=-1", `invalid --depth "-1": want 0 (no limit) or more`},
-		{"mod search", "x", "-n", "unknown shorthand flag: 'n' in -n\nhelp: use -L (--limit)"},
-		{"mod why", "x", "--all", "unknown flag: --all\nhelp: use --paths=all"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path+" "+tt.flag, func(t *testing.T) {

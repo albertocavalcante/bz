@@ -81,9 +81,6 @@ func TestLicenses_FlagErrors(t *testing.T) {
 			"Error: invalid --allow \"\": want at least one license identifier\nhelp: for example --allow=MIT,Apache-2.0\n"},
 		{"empty allow beside a deny", []string{"--allow=", "--deny=GPL-3.0-only"},
 			"Error: invalid --allow \"\": want at least one license identifier\nhelp: for example --allow=MIT,Apache-2.0\n"},
-		{"summary", []string{"--summary"},
-			"Error: unknown flag: --summary\n" +
-				"help: the summary already ends the text output, and is the \"summary\" field with --format=json\n" + usage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

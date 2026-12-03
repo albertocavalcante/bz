@@ -10,7 +10,6 @@ bz cache download | --all | bool | false | Download ALL modules from registry (w
 bz cache download | --format | text|json | text | Output format | 
 bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --format | text|json | text | Output format | 
-bz cache | --short-version-removed -v | bool | false | removed | hidden
 bz doctor | --format | text|json | text | Output format | 
 bz doctor | --run-bazel | bool | false | Also run "bazel --version". This runs the Bazel this checkout selects: Bazelisk may download it, and a packaged launcher runs the workspace's tools/bazel. Not allowed in offline mode | 
 bz init | --force | bool | false | Overwrite existing MODULE.bazel | 
@@ -51,9 +50,7 @@ bz mod why | --dev-dependencies | include|exclude | include | Whether your modul
 bz mod why | --format | text|json | text | Output format | 
 bz mod why | --limit -L | int | 100 | Maximum number of paths for each selected version; 0 lists all, which can take long on large graphs | 
 bz mod why | --paths | shortest|all | shortest | Which paths to list: the shortest ones, or every path (as bazel mod all_paths) | 
-bz mod | --short-version-removed -v | bool | false | removed | hidden
 bz registry ping | --format | text|json | text | Output format | 
-bz registry | --short-version-removed -v | bool | false | removed | hidden
 bz sbom | --allow-yanked-versions | stringArray | [] | Yanked versions to allow, as comma-separated <module name>@<version> or all; repeatable. Maps to Bazel's --allow_yanked_versions; BZLMOD_ALLOW_YANKED_VERSIONS is read too (default: none) | 
 bz sbom | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz sbom | --dev-dependencies | include|exclude | exclude | Whether your module's dev_dependency modules are listed (an SBOM lists what ships; a plain bazel build resolves them too). Listed dev modules are not marked as such | 
@@ -61,10 +58,6 @@ bz sbom | --format | spdx|cyclonedx | spdx | SBOM format: spdx (SPDX 2.3 JSON) o
 bz sbom | --output | string |  | Output file path (default: stdout) | 
 bz version | --format | text|json | text | Output format | 
 bz | --color | auto|always|never | auto | When to color output; auto colors a terminal unless NO_COLOR is set | 
-bz | --no-color | bool | false | removed | hidden
 bz | --offline | bool |  | Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files | 
-bz | --prefer-offline | bool | false | removed | hidden
-bz | --quiet -q | bool | false | removed | hidden
 bz | --registry | string |  | Registry to read modules from: an https:// or http:// URL, a file:// URL or an absolute path; beats BZ_REGISTRY and [network] registry in config files (default https://bcr.bazel.build). Maps to Bazel's --registry, which can repeat; bz takes one | 
-bz | --short-version-removed -v | bool | false | removed | hidden
 bz | --version | bool | false | Print version information | 

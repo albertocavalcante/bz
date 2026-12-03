@@ -449,19 +449,6 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 	assert.Zero(t, transport.requests.Load())
 }
 
-// The removed flag and its hint are the same wherever it is written.
-func TestRun_RemovedPreferOfflineFlagHasAHint(t *testing.T) {
-	const want = "Error: unknown flag: --prefer-offline\n" +
-		"help: --prefer-offline was removed; pass --offline=false to allow the network when offline mode is set elsewhere\n" +
-		"Run 'bz mod list --help' for usage.\n"
-	for _, args := range [][]string{{"--prefer-offline", "mod", "list"}, {"mod", "list", "--prefer-offline"}} {
-		stdout, stderr, code := runCLI(t, args...)
-		assert.Equal(t, 1, code, args)
-		assert.Empty(t, stdout)
-		assert.Equal(t, want, stderr, args)
-	}
-}
-
 // Completion honours offline mode: neither the flag nor the variable lets it
 // reach the registry.
 func TestComplete_RespectsOfflineMode(t *testing.T) {

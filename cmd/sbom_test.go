@@ -1466,17 +1466,3 @@ func TestSBOMCmd_YankedVersions(t *testing.T) {
 	_, _, err = run("spdx", "lib")
 	require.EqualError(t, err, "parsing command line flag --allow-yanked-versions=lib failed, module versions must be of the form '<module name>@<version>'")
 }
-
-func TestSBOMCmd_IncludeTransitiveRemoved(t *testing.T) {
-	for _, arg := range []string{"--include-transitive", "--include-transitive=false"} {
-		t.Run(arg, func(t *testing.T) {
-			stdout, stderr, code := runCLI(t, "sbom", arg)
-
-			assert.Equal(t, 1, code)
-			assert.Empty(t, stdout)
-			assert.Equal(t, "Error: unknown flag: "+strings.SplitN(arg, "=", 2)[0]+
-				"\nhelp: --include-transitive was removed: an SBOM always lists the full resolved graph\n"+
-				"Run 'bz sbom --help' for usage.\n", stderr)
-		})
-	}
-}

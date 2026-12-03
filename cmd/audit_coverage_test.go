@@ -68,7 +68,7 @@ func auditProject(t *testing.T, content string) {
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
-	for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
+	for _, k := range []string{"BZ_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS"} {
 		t.Setenv(k, "")
 	}
 }

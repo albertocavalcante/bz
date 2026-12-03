@@ -30,10 +30,3 @@ func TestRunTUICommand_ErrorPropagation(t *testing.T) {
 
 	assert.ErrorIs(t, runTUICommand(tuiCmd, []string{}), interactiveErr)
 }
-
-func TestTUIHeadlessIsRemoved(t *testing.T) {
-	_, stderr, code := runCLI(t, "tui", "--headless")
-
-	assert.Equal(t, 1, code)
-	assert.Equal(t, "Error: unknown flag: --headless\nhelp: use bz mod list (with --format=json for scripts)\nRun 'bz tui --help' for usage.\n", stderr)
-}

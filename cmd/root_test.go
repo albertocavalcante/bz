@@ -208,7 +208,6 @@ func TestRootCmd_HelpShowsOfflineFlags(t *testing.T) {
 
 	// All new flags should appear in the help output
 	assert.Contains(t, helpOutput, "--offline", "Help should mention --offline flag")
-	assert.NotContains(t, helpOutput, "prefer-offline", "the removed flag stays out of help")
 	assert.Contains(t, helpOutput, "--registry", "Help should mention --registry flag")
 	assert.Contains(t, helpOutput, "Air-gapped use", "Help should mention air-gapped usage")
 }

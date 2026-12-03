@@ -52,7 +52,7 @@ func syncEnv(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, ".cache"))
-	for _, k := range []string{"BZ_OFFLINE", "BZ_PREFER_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS", "BZ_CACHE_DIR"} {
+	for _, k := range []string{"BZ_OFFLINE", "BZ_REGISTRY", "BZ_DISABLE_COMMANDS", "BZ_CACHE_DIR"} {
 		t.Setenv(k, "")
 	}
 	cli.ResetCachedConfig()
@@ -110,10 +110,6 @@ func TestModSync_RemovedAndConflictingFlags(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"--workflow", []string{"--workflow", "mirror"}, "Error: unknown flag: --workflow\nhelp: pass the workflow name as an argument: bz mod sync <name>" + usage},
-		{"-w", []string{"-w", "mirror"}, "Error: unknown shorthand flag: 'w' in -w\nhelp: pass the workflow name as an argument: bz mod sync <name>" + usage},
-		{"--config", []string{"--config", cfg, "mirror"}, "Error: unknown flag: --config\nhelp: renamed to --file (-f)" + usage},
-		{"-c", []string{"-c", cfg, "mirror"}, "Error: unknown shorthand flag: 'c' in -c\nhelp: renamed to --file (-f)" + usage},
 		{"no workflow", []string{"-f", cfg}, "Error: workflow name is required\nhelp: bz mod sync <workflow>; bz mod sync --list shows the workflows\n"},
 		{"empty workflow", []string{"-f", cfg, ""}, "Error: workflow name is required\nhelp: bz mod sync <workflow>; bz mod sync --list shows the workflows\n"},
 		{"list with a name", []string{"-f", cfg, "--list", "mirror"}, listClash},

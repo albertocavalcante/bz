@@ -13,38 +13,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
-// Every command that had --json rejects it and points at --format=json.
-// mod search never had --json, but its --format includes json, so the hint
-// applies there too.
-func TestFormat_JSONFlagGivesHint(t *testing.T) {
-	for _, path := range []string{
-		"audit",
-		"cache clear",
-		"cache download",
-		"cache stats",
-		"cache verify",
-		"doctor",
-		"mod graph",
-		"mod info",
-		"mod licenses",
-		"mod list",
-		"mod outdated",
-		"mod search",
-		"mod stats",
-		"mod why",
-		"registry ping",
-		"version",
-	} {
-		t.Run(path, func(t *testing.T) {
-			stdout, stderr, code := runCLI(t, append(strings.Fields(path), "--json")...)
-
-			assert.Equal(t, 1, code)
-			assert.Empty(t, stdout)
-			assert.Equal(t, "Error: unknown flag: --json\nhelp: use --format=json\nRun 'bz "+path+" --help' for usage.\n", stderr)
-		})
-	}
-}
-
 func TestFormat_InvalidValues(t *testing.T) {
 	tests := []struct {
 		args []string
