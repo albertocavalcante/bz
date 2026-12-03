@@ -21,8 +21,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             name: linux-amd64
+            cover: -coverprofile=coverage.out
           - os: macos-15
             name: darwin-arm64
+            cover: ""
 
     runs-on: ${{ matrix.os }}
     name: Build (${{ matrix.name }})
@@ -43,7 +45,7 @@ jobs:
         run: go build -v ./...
 
       - name: Test
-        run: go tool -modfile=tools.go.mod gotestsum --format pkgname-and-test-fails -- -race -coverprofile=coverage.out ./...
+        run: go tool -modfile=tools.go.mod gotestsum --format pkgname-and-test-fails -- -race ${{ matrix.cover }} ./...
 
       - name: Upload coverage
         if: matrix.name == 'linux-amd64'
@@ -134,6 +136,17 @@ jobs:
 
       - name: Run ghalint
         run: go tool -modfile=tools.go.mod ghalint run -c tools/lint/ghalint.yaml
+
+      - name: Check action pins
+        run: go tool -modfile=tools.go.mod pinact run --check -c tools/lint/pinact.yaml
+
+      # Annotations only: advanced-security would need security-events: write.
+      - name: Audit workflows (zizmor)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          version: "1.33.1"
 
   # The one check to require: skipped jobs count as success, failures and
   # cancellations do not.

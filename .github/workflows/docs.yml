@@ -41,8 +41,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # Keep in sync with "packageManager" in docs/package.json.
-          bun-version: "1.4.5"
+          bun-version-file: docs/package.json
 
       - name: Install dependencies
         working-directory: docs
@@ -55,7 +54,6 @@ jobs:
       - name: Upload artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-
         with:
           path: docs/dist
 
