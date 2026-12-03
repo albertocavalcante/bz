@@ -1,3 +1,8 @@
+# Release flow: verify (tag, ancestry, tests, govulncheck) -> build (one
+# archive per matrix target) -> release (checksums, provenance, draft upload,
+# asset verification, publish as a prerelease). The logic lives in Go, not
+# here: tools/releasegate (internal/releasegate) validates the tag, writes
+# checksums and publishes; tools/dist (internal/dist) builds the archives.
 name: Release
 
 on:
@@ -24,19 +29,18 @@ jobs:
       contents: read
 
     steps:
-      - name: Validate release tag
-        shell: bash
-        run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v0\.1\.0-rc\.[123456789][0123456789]*$ ]]; then
-            printf 'Expected a v0.1.0 release candidate tag such as v0.1.0-rc.1, got %s\n' "$GITHUB_REF_NAME" >&2
-            exit 1
-          fi
-
       # Full history, so the tagged commit can be checked against main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: ./.github/actions/setup-go
+
+      - name: Validate release tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: go run ./tools/releasegate tag "$TAG"
 
       - name: Check that the tag is on main
         shell: bash
@@ -50,15 +54,6 @@ jobs:
             printf 'help: delete the tag and tag a commit that has landed on main\n' >&2
             exit 1
           fi
-
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools.go.sum
 
       - name: Test
         run: go tool -modfile=tools.go.mod gotestsum --format pkgname-and-test-fails -- -race ./...
@@ -105,61 +100,18 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
+      - uses: ./.github/actions/setup-go
 
-      - name: Get version
-        id: version
+      - name: Build archive
         shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Build (Unix)
-        if: runner.os != 'Windows'
         env:
+          TAG: ${{ github.ref_name }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-          VERSION: ${{ steps.version.outputs.version }}
-          TARGET: ${{ matrix.name }}
-        run: |
-          COMMIT="${GITHUB_SHA::7}"
-          DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          LDFLAGS="-s -w \
-            -X github.com/albertocavalcante/bz/cmd.version=${VERSION} \
-            -X github.com/albertocavalcante/bz/cmd.commit=${COMMIT} \
-            -X github.com/albertocavalcante/bz/cmd.date=${DATE}"
-          go build -ldflags "$LDFLAGS" -o bz .
-          mkdir -p dist
-          tar -czvf "dist/bz-${TARGET}.tar.gz" bz
-          cd dist
-          shasum -a 256 "bz-${TARGET}.tar.gz" > "bz-${TARGET}.tar.gz.sha256"
-
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-          VERSION: ${{ steps.version.outputs.version }}
-          TARGET: ${{ matrix.name }}
-        shell: pwsh
-        run: |
-          $commit = $env:GITHUB_SHA.Substring(0, 7)
-          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          $ldflags = "-s -w -X github.com/albertocavalcante/bz/cmd.version=$env:VERSION -X github.com/albertocavalcante/bz/cmd.commit=$commit -X github.com/albertocavalcante/bz/cmd.date=$date"
-          go build -ldflags "$ldflags" -o bz.exe .
-          New-Item -ItemType Directory -Force -Path dist
-          $name = "bz-$($env:TARGET).zip"
-          Compress-Archive -Path bz.exe -DestinationPath "dist/$name"
-          $hash = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower()
-          "$hash  $name" | Out-File -Encoding ASCII "dist/$name.sha256"
+        run: go run ./tools/dist build --goos "$GOOS" --goarch "$GOARCH" --version "${TAG#v}" --commit "$GITHUB_SHA"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-
         with:
           name: binary-${{ matrix.name }}
           path: dist/bz-${{ matrix.name }}.*
@@ -193,25 +145,10 @@ jobs:
           find artifacts -type f \( -name "*.tar.gz" -o -name "*.zip" -o -name "*.sha256" \) -exec cp {} release/ \;
           ls -la release/
 
-      # Combined checksums of the archives. The Windows runner writes CRLF
-      # line endings, so normalise before verifying.
+      - uses: ./.github/actions/setup-go
+
       - name: Generate checksums
-        working-directory: release
-        shell: bash
-        env:
-          LC_ALL: C
-        run: |
-          archives=(bz-darwin-amd64.tar.gz bz-darwin-arm64.tar.gz bz-linux-amd64.tar.gz bz-linux-arm64.tar.gz bz-windows-amd64.zip)
-          for archive in "${archives[@]}"; do
-            test -s "$archive"
-            test -s "$archive.sha256"
-            expected=$(sha256sum "$archive")
-            tr -d '\r' < "$archive.sha256" | diff -u <(printf '%s\n' "$expected") -
-          done
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq "$((2 * ${#archives[@]}))"
-          cat ./*.sha256 | tr -d '\r' | sort -k2 > checksums.txt
-          cat checksums.txt
-          sha256sum --check --strict checksums.txt | diff -u <(printf '%s: OK\n' "${archives[@]}") -
+        run: go run ./tools/releasegate checksums --dir release
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -220,56 +157,8 @@ jobs:
             release/*.tar.gz
             release/*.zip
 
-      - name: Verify draft assets and publish prerelease
-        working-directory: release
-        shell: bash
+      - name: Publish prerelease
         env:
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LC_ALL: C
-        run: |
-          list_releases_for_tag() {
-            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
-              jq --slurp --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)]'
-          }
-
-          verify_tag_commit() {
-            local actual
-            actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq '.sha')
-            if [[ "$actual" != "$expected_commit" ]]; then
-              printf 'Tag %s does not point to built commit %s\n' "$GITHUB_REF_NAME" "$expected_commit" >&2
-              return 1
-            fi
-          }
-
-          existing=$(list_releases_for_tag)
-          if ! jq -e 'length == 0' <<< "$existing" > /dev/null; then
-            printf 'A release or draft already exists for %s. See the release recovery instructions.\n' "$GITHUB_REF_NAME" >&2
-            exit 1
-          fi
-          expected_commit=$(git rev-parse HEAD)
-          verify_tag_commit
-
-          files=(*.tar.gz *.zip *.sha256 checksums.txt)
-          test "${#files[@]}" -eq 11
-          draft_url=$(gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
-            --draft --prerelease --verify-tag --latest=false --generate-notes)
-          printf 'Uploaded draft %s\n' "$draft_url"
-          draft_id=$(list_releases_for_tag | jq -er --arg url "$draft_url" '
-            if length == 1 and .[0].draft and .[0].prerelease and .[0].html_url == $url
-            then .[0].id
-            else error("Expected exactly one newly created prerelease draft")
-            end')
-
-          expected=$(
-            for file in "${files[@]}"; do
-              checksum=$(sha256sum "$file")
-              printf '%s\tuploaded\tsha256:%s\n' "$file" "${checksum%% *}"
-            done | sort
-          )
-          uploaded=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$draft_id/assets" \
-            --jq '.[] | [.name, .state, .digest] | @tsv' | sort)
-          diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$uploaded")
-          verify_tag_commit
-
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft_id" \
-            -F draft=false -F prerelease=true -f make_latest=false --jq '.html_url'
+        run: go run ./tools/releasegate publish --dir release --tag "$TAG" --commit "$GITHUB_SHA"
