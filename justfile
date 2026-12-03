@@ -65,17 +65,22 @@ lint-fix:
 fmt:
     go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.toml --fix
 
-# Check formatting (CI)
-fmt-check:
-    go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.toml
-
-# Lint GitHub Actions
+# Lint GitHub Actions (actionlint also runs shellcheck on run: scripts)
 lint-actions:
-    actionlint
+    go tool -modfile=tools.go.mod actionlint
+    go tool -modfile=tools.go.mod ghalint run -c tools/lint/ghalint.yaml
+
+# Scan for called vulnerabilities (pinned govulncheck)
+vuln:
+    go tool -modfile=tools.go.mod govulncheck ./...
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Dependencies
 # ─────────────────────────────────────────────────────────────────────────────
+
+# Fail if go.mod or tools.go.mod is not tidy
+tidy-check:
+    tools/ci/tidy-check.sh
 
 # Tidy dependencies
 tidy:
@@ -198,7 +203,15 @@ watch:
     watchexec -e go -r -- just build
 
 # Run all checks (CI simulation)
-check: fmt-check lint test
+check: lint test
+
+# Run what CI runs, on this machine's OS only
+ci: tidy-check build-all lint vuln lint-actions test-sum-race
+    dprint check
+
+# Compile every package without writing the binary
+build-all:
+    go build ./...
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Open in Browser / Editor
