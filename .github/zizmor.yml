@@ -4,8 +4,3 @@ rules:
   self-repository:
     ignore:
       - ci.yml
-  # release.yml enables the Go module cache while publishing. Remove this
-  # entry when release.yml sets `cache: false`.
-  cache-poisoning:
-    ignore:
-      - release.yml
