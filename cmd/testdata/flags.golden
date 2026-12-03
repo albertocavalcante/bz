@@ -41,12 +41,11 @@ bz mod search | --limit -L | int | 20 | Maximum number of results; 0 lists all (
 bz mod stats | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz mod stats | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 
 bz mod stats | --format | text|json | text | Output format | 
-bz mod sync | --config -c | string |  | Path to config file (default: bz.star) | 
 bz mod sync | --dry-run -n | bool | false | Show what would be synced without making changes | 
-bz mod sync | --list -l | bool | false | List available workflows | 
+bz mod sync | --file -f | string |  | Starlark file that defines the workflows (default: ./bz.star, then ./.bz/config.star, then ~/.config/bz/config.star) | 
+bz mod sync | --list -l | bool | false | List the workflows and run none; takes no workflow name, --dry-run or --modules | 
 bz mod sync | --modules -m | stringSlice | [] | Override modules to sync (comma-separated) | 
 bz mod sync | --verbose -v | bool | false | Print detailed progress | 
-bz mod sync | --workflow -w | string |  | Workflow name to run (alternative to the positional argument) | 
 bz mod update | --dry-run -n | bool | false | Show what would be updated without making changes | 
 bz mod why | --bazel-version | string |  | Bazel release whose built-in module dependencies take part in resolution (default: the release Bazelisk selects: USE_BAZEL_VERSION, then the nearest .bazeliskrc or ~/.bazeliskrc, then .bazelversion) | 
 bz mod why | --dev-dependencies | include|exclude | include | Whether your module's dev_dependency modules take part in resolution; exclude is Bazel's --ignore_dev_dependency | 

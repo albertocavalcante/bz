@@ -29,6 +29,10 @@ var removedFlags = map[removedFlag]string{
 	{"mod search", "--verbose"}:              "use --details",
 	{"mod search", "-v"}:                     "use --details",
 	{"mod search", "-n"}:                     "use -L (--limit)",
+	{"mod sync", "--workflow"}:               syncWorkflowRemoved,
+	{"mod sync", "-w"}:                       syncWorkflowRemoved,
+	{"mod sync", "--config"}:                 "renamed to --file (-f)",
+	{"mod sync", "-c"}:                       "renamed to --file (-f)",
 	{"mod why", "--all"}:                     "use --paths=all",
 	{"audit", "--fix"}:                       `"Fixed In" is always shown now; for upgrade commands use --suggest-fixes with --ecosystem`,
 	{"cache clear", "--force"}:               "use --yes (-y)",
@@ -39,6 +43,8 @@ var removedFlags = map[removedFlag]string{
 	{"cache stats", "--cache-dir"}:           cacheDirRemoved,
 	{"cache verify", "--cache-dir"}:          cacheDirRemoved,
 }
+
+const syncWorkflowRemoved = "pass the workflow name as an argument: bz mod sync <name>"
 
 const cacheDirRemoved = "--cache-dir was removed; set BZ_CACHE_DIR or [cache] dir in your user config (bz cache stats shows the directory in use)"
 

@@ -49,7 +49,7 @@ func TestOfflineRegistryCommandsDoNotSendRequests(t *testing.T) {
 			// The published guide uses an HTTP origin.
 			updated := strings.Replace(string(content), "bcr = registry.file(", "bcr = registry.http(", 1)
 			require.NoError(t, os.WriteFile(config, []byte(updated), 0o644))
-			return []string{"mod", "sync", "-c", config, "mirror"}
+			return []string{"mod", "sync", "-f", config, "mirror"}
 		}},
 		{"mod sync HTTP destination", func(t *testing.T) []string {
 			origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
@@ -62,7 +62,7 @@ func TestOfflineRegistryCommandsDoNotSendRequests(t *testing.T) {
 				"mirror = registry.http_put("+quote(server.URL)+")", 1)
 			require.NotEqual(t, string(content), updated)
 			require.NoError(t, os.WriteFile(config, []byte(updated), 0o644))
-			return []string{"mod", "sync", "-c", config, "mirror"}
+			return []string{"mod", "sync", "-f", config, "mirror"}
 		}},
 	} {
 		for _, mode := range []string{"flag", "environment", "project config"} {
@@ -133,8 +133,8 @@ func TestOfflineLocalRegistryCommands(t *testing.T) {
 		{"--offline", "mod", "why", "fixture", "--registry", origin},
 		{"--offline", "mod", "info", "fixture", "--registry", origin},
 		{"--offline", "cache", "download", "--registry", origin, "fixture@1.0.0"},
-		{"--offline", "mod", "sync", "-c", config, "mirror"},
-		{"--offline", "mod", "sync", "-c", config, "--list"},
+		{"--offline", "mod", "sync", "-f", config, "mirror"},
+		{"--offline", "mod", "sync", "-f", config, "--list"},
 	} {
 		stdout, stderr, code := runCLI(t, args...)
 		assert.Equal(t, 0, code, "args=%v stdout=%q stderr=%q", args, stdout, stderr)

@@ -67,13 +67,13 @@ func fixtureOrigin(t *testing.T) string {
 	})
 }
 
-func TestModSync_GuideFlowWithWorkflowFlag(t *testing.T) {
-	for _, form := range [][]string{{"--workflow", "mirror"}, {"-w", "mirror"}, {"mirror"}, {"-w", "mirror", "mirror"}} {
-		t.Run(strings.Join(form, " "), func(t *testing.T) {
+func TestModSync_GuideFlowWithFileFlag(t *testing.T) {
+	for _, fileFlag := range []string{"-f", "--file"} {
+		t.Run(fileFlag, func(t *testing.T) {
 			syncEnv(t)
 			cfg, dest := writeSyncConfig(t, fixtureOrigin(t), `"rules_go", "bazel_skylib"`, "")
 
-			args := append([]string{"mod", "sync", "-c", cfg}, form...)
+			args := []string{"mod", "sync", fileFlag, cfg, "mirror"}
 			stdout, stderr, code := runCLI(t, args...)
 			if code != 0 {
 				t.Fatalf("exit code = %d\nstdout=%s\nstderr=%s", code, stdout, stderr)
@@ -100,22 +100,39 @@ func TestModSync_GuideFlowWithWorkflowFlag(t *testing.T) {
 	}
 }
 
-func TestModSync_WorkflowNameConflict(t *testing.T) {
+func TestModSync_RemovedAndConflictingFlags(t *testing.T) {
 	syncEnv(t)
 	cfg, _ := writeSyncConfig(t, fixtureOrigin(t), `"rules_go"`, "")
-	_, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror", "other")
-	if code == 0 {
-		t.Fatal("exit code = 0, want non-zero")
-	}
-	if !strings.Contains(stderr, "conflicting workflow names") {
-		t.Errorf("stderr = %q", stderr)
+	const usage = "\nRun 'bz mod sync --help' for usage.\n"
+	const listClash = "Error: --list prints the workflows and runs none, so it takes no workflow name, --dry-run or --modules\nhelp: drop --list to run a workflow\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"--workflow", []string{"--workflow", "mirror"}, "Error: unknown flag: --workflow\nhelp: pass the workflow name as an argument: bz mod sync <name>" + usage},
+		{"-w", []string{"-w", "mirror"}, "Error: unknown shorthand flag: 'w' in -w\nhelp: pass the workflow name as an argument: bz mod sync <name>" + usage},
+		{"--config", []string{"--config", cfg, "mirror"}, "Error: unknown flag: --config\nhelp: renamed to --file (-f)" + usage},
+		{"-c", []string{"-c", cfg, "mirror"}, "Error: unknown shorthand flag: 'c' in -c\nhelp: renamed to --file (-f)" + usage},
+		{"no workflow", []string{"-f", cfg}, "Error: workflow name is required\nhelp: bz mod sync <workflow>; bz mod sync --list shows the workflows\n"},
+		{"empty workflow", []string{"-f", cfg, ""}, "Error: workflow name is required\nhelp: bz mod sync <workflow>; bz mod sync --list shows the workflows\n"},
+		{"list with a name", []string{"-f", cfg, "--list", "mirror"}, listClash},
+		{"list with --dry-run", []string{"-f", cfg, "--list", "--dry-run"}, listClash},
+		{"list with --modules", []string{"-f", cfg, "--list", "--modules", "rules_go"}, listClash},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, append([]string{"mod", "sync"}, tc.args...)...)
+			if code != 1 || stdout != "" || stderr != tc.want {
+				t.Errorf("code=%d stdout=%q stderr=%q\nwant %q", code, stdout, stderr, tc.want)
+			}
+		})
 	}
 }
 
 func TestModSync_ShorthandsDryRunAndModules(t *testing.T) {
 	syncEnv(t)
 	cfg, dest := writeSyncConfig(t, fixtureOrigin(t), `"rules_go", "bazel_skylib"`, "")
-	stdout, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "-w", "mirror", "-n", "-m", "bazel_skylib")
+	stdout, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror", "-n", "-m", "bazel_skylib")
 	if code != 0 {
 		t.Fatalf("exit code = %d stdout=%s stderr=%s", code, stdout, stderr)
 	}
@@ -130,7 +147,7 @@ func TestModSync_ShorthandsDryRunAndModules(t *testing.T) {
 func TestModSync_FailureExitsNonZeroWithSingleSummary(t *testing.T) {
 	syncEnv(t)
 	cfg, _ := writeSyncConfig(t, fixtureOrigin(t), `"rules_go", "no_such_module"`, "")
-	stdout, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "-w", "mirror")
+	stdout, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror")
 	if code == 0 {
 		t.Fatalf("exit code = 0, want non-zero\nstdout=%s\nstderr=%s", stdout, stderr)
 	}
@@ -159,17 +176,17 @@ sync.workflow(
 )
 `)
 
-	stdout, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--list")
+	stdout, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "--list")
 	if code != 0 || !strings.Contains(stdout, "recent") || !strings.Contains(stdout, "mirror") {
 		t.Fatalf("--list: code=%d stdout=%s stderr=%s", code, stdout, stderr)
 	}
 
-	if _, stderr, code = runCLI(t, "mod", "sync", "-c", cfg, "-w", "mirror"); code != 0 {
+	if _, stderr, code = runCLI(t, "mod", "sync", "-f", cfg, "mirror"); code != 0 {
 		t.Fatalf("unrelated workflow failed: code=%d stderr=%s", code, stderr)
 	}
 
 	_ = os.RemoveAll(dest)
-	_, stderr, code = runCLI(t, "mod", "sync", "-c", cfg, "-w", "recent")
+	_, stderr, code = runCLI(t, "mod", "sync", "-f", cfg, "recent")
 	if code == 0 {
 		t.Fatal("exit code = 0, want non-zero")
 	}
@@ -187,7 +204,7 @@ sync.workflow(
 func TestModSync_UnknownWorkflowListsAvailable(t *testing.T) {
 	syncEnv(t)
 	cfg, _ := writeSyncConfig(t, fixtureOrigin(t), `"rules_go"`, "")
-	_, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "-w", "nope")
+	_, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "nope")
 	if code == 0 || !strings.Contains(stderr, `workflow "nope" not found (available: mirror)`) {
 		t.Errorf("code=%d stderr=%q", code, stderr)
 	}
@@ -215,7 +232,7 @@ func TestModSync_HTTPToFileRegistry(t *testing.T) {
 	}
 	run := func() {
 		t.Helper()
-		out, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror")
+		out, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror")
 		if code != 0 {
 			t.Fatalf("sync: %d %s %s", code, out, stderr)
 		}
@@ -257,7 +274,7 @@ func TestModSync_HTTPToFileRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	versionReads.Store(0)
-	out, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror", "--dry-run")
+	out, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror", "--dry-run")
 	if code != 0 || versionReads.Load() != 0 {
 		t.Fatalf("incomplete core preview: %d %s %s; origin version reads = %d", code, out, stderr, versionReads.Load())
 	}
@@ -275,7 +292,7 @@ func TestModSync_HTTPToFileRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	versionReads.Store(0)
-	out, stderr, code = runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror", "--dry-run")
+	out, stderr, code = runCLI(t, "mod", "sync", "-f", cfg, "mirror", "--dry-run")
 	if code != 0 || versionReads.Load() != 0 {
 		t.Fatalf("preview: %d %s %s; origin version reads = %d", code, out, stderr, versionReads.Load())
 	}
@@ -292,7 +309,7 @@ func TestModSync_HTTPToFileRegistry(t *testing.T) {
 func TestModSync_DryRunDoesNotCreateFileDestination(t *testing.T) {
 	syncEnv(t)
 	cfg, dest := writeSyncConfig(t, fixtureOrigin(t), `"rules_go"`, "")
-	out, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror", "--dry-run")
+	out, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror", "--dry-run")
 	if code != 0 {
 		t.Fatalf("sync: %d %s %s", code, out, stderr)
 	}
@@ -311,7 +328,7 @@ func TestModSync_PreviewMixedAndApply(t *testing.T) {
 	cfg, dest := writeSyncConfig(t, fixtureOrigin(t), `"rules_go", "bazel_skylib"`, "")
 	run := func(extra ...string) string {
 		t.Helper()
-		args := append([]string{"mod", "sync", "-c", cfg, "--workflow", "mirror"}, extra...)
+		args := append([]string{"mod", "sync", "-f", cfg, "mirror"}, extra...)
 		out, stderr, code := runCLI(t, args...)
 		if code != 0 {
 			t.Fatalf("sync: %d %s %s", code, out, stderr)
@@ -371,7 +388,7 @@ func TestModSync_PreviewMixedAndApply(t *testing.T) {
 func TestModSync_PreviewDuplicateModules(t *testing.T) {
 	syncEnv(t)
 	cfg, dest := writeSyncConfig(t, fixtureOrigin(t), `"bazel_skylib", "bazel_skylib"`, "")
-	out, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "--workflow", "mirror", "--dry-run")
+	out, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror", "--dry-run")
 	if code != 0 {
 		t.Fatalf("sync: %d %s %s", code, out, stderr)
 	}
@@ -408,7 +425,7 @@ sync.workflow(
 		t.Fatal(err)
 	}
 
-	_, stderr, code := runCLI(t, "mod", "sync", "-c", cfg, "-w", "mirror")
+	_, stderr, code := runCLI(t, "mod", "sync", "-f", cfg, "mirror")
 	head := func(version string) string {
 		return "  - rules_go@" + version + ": inspect destination: HEAD " + server.URL + "/reg/rules_go/" + version +
 			"/MODULE.bazel: redirected (HTTP 307) to http://elsewhere.example/reg/rules_go/" + version + "/MODULE.bazel\n"

@@ -19,40 +19,6 @@ import (
 	"github.com/albertocavalcante/bz/internal/modsync"
 )
 
-func TestResolveWorkflowName(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		flag    string
-		flagSet bool
-		args    []string
-		want    string
-		wantErr bool
-	}{
-		{name: "flag only", flag: "mirror", flagSet: true, want: "mirror"},
-		{name: "positional only", args: []string{"mirror"}, want: "mirror"},
-		{name: "both agree", flag: "mirror", flagSet: true, args: []string{"mirror"}, want: "mirror"},
-		{name: "both differ", flag: "a", flagSet: true, args: []string{"b"}, wantErr: true},
-		{name: "neither", wantErr: true},
-		{name: "empty flag", flag: "", flagSet: true, wantErr: true},
-		{name: "empty flag with positional", flag: "", flagSet: true, args: []string{"x"}, wantErr: true},
-		{name: "empty positional", args: []string{""}, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := resolveWorkflowName(tt.flag, tt.flagSet, tt.args)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestWriteFailures(t *testing.T) {
 	t.Parallel()
 	const advice = "\nnote: bz does not follow redirects when publishing\nhelp: point registry.http_put(url = ...) at it"
@@ -129,8 +95,8 @@ func TestSyncList_EscapesWorkflowTextFromTheConfig(t *testing.T) {
 `), 0o644))
 	var out bytes.Buffer
 	syncCmd.SetOut(&out)
-	syncList, syncConfig = true, cfg
-	t.Cleanup(func() { syncCmd.SetOut(os.Stdout); syncList, syncConfig = false, "" })
+	syncList, syncFile = true, cfg
+	t.Cleanup(func() { syncCmd.SetOut(os.Stdout); syncList, syncFile = false, "" })
 
 	require.NoError(t, syncCmd.RunE(syncCmd, nil))
 
@@ -147,12 +113,12 @@ func TestSync_EnvIsReadOnlyForNamesTheUserConfigAllows(t *testing.T) {
 )
 `), 0o644))
 	t.Setenv("BZ_TEST_SUFFIX", "1")
-	syncList, syncConfig = true, cfg
+	syncList, syncFile = true, cfg
 	var out bytes.Buffer
 	syncCmd.SetOut(&out)
 	t.Cleanup(func() {
 		syncCmd.SetOut(os.Stdout)
-		syncList, syncConfig = false, ""
+		syncList, syncFile = false, ""
 		cli.ResetCachedConfig()
 	})
 	userFile := cli.UserConfigPath()
@@ -187,8 +153,8 @@ func TestSync_BearerTokenEnvNameIsRefusedBeforeAnyRequest_EvenOnDryRun(t *testin
     modules = ["a"],
 )
 `), 0o644))
-	syncConfig, syncDryRun = cfg, true
-	t.Cleanup(func() { syncConfig, syncDryRun = "", false; cli.ResetCachedConfig() })
+	syncFile, syncDryRun = cfg, true
+	t.Cleanup(func() { syncFile, syncDryRun = "", false; cli.ResetCachedConfig() })
 	cli.ResetCachedConfig()
 
 	err := syncCmd.RunE(syncCmd, []string{"w"})
