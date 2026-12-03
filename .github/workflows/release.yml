@@ -122,18 +122,20 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.name }}
         run: |
           COMMIT="${GITHUB_SHA::7}"
           DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           LDFLAGS="-s -w \
-            -X github.com/albertocavalcante/bz/cmd.version=${{ steps.version.outputs.version }} \
+            -X github.com/albertocavalcante/bz/cmd.version=${VERSION} \
             -X github.com/albertocavalcante/bz/cmd.commit=${COMMIT} \
             -X github.com/albertocavalcante/bz/cmd.date=${DATE}"
           go build -ldflags "$LDFLAGS" -o bz .
           mkdir -p dist
-          tar -czvf dist/bz-${{ matrix.name }}.tar.gz bz
+          tar -czvf "dist/bz-${TARGET}.tar.gz" bz
           cd dist
-          shasum -a 256 bz-${{ matrix.name }}.tar.gz > bz-${{ matrix.name }}.tar.gz.sha256
+          shasum -a 256 "bz-${TARGET}.tar.gz" > "bz-${TARGET}.tar.gz.sha256"
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -141,16 +143,19 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.name }}
         shell: pwsh
         run: |
-          $commit = "${{ github.sha }}".Substring(0, 7)
+          $commit = $env:GITHUB_SHA.Substring(0, 7)
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          $ldflags = "-s -w -X github.com/albertocavalcante/bz/cmd.version=${{ steps.version.outputs.version }} -X github.com/albertocavalcante/bz/cmd.commit=$commit -X github.com/albertocavalcante/bz/cmd.date=$date"
+          $ldflags = "-s -w -X github.com/albertocavalcante/bz/cmd.version=$env:VERSION -X github.com/albertocavalcante/bz/cmd.commit=$commit -X github.com/albertocavalcante/bz/cmd.date=$date"
           go build -ldflags "$ldflags" -o bz.exe .
           New-Item -ItemType Directory -Force -Path dist
-          Compress-Archive -Path bz.exe -DestinationPath dist/bz-${{ matrix.name }}.zip
-          $hash = (Get-FileHash -Algorithm SHA256 dist/bz-${{ matrix.name }}.zip).Hash.ToLower()
-          "$hash  bz-${{ matrix.name }}.zip" | Out-File -Encoding ASCII dist/bz-${{ matrix.name }}.zip.sha256
+          $name = "bz-$($env:TARGET).zip"
+          Compress-Archive -Path bz.exe -DestinationPath "dist/$name"
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ASCII "dist/$name.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
