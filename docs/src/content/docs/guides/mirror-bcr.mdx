@@ -57,7 +57,7 @@ This guide shows you how to create a local mirror of the [Bazel Central Registry
 2. **Run the sync**
 
    ```bash
-   bz mod sync --workflow mirror
+   bz mod sync mirror
    ```
 
 3. **Check the mirrored version**
@@ -95,7 +95,7 @@ This guide shows you how to create a local mirror of the [Bazel Central Registry
 
    ```bash
    # Run daily at 2 AM
-   0 2 * * * cd /path/to/project && bz mod sync --workflow mirror
+   0 2 * * * cd /path/to/project && bz mod sync mirror
    ```
 </Steps>
 
@@ -220,7 +220,7 @@ If Bazel can't find a module:
 
 3. Run sync again with verbose output:
    ```bash
-   bz mod sync --workflow mirror --verbose
+   bz mod sync mirror --verbose
    ```
 
 ### Stale Mirror
@@ -229,8 +229,8 @@ If your mirror is out of date:
 
 ```bash
 # Check what would be updated
-bz mod sync --workflow mirror --dry-run
+bz mod sync mirror --dry-run
 
 # Run the sync
-bz mod sync --workflow mirror
+bz mod sync mirror
 ```

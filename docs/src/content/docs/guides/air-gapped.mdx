@@ -232,7 +232,7 @@ sync.workflow(
 Run the sync:
 
 ```bash
-bz mod sync --config bz-export.star export
+bz mod sync export --file bz-export.star
 ```
 
 <Aside type="caution">
@@ -335,7 +335,7 @@ When you need to add new modules or update versions:
 1. **On connected machine:** Update your module list and run sync
 
    ```bash
-   bz mod sync --config bz-export.star export
+   bz mod sync export --file bz-export.star
    ```
 
 2. **Transfer only changes:** Use rsync for incremental updates

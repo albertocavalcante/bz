@@ -10,23 +10,23 @@ Sync Bazel modules from a source registry to a destination according to workflow
 ## Synopsis
 
 ```bash
-bz mod sync [workflow-name] [flags]
+bz mod sync <workflow> [flags]
+bz mod sync --list [flags]
 ```
 
 ## Description
 
 The `sync` command reads workflow definitions from a Starlark configuration file and syncs modules from the origin registry to the destination. It supports multiple destination types including local filesystems, HTTP servers, and git repositories.
 
-The workflow name can be given with `--workflow`/`-w` or as a positional argument (`bz mod sync mirror`). If both are given they must match.
+The workflow name is a positional argument (`bz mod sync mirror`). `--list` prints the workflows and runs none, so it takes no workflow name, `--dry-run` or `--modules`; combining them is an error.
 
 ## Flags
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--workflow` | `-w` | Workflow name to execute (required unless `--list` or given positionally) |
-| `--config` | `-c` | Config file path (default: `bz.star`) |
+| `--file` | `-f` | Starlark file that defines the workflows (default: `./bz.star`, then `./.bz/config.star`, then `~/.config/bz/config.star`) |
 | `--dry-run` | `-n` | Show what would be synced without writing |
-| `--list` | `-l` | List available workflows |
+| `--list` | `-l` | List the workflows and run none |
 | `--modules` | `-m` | Override workflow modules (comma-separated) |
 | `--verbose` | `-v` | Enable verbose output |
 
@@ -49,7 +49,7 @@ Available workflows:
 ### Run a Workflow
 
 ```bash
-bz mod sync --workflow dev
+bz mod sync dev
 ```
 
 Output:
@@ -67,7 +67,7 @@ Sync complete:
 Preview planned version additions and repairs with `--dry-run`.
 
 ```bash
-bz mod sync --workflow production --dry-run   # or: -n
+bz mod sync production --dry-run   # or: -n
 ```
 
 `Versions planned` counts additions and repairs found by inspecting the destination. `Versions written` stays at zero. When publishing to a filesystem mirror, sync also validates source files and attachments and reconciles the catalog.
@@ -77,7 +77,7 @@ A dry run does not publish to the configured destination. File destinations open
 ### Custom Config File
 
 ```bash
-bz mod sync --workflow dev --config /path/to/custom.star
+bz mod sync dev --file /path/to/custom.star
 ```
 
 ### Override Modules
@@ -85,13 +85,13 @@ bz mod sync --workflow dev --config /path/to/custom.star
 Sync only specific modules, ignoring the workflow's module list:
 
 ```bash
-bz mod sync --workflow dev --modules rules_go,gazelle   # or: -m
+bz mod sync dev --modules rules_go,gazelle   # or: -m
 ```
 
 ### Verbose Output
 
 ```bash
-bz mod sync --workflow dev --verbose
+bz mod sync dev --verbose
 ```
 
 Verbose mode logs each version that is synced or skipped as it is processed.

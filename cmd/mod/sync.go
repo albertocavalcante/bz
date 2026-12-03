@@ -16,27 +16,26 @@ import (
 )
 
 var syncCmd = &cobra.Command{
-	Use:   "sync [workflow-name]",
+	Use:   "sync <workflow>",
 	Short: "Sync modules from source to destination registry",
 	Long: `Sync modules from a source registry to a destination based on a workflow
 defined in bz.star configuration.
 
 Examples:
   # Run the "mirror-essential" workflow
-  bz mod sync --workflow mirror-essential
-  bz mod sync -w mirror-essential
-
-  # The workflow name may also be given as a positional argument
   bz mod sync mirror-essential
 
   # Dry run to see what would be synced
-  bz mod sync -w mirror-essential --dry-run
+  bz mod sync mirror-essential --dry-run
 
-  # List available workflows
+  # List available workflows (runs none)
   bz mod sync --list
 
   # Override modules to sync
-  bz mod sync -w mirror-essential --modules rules_go,rules_python
+  bz mod sync mirror-essential --modules rules_go,rules_python
+
+  # Read the workflows from another file
+  bz mod sync mirror-essential --file ci/bz.star
 `,
 	Args: cmdutil.AtMostOne("workflow"),
 	RunE: runSync,
@@ -47,23 +46,28 @@ var (
 	syncVerbose bool
 	syncList    bool
 	syncModules []string
-	syncConfig  string
-
-	syncWorkflowFlag string
+	syncFile    string
 )
 
 func configureSyncCmd() {
 	syncCmd.Flags().BoolVarP(&syncDryRun, "dry-run", "n", false, "Show what would be synced without making changes")
 	syncCmd.Flags().BoolVarP(&syncVerbose, "verbose", "v", false, "Print detailed progress")
-	syncCmd.Flags().BoolVarP(&syncList, "list", "l", false, "List available workflows")
+	syncCmd.Flags().BoolVarP(&syncList, "list", "l", false, "List the workflows and run none; takes no workflow name, --dry-run or --modules")
 	syncCmd.Flags().StringSliceVarP(&syncModules, "modules", "m", nil, "Override modules to sync (comma-separated)")
-	syncCmd.Flags().StringVarP(&syncWorkflowFlag, "workflow", "w", "", "Workflow name to run (alternative to the positional argument)")
-	syncCmd.Flags().StringVarP(&syncConfig, "config", "c", "", "Path to config file (default: bz.star)")
+	syncCmd.Flags().StringVarP(&syncFile, "file", "f", "", "Starlark file that defines the workflows (default: ./bz.star, then ./.bz/config.star, then ~/.config/bz/config.star)")
 
 	Cmd.AddCommand(syncCmd)
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
+	if syncList {
+		if err := checkListAlone(cmd, args); err != nil {
+			return err
+		}
+	} else if len(args) == 0 || args[0] == "" {
+		return errWorkflowRequired
+	}
+
 	// Load config
 	envPolicy, err := cli.StarlarkEnvPolicy()
 	if err != nil {
@@ -72,8 +76,8 @@ func runSync(cmd *cobra.Command, args []string) error {
 	loader := config.NewLoader().WithEnvPolicy(envPolicy)
 	var cfg *config.Config
 
-	if syncConfig != "" {
-		cfg, err = loader.Load(syncConfig)
+	if syncFile != "" {
+		cfg, err = loader.Load(syncFile)
 	} else {
 		cfg, err = loader.LoadDefault()
 	}
@@ -105,10 +109,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	workflowName, err := resolveWorkflowName(syncWorkflowFlag, cmd.Flags().Changed("workflow"), args)
-	if err != nil {
-		return err
-	}
+	workflowName := args[0]
 	if workflow := svc.GetWorkflow(workflowName); workflow != nil &&
 		(workflow.Origin.Type != "file" || workflow.Destination.Type != "file") {
 		if err := cli.CheckOfflineAllowed("mod sync"); err != nil {
@@ -214,27 +215,15 @@ func writeFailures(w io.Writer, errs []error) {
 	}
 }
 
-// resolveWorkflowName combines the --workflow flag with the optional
-// positional argument. Giving both is allowed only when they agree; an
-// explicitly empty name from either source is an error.
-func resolveWorkflowName(flagValue string, flagSet bool, args []string) (string, error) {
-	var names []string
-	if flagSet {
-		names = append(names, flagValue)
+// checkListAlone rejects the inputs --list would silently ignore.
+func checkListAlone(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 || cmd.Flags().Changed("dry-run") || cmd.Flags().Changed("modules") {
+		return errListAlone
 	}
-	names = append(names, args...)
-	if len(names) == 0 || names[0] == "" {
-		return "", errWorkflowRequired
-	}
-	for _, n := range names[1:] {
-		if n == "" {
-			return "", errWorkflowRequired
-		}
-		if n != names[0] {
-			return "", fmt.Errorf("conflicting workflow names: --workflow %q and positional %q", names[0], n)
-		}
-	}
-	return names[0], nil
+	return nil
 }
 
-var errWorkflowRequired = errors.New("workflow name is required (use --workflow NAME, or --list to see available workflows)")
+var (
+	errWorkflowRequired = errors.New("workflow name is required\nhelp: bz mod sync <workflow>; bz mod sync --list shows the workflows")
+	errListAlone        = errors.New("--list prints the workflows and runs none, so it takes no workflow name, --dry-run or --modules\nhelp: drop --list to run a workflow")
+)

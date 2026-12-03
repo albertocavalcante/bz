@@ -317,10 +317,9 @@ bz mod sync --list                     # list available workflows
 
 | Flag | Description |
 |------|-------------|
-| `-w`, `--workflow` | Workflow name to run (alternative to the positional argument) |
-| `-c`, `--config` | Path to config file (default: `bz.star`) |
+| `-f`, `--file` | Starlark file that defines the workflows (default: `./bz.star`, then `./.bz/config.star`, then `~/.config/bz/config.star`) |
 | `-n`, `--dry-run` | Show what would be synced without making changes |
-| `-l`, `--list` | List available workflows |
+| `-l`, `--list` | List the workflows and run none; takes no workflow name, `--dry-run` or `--modules` |
 | `-m`, `--modules` | Override modules to sync (comma-separated) |
 | `-v`, `--verbose` | Print detailed progress |
 

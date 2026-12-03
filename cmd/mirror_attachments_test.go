@@ -58,7 +58,7 @@ sync.workflow(
 )
 `, server.URL, destination)
 	require.NoError(t, os.WriteFile(config, []byte(starlark), 0o644))
-	args := []string{"mod", "sync", "--workflow", "mirror", "--config", config}
+	args := []string{"mod", "sync", "mirror", "--file", config}
 	moduleDir := filepath.Join(destination, "modules", "fixture")
 	versionDir := filepath.Join(moduleDir, "1.0")
 

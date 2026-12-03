@@ -33,10 +33,10 @@ bz primarily uses Starlark configuration (`bz.star`) for sync workflows, which p
 
 ### Where does bz look for the config file?
 
-By default, bz looks for `bz.star`, then `.bz/config.star`, in the current directory, then `~/.config/bz/config.star`. Use `--config` to specify a different path:
+By default, bz looks for `bz.star`, then `.bz/config.star`, in the current directory, then `~/.config/bz/config.star`. Use `--file` (`-f`) to specify a different path:
 
 ```bash
-bz mod sync --config /path/to/config.star --workflow myworkflow
+bz mod sync myworkflow --file /path/to/config.star
 ```
 
 ## Registries
@@ -85,7 +85,7 @@ bz skips a version only when the destination already has all of its files. A ver
 Yes. Either list them in your workflow configuration or use `--modules`:
 
 ```bash
-bz mod sync --workflow dev --modules rules_go,gazelle
+bz mod sync dev --modules rules_go,gazelle
 ```
 
 ## Troubleshooting
@@ -127,11 +127,11 @@ bz mod search <module-name>   # only on a registry that can list its modules; no
 Use verbose mode:
 
 ```bash
-bz mod sync --workflow dev --verbose
+bz mod sync dev --verbose
 ```
 
 Or do a dry run first:
 
 ```bash
-bz mod sync --workflow dev --dry-run
+bz mod sync dev --dry-run
 ```
