@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,8 +17,15 @@ import (
 )
 
 type licensesRun struct {
-	json, check, summary, allowUnknown bool
-	allow, deny                        string
+	json, check, allowUnknown bool
+	allow, deny               string
+}
+
+func splitPolicy(list string) []string {
+	if list == "" {
+		return nil
+	}
+	return strings.Split(list, ",")
 }
 
 // runLicensesCmd executes `mod licenses` against a registry built from modules
@@ -43,12 +51,12 @@ func runLicensesCmd(t *testing.T, modules map[string]testutil.TestModule, mutate
 	if o.json {
 		licensesFormat = cmdutil.FormatJSON
 	}
-	licensesCheck, licensesSummary, licensesAllowUnknown = o.check, o.summary, o.allowUnknown
-	licensesAllow, licensesDeny = o.allow, o.deny
+	licensesCheck, licensesAllowUnknown = o.check, o.allowUnknown
+	licensesAllow, licensesDeny = splitPolicy(o.allow), splitPolicy(o.deny)
 	t.Cleanup(func() {
 		cli.Global.Registry = oldRegistry
-		licensesFormat, licensesCheck, licensesSummary, licensesAllowUnknown = "text", false, false, false
-		licensesAllow, licensesDeny = "", ""
+		licensesFormat, licensesCheck, licensesAllowUnknown = "text", false, false
+		licensesAllow, licensesDeny = nil, nil
 		licensesCmd.SetOut(os.Stdout)
 		licensesCmd.SetErr(os.Stderr)
 	})
@@ -180,17 +188,13 @@ func TestLicensesCmd_NonStringLicenseIsUnchecked(t *testing.T) {
 	assert.Equal(t, "source.json: license is not a string", got.Modules[0].Error)
 }
 
-func TestLicensesCmd_JSONComposesWithSummaryAndCheck(t *testing.T) {
+func TestLicensesCmd_JSONIsAlwaysFullAndComposesWithCheck(t *testing.T) {
 	mods := map[string]testutil.TestModule{
 		"a": {Versions: []string{"1.0"}, License: "MIT"},
 		"b": {Versions: []string{"1.0"}, License: "GPL-3.0"},
 	}
 
-	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, summary: true})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0}`, stdout)
-
-	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, deny: "GPL-3.0"})
+	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, deny: "GPL-3.0"})
 	require.EqualError(t, err, "license policy violation: 1 of 2 modules failed the check\n  - b@1.0: \"GPL-3.0\" (denied by --deny)")
 	assert.JSONEq(t, `{
 		"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],
@@ -199,15 +203,14 @@ func TestLicensesCmd_JSONComposesWithSummaryAndCheck(t *testing.T) {
 		"check":{"passed":false,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
 	}`, stdout)
 
-	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, summary: true, allow: "MIT,GPL-3.0"})
+	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, allow: "MIT,GPL-3.0"})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
+	assert.JSONEq(t, `{"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
 }
 
 func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
 	for _, o := range []licensesRun{
 		{json: true},
-		{json: true, summary: true},
 		{json: true, check: true, deny: "GPL-3.0"},
 	} {
 		stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{}, nil, o)
@@ -215,8 +218,6 @@ func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
 		switch {
 		case o.check:
 			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0,"check":{"passed":true,"total":0,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
-		case o.summary:
-			assert.JSONEq(t, `{"summary":{},"unchecked":0,"overridden":0}`, stdout)
 		default:
 			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0}`, stdout)
 		}
@@ -230,10 +231,6 @@ func TestLicensesCmd_TerminalEscapesInLicenseAreQuoted(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Module  Version  License\n------  -------  -------\n"+
 		"m       1.0      \"MIT\\x1b[31m\"\n\nSummary: 1 \"MIT\\x1b[31m\"\n", stdout)
-
-	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{summary: true})
-	require.NoError(t, err)
-	assert.Equal(t, "License        Count\n-------        -----\n\"MIT\\x1b[31m\"  1\n", stdout)
 }
 
 func TestLicensesCmd_NoAssertionAndUnknownValuesAreUnknown(t *testing.T) {
@@ -268,7 +265,7 @@ func TestLicensesCmd_NoneIsItsOwnStatusAndNeverAccepted(t *testing.T) {
 	for _, o := range []licensesRun{
 		{check: true, deny: "GPL-3.0-only"},
 		{check: true, deny: "GPL-3.0-only", allowUnknown: true},
-		{check: true, allow: "NONE", allowUnknown: true},
+		{check: true, allow: "MIT", allowUnknown: true},
 	} {
 		_, _, err = runLicensesCmd(t, mods, nil, o)
 		require.EqualError(t, err, want)
