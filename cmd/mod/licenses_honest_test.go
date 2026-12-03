@@ -17,8 +17,8 @@ import (
 )
 
 type licensesRun struct {
-	json, check, allowUnknown bool
-	allow, deny               string
+	json, allowUnknown bool
+	allow, deny        string
 }
 
 func splitPolicy(list string) []string {
@@ -51,11 +51,11 @@ func runLicensesCmd(t *testing.T, modules map[string]testutil.TestModule, mutate
 	if o.json {
 		licensesFormat = cmdutil.FormatJSON
 	}
-	licensesCheck, licensesAllowUnknown = o.check, o.allowUnknown
+	licensesAllowUnknown = o.allowUnknown
 	licensesAllow, licensesDeny = splitPolicy(o.allow), splitPolicy(o.deny)
 	t.Cleanup(func() {
 		cli.Global.Registry = oldRegistry
-		licensesFormat, licensesCheck, licensesAllowUnknown = "text", false, false
+		licensesFormat, licensesAllowUnknown = "text", false
 		licensesAllow, licensesDeny = nil, nil
 		licensesCmd.SetOut(os.Stdout)
 		licensesCmd.SetErr(os.Stderr)
@@ -93,7 +93,7 @@ func TestLicensesCmd_CheckEvaluatesOnlySingleIdentifiers(t *testing.T) {
 		t.Run(tt.license, func(t *testing.T) {
 			_, _, err := runLicensesCmd(t,
 				map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: tt.license}},
-				nil, licensesRun{check: true, allow: tt.allow, deny: tt.deny})
+				nil, licensesRun{allow: tt.allow, deny: tt.deny})
 			if tt.want == "" {
 				require.NoError(t, err)
 				return
@@ -109,11 +109,11 @@ func TestLicensesCmd_UnknownFailsCheckUnlessAccepted(t *testing.T) {
 		"nolicen": {Versions: []string{"1.0"}},
 	}
 
-	_, _, err := runLicensesCmd(t, mods, nil, licensesRun{check: true, deny: "GPL-3.0"})
+	_, _, err := runLicensesCmd(t, mods, nil, licensesRun{deny: "GPL-3.0"})
 	require.EqualError(t, err, "license policy violation: 1 of 2 modules failed the check\n"+
 		"  - nolicen@1.0: \"Unknown\" (license unknown; pass --allow-unknown to accept)")
 
-	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{check: true, deny: "GPL-3.0", allowUnknown: true})
+	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{deny: "GPL-3.0", allowUnknown: true})
 	require.NoError(t, err)
 	assert.Equal(t, "\u2713 1 of 2 module licenses satisfy the policy; 1 Unknown accepted by --allow-unknown\n", stdout)
 }
@@ -121,7 +121,7 @@ func TestLicensesCmd_UnknownFailsCheckUnlessAccepted(t *testing.T) {
 func TestLicensesCmd_AllUnknownAcceptedIsNotReportedAsSatisfied(t *testing.T) {
 	stdout, _, err := runLicensesCmd(t,
 		map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}}}, nil,
-		licensesRun{check: true, deny: "GPL-3.0", allowUnknown: true})
+		licensesRun{deny: "GPL-3.0", allowUnknown: true})
 	require.NoError(t, err)
 	assert.Equal(t, "No licenses were evaluated: all 1 modules are Unknown (accepted by --allow-unknown)\n", stdout)
 }
@@ -161,7 +161,7 @@ func TestLicensesCmd_LookupFailureIsUncheckedNotUnknown(t *testing.T) {
 	})
 
 	t.Run("check fails even with allow-unknown", func(t *testing.T) {
-		stdout, _, err := runLicensesCmd(t, mods, damage, licensesRun{check: true, allow: "MIT", allowUnknown: true})
+		stdout, _, err := runLicensesCmd(t, mods, damage, licensesRun{allow: "MIT", allowUnknown: true})
 		require.EqualError(t, err, "license policy violation: 1 of 3 modules failed the check\n"+
 			"  - broken@1.0: license lookup failed: fetch source.json: version not found")
 		assert.Empty(t, stdout)
@@ -194,7 +194,7 @@ func TestLicensesCmd_JSONIsAlwaysFullAndComposesWithCheck(t *testing.T) {
 		"b": {Versions: []string{"1.0"}, License: "GPL-3.0"},
 	}
 
-	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, deny: "GPL-3.0"})
+	stdout, _, err := runLicensesCmd(t, mods, nil, licensesRun{json: true, deny: "GPL-3.0"})
 	require.EqualError(t, err, "license policy violation: 1 of 2 modules failed the check\n  - b@1.0: \"GPL-3.0\" (denied by --deny)")
 	assert.JSONEq(t, `{
 		"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],
@@ -203,7 +203,7 @@ func TestLicensesCmd_JSONIsAlwaysFullAndComposesWithCheck(t *testing.T) {
 		"check":{"passed":false,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[{"name":"b","version":"1.0","license":"GPL-3.0","reason":"denied by --deny"}]}
 	}`, stdout)
 
-	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, check: true, allow: "MIT,GPL-3.0"})
+	stdout, _, err = runLicensesCmd(t, mods, nil, licensesRun{json: true, allow: "MIT,GPL-3.0"})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"modules":[{"name":"a","version":"1.0","license":"MIT"},{"name":"b","version":"1.0","license":"GPL-3.0"}],"summary":{"MIT":1,"GPL-3.0":1},"unchecked":0,"overridden":0,"check":{"passed":true,"total":2,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
 }
@@ -211,12 +211,12 @@ func TestLicensesCmd_JSONIsAlwaysFullAndComposesWithCheck(t *testing.T) {
 func TestLicensesCmd_EmptyWorkspaceJSONHasTheSameShape(t *testing.T) {
 	for _, o := range []licensesRun{
 		{json: true},
-		{json: true, check: true, deny: "GPL-3.0"},
+		{json: true, deny: "GPL-3.0"},
 	} {
 		stdout, _, err := runLicensesCmd(t, map[string]testutil.TestModule{}, nil, o)
 		require.NoError(t, err)
 		switch {
-		case o.check:
+		case o.deny != "":
 			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0,"check":{"passed":true,"total":0,"unknown_accepted":0,"overridden_accepted":0,"violations":[]}}`, stdout)
 		default:
 			assert.JSONEq(t, `{"modules":[],"summary":{},"unchecked":0,"overridden":0}`, stdout)
@@ -237,7 +237,7 @@ func TestLicensesCmd_NoAssertionAndUnknownValuesAreUnknown(t *testing.T) {
 	for _, value := range []string{"NOASSERTION", "unknown"} {
 		t.Run(value, func(t *testing.T) {
 			_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: value}}, nil,
-				licensesRun{check: true, deny: "GPL-3.0-only"})
+				licensesRun{deny: "GPL-3.0-only"})
 			require.EqualError(t, err, "license policy violation: 1 of 1 modules failed the check\n"+
 				"  - m@1.0: \"Unknown\" (license unknown; pass --allow-unknown to accept)")
 		})
@@ -246,11 +246,11 @@ func TestLicensesCmd_NoAssertionAndUnknownValuesAreUnknown(t *testing.T) {
 
 func TestLicensesCmd_DeprecatedIDDoesNotMatchCurrentIDs(t *testing.T) {
 	_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "GPL-3.0-or-later"}}, nil,
-		licensesRun{check: true, deny: "GPL-3.0"})
+		licensesRun{deny: "GPL-3.0"})
 	require.NoError(t, err, "identifiers match exactly; the docs tell users to deny the current IDs")
 
 	_, _, err = runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "GPL-3.0-or-later"}}, nil,
-		licensesRun{check: true, deny: "GPL-3.0-only,GPL-3.0-or-later"})
+		licensesRun{deny: "GPL-3.0-only,GPL-3.0-or-later"})
 	require.EqualError(t, err, "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"GPL-3.0-or-later\" (denied by --deny)")
 }
 
@@ -263,9 +263,9 @@ func TestLicensesCmd_NoneIsItsOwnStatusAndNeverAccepted(t *testing.T) {
 
 	const want = "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"NONE\" (the module declares it has no license)"
 	for _, o := range []licensesRun{
-		{check: true, deny: "GPL-3.0-only"},
-		{check: true, deny: "GPL-3.0-only", allowUnknown: true},
-		{check: true, allow: "MIT", allowUnknown: true},
+		{deny: "GPL-3.0-only"},
+		{deny: "GPL-3.0-only", allowUnknown: true},
+		{allow: "MIT", allowUnknown: true},
 	} {
 		_, _, err = runLicensesCmd(t, mods, nil, o)
 		require.EqualError(t, err, want)
@@ -289,7 +289,7 @@ func TestLicensesCmd_UncheckedHelpSeparatesFetchFromMalformed(t *testing.T) {
 	require.EqualError(t, err, "could not check the license of 2 of 2 modules\n"+
 		"help: check --registry and your network connection, then retry; the registry's source.json is malformed for 1 of them; report it to the registry owner (see the unchecked list above)")
 
-	_, _, err = runLicensesCmd(t, mods, damage, licensesRun{check: true, allow: "MIT"})
+	_, _, err = runLicensesCmd(t, mods, damage, licensesRun{allow: "MIT"})
 	require.EqualError(t, err, "license policy violation: 2 of 2 modules failed the check\n"+
 		"  - bad@1.0: license data is malformed: source.json: license is not a string\n"+
 		"  - gone@1.0: license lookup failed: fetch source.json: version not found")
@@ -297,7 +297,7 @@ func TestLicensesCmd_UncheckedHelpSeparatesFetchFromMalformed(t *testing.T) {
 
 func TestLicensesCmd_LowercaseNoneIsStillNone(t *testing.T) {
 	_, _, err := runLicensesCmd(t, map[string]testutil.TestModule{"m": {Versions: []string{"1.0"}, License: "none"}}, nil,
-		licensesRun{check: true, deny: "GPL-3.0-only", allowUnknown: true})
+		licensesRun{deny: "GPL-3.0-only", allowUnknown: true})
 	require.EqualError(t, err, "license policy violation: 1 of 1 modules failed the check\n  - m@1.0: \"none\" (the module declares it has no license)")
 }
 

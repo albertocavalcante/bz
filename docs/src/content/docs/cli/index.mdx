@@ -564,9 +564,8 @@ bz mod licenses --allow=MIT,Apache-2.0
 | Flag | Description |
 |------|-------------|
 | `--format` | Output format: `text` (default) or `json` |
-| `--check` | Check licenses against the policy; implied by `--allow`, `--deny`, `--allow-unknown` and `--allow-overridden`. Alone it fails: it needs `--allow` or `--deny` |
-| `--allow` | License identifiers to allow, comma-separated or repeated |
-| `--deny` | License identifiers to deny, comma-separated or repeated |
+| `--allow` | License identifiers to allow, comma-separated or repeated; turns on the license check |
+| `--deny` | License identifiers to deny, comma-separated or repeated; turns on the license check |
 | `--allow-unknown` | Accept modules whose license is `Unknown`; applies to a license check, so it needs `--allow` or `--deny` |
 | `--allow-overridden` | Accept modules whose override takes them from outside the registry; applies to a license check, so it needs `--allow` or `--deny` |
 
@@ -580,8 +579,8 @@ carries the key.
 Three outcomes are kept apart: a module has a license; it is `Unknown` when its
 `source.json` has no license; or it is `unchecked` when `source.json` could not
 be fetched or parsed or its license is not a string. Any unchecked module makes
-the command exit 1, and `--check` fails on it even with `--allow-unknown`.
-`--check` also fails on `Unknown` unless `--allow-unknown` is given, and a pass
+the command exit 1, and the check fails on it even with `--allow-unknown`.
+The check also fails on `Unknown` unless `--allow-unknown` is given, and a pass
 says how many Unknown modules were accepted.
 
 `--allow` and `--deny` compare single license identifiers such as `MIT`
@@ -593,14 +592,14 @@ misspelling such as `GPLv3` matches nothing, so list every identifier you mean i
 evaluated ("not a single license identifier") and fails the check; there is no
 partial evaluation. `NOASSERTION` and `unknown` count as `Unknown`. `NONE`
 means the module declares no license: it is shown as `NONE` and always fails
-`--check`, even with `--allow-unknown`.
+the check, even with `--allow-unknown`.
 
 A module whose override takes it from somewhere other than the registry
 (`git_override`, `archive_override`, `local_path_override`, or an override that
 names a `registry`) is `overridden`: its `source.json` is not the module's
 source, so no license is read. It is listed apart (`overridden (<kind>)` in the
 table, `"override"` in JSON, counted in the top-level `overridden`), is neither
-checked nor unchecked, and does not make a plain listing fail. `--check` fails
+checked nor unchecked, and does not make a plain listing fail. The check fails
 on it with `overridden: source not from the registry`, even with
 `--allow-unknown`, because its license cannot be verified from the registry.
 `--allow-overridden` accepts such modules unchecked; the pass message and
@@ -614,7 +613,7 @@ full document, with `modules`, `summary`, `unchecked` and `overridden`; a check
 adds `check` with `passed`, `total`, `unknown_accepted` (Unknown modules let
 through by `--allow-unknown`), `overridden_accepted` (overridden modules let
 through by `--allow-overridden`) and `violations`. A failed check still prints the
-document and exits 1 with the error on stderr. In text mode `--check` prints
+document and exits 1 with the error on stderr. In text mode the check prints
 only the verdict.
 
 **Example output** (from a registry that carries `license`; against the Bazel
@@ -951,7 +950,7 @@ bz version --format=json
 | 0 | Success |
 | 1 | General error (command failed, invalid arguments, etc.) |
 
-Commands that perform checks (`audit`, `cache verify`, `mod licenses --check`) return non-zero exit codes when issues are found, making them suitable for CI/CD pipelines. `audit` also returns non-zero when it could not check every module.
+Commands that perform checks (`audit`, `cache verify`, `mod licenses --allow`/`--deny`) return non-zero exit codes when issues are found, making them suitable for CI/CD pipelines. `audit` also returns non-zero when it could not check every module.
 
 ---
 

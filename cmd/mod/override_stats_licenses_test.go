@@ -105,10 +105,10 @@ func TestLicenses_OverriddenRootDependenciesAreReportedApart(t *testing.T) {
 func TestLicenses_CheckFailsOnOverriddenModulesEvenWithAllowUnknown(t *testing.T) {
 	setupStatsLicensesOverrides(t)
 	licensesCmd.SetOut(&bytes.Buffer{})
-	licensesCheck, licensesAllow, licensesAllowUnknown = true, []string{"MIT", "Apache-2.0", "BSD-3-Clause"}, true
+	licensesAllow, licensesAllowUnknown = []string{"MIT", "Apache-2.0", "BSD-3-Clause"}, true
 	t.Cleanup(func() {
 		licensesCmd.SetOut(os.Stdout)
-		licensesCheck, licensesAllow, licensesAllowUnknown = false, nil, false
+		licensesAllow, licensesAllowUnknown = nil, false
 	})
 
 	err := licensesCmd.RunE(licensesCmd, nil)
@@ -122,10 +122,10 @@ func TestLicenses_AllowOverriddenAcceptsThemAndSaysHowMany(t *testing.T) {
 	setupStatsLicensesOverrides(t)
 	var buf bytes.Buffer
 	licensesCmd.SetOut(&buf)
-	licensesCheck, licensesAllow, licensesAllowOverridden = true, []string{"MIT", "Apache-2.0", "BSD-3-Clause"}, true
+	licensesAllow, licensesAllowOverridden = []string{"MIT", "Apache-2.0", "BSD-3-Clause"}, true
 	t.Cleanup(func() {
 		licensesCmd.SetOut(os.Stdout)
-		licensesCheck, licensesAllow, licensesAllowOverridden, licensesFormat = false, nil, false, "text"
+		licensesAllow, licensesAllowOverridden, licensesFormat = nil, false, "text"
 	})
 
 	require.NoError(t, licensesCmd.RunE(licensesCmd, nil))

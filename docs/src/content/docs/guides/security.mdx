@@ -209,7 +209,7 @@ The text output ends with a `Summary:` line, for example `Summary: 3 Apache-2.0,
 
 ### Policy Enforcement
 
-Enforce license policies with `--allow` or `--deny`, which turn on the check; `--check` alone fails because it has no policy. `--allow` and `--deny` take comma-separated or repeated values:
+Enforce license policies with `--allow` or `--deny`, which turn on the check. `--allow` and `--deny` take comma-separated or repeated values:
 
 <Tabs>
 <TabItem label="Deny List">
@@ -238,7 +238,7 @@ Error: license policy violation: 1 of 4 modules failed the check
 ```
 Exit code: 1
 
-`--allow` and `--deny` compare single license identifiers exactly (ignoring case); they cannot list `Unknown`, `NONE` or `NOASSERTION`, which are not licenses. bz does not validate values against the SPDX License List, so `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later` and a misspelling like `GPLv3` matches nothing: list every identifier you mean in `--deny`, current and deprecated, and prefer `--allow` for compliance gates. A compound value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not a single license identifier" instead of being guessed at. `NOASSERTION` and `unknown` count as `Unknown`; `NONE` means the module declares no license, is shown as `NONE`, and always fails `--check`, even with `--allow-unknown`.
+`--allow` and `--deny` compare single license identifiers exactly (ignoring case); they cannot list `Unknown`, `NONE` or `NOASSERTION`, which are not licenses. bz does not validate values against the SPDX License List, so `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later` and a misspelling like `GPLv3` matches nothing: list every identifier you mean in `--deny`, current and deprecated, and prefer `--allow` for compliance gates. A compound value such as `Apache-2.0 OR MIT` or `GPL-2.0+` fails the check as "not a single license identifier" instead of being guessed at. `NOASSERTION` and `unknown` count as `Unknown`; `NONE` means the module declares no license, is shown as `NONE`, and always fails the check, even with `--allow-unknown`.
 </TabItem>
 </Tabs>
 
