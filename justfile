@@ -18,14 +18,9 @@ default:
 build:
     go build -o bz .
 
-# Build with version info
+# Build the release archive for this machine into dist/, as the release workflow does
 build-release version="dev":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    commit="$(git rev-parse --short HEAD)"
-    date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    ldflags="-s -w -X github.com/albertocavalcante/bz/cmd.version={{version}} -X github.com/albertocavalcante/bz/cmd.commit=${commit} -X github.com/albertocavalcante/bz/cmd.date=${date}"
-    go build -ldflags "$ldflags" -o bz .
+    go run ./tools/dist build --goos "$(go env GOOS)" --goarch "$(go env GOARCH)" --version {{version}} --commit "$(git rev-parse HEAD)" --out dist
 
 # Run tests
 test:
