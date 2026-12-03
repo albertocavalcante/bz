@@ -169,10 +169,9 @@ func runLicenses(cmd *cobra.Command, args []string) error {
 		summary.Check = checkLicenses(licenses)
 	}
 
-	switch {
-	case licensesFormat == cmdutil.FormatJSON:
+	if licensesFormat == cmdutil.FormatJSON {
 		err = cmdutil.WriteJSON(out, LicensesOutput{Modules: licenses, LicensesSummary: summary})
-	default:
+	} else {
 		err = printLicensesText(out, licenses, summary)
 	}
 	if err != nil {
