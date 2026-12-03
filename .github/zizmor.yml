@@ -1,0 +1,11 @@
+rules:
+  # actionlint and pinact do not understand the `$/` self-repository syntax,
+  # so the local composite action keeps the `./` form.
+  self-repository:
+    ignore:
+      - ci.yml
+  # release.yml enables the Go module cache while publishing. Remove this
+  # entry when release.yml sets `cache: false`.
+  cache-poisoning:
+    ignore:
+      - release.yml

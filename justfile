@@ -64,6 +64,7 @@ fmt:
 lint-actions:
     go tool -modfile=tools.go.mod actionlint
     go tool -modfile=tools.go.mod ghalint run -c tools/lint/ghalint.yaml
+    go tool -modfile=tools.go.mod pinact run --check -c tools/lint/pinact.yaml
 
 # Scan for called vulnerabilities (pinned govulncheck)
 vuln:
