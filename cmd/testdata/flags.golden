@@ -8,7 +8,6 @@ bz cache clear | --format | text|json | text | Output format |
 bz cache clear | --yes -y | bool | false | Clear without asking for confirmation | 
 bz cache download | --all | bool | false | Download ALL modules from registry (warning: large) | 
 bz cache download | --format | text|json | text | Output format | 
-bz cache download | --registry | string |  | Registry URL to download from | 
 bz cache stats | --format | text|json | text | Output format | 
 bz cache verify | --format | text|json | text | Output format | 
 bz cache | --short-version-removed -v | bool | false | removed | hidden
@@ -54,7 +53,6 @@ bz mod why | --dev-dependencies | include|exclude | include | Whether your modul
 bz mod why | --format | text|json | text | Output format | 
 bz mod why | --limit -L | int | 100 | Maximum number of paths for each selected version; 0 lists all, which can take long on large graphs | 
 bz mod why | --paths | shortest|all | shortest | Which paths to list: the shortest ones, or every path (as bazel mod all_paths) | 
-bz mod | --registry | string |  | Registry URL (https://, http://, file://, or /path) | 
 bz mod | --short-version-removed -v | bool | false | removed | hidden
 bz registry ping | --format | text|json | text | Output format | 
 bz registry | --short-version-removed -v | bool | false | removed | hidden
@@ -69,6 +67,6 @@ bz | --no-color | bool | false | removed | hidden
 bz | --offline | bool |  | Use no network: read only bz's cache and local registries; --offline=false forces online, overriding BZ_OFFLINE and config files | 
 bz | --prefer-offline | bool | false | removed | hidden
 bz | --quiet -q | bool | false | removed | hidden
-bz | --registry | string |  | Override registry URL | 
+bz | --registry | string |  | Registry to read modules from: an https:// or http:// URL, a file:// URL or an absolute path; beats BZ_REGISTRY and [network] registry in config files (default https://bcr.bazel.build). Maps to Bazel's --registry, which can repeat; bz takes one | 
 bz | --short-version-removed -v | bool | false | removed | hidden
 bz | --version | bool | false | Print version information | 

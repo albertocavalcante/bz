@@ -62,7 +62,6 @@ func runDownloadCmd(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	downloadAll = false
 	downloadFormat = "text"
-	downloadRegistry = ""
 	cmd := resetDownloadCmd()
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)

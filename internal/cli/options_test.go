@@ -2,7 +2,6 @@ package cli
 
 import (
 	"io"
-	"os"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
@@ -130,73 +129,6 @@ func TestConfigureLipgloss_AutoIgnoresCLICOLOR(t *testing.T) {
 			} else {
 				assert.Equal(t, "test", styled)
 			}
-		})
-	}
-}
-
-func TestGetRegistry(t *testing.T) {
-	tests := []struct {
-		name     string
-		registry string
-		envVal   string
-		envSet   bool
-		expected string
-	}{
-		{
-			name:     "empty by default",
-			registry: "",
-			envSet:   false,
-			expected: "",
-		},
-		{
-			name:     "registry set via flag",
-			registry: "https://custom.registry.io",
-			envSet:   false,
-			expected: "https://custom.registry.io",
-		},
-		{
-			name:     "registry set via BZ_REGISTRY env var",
-			registry: "",
-			envVal:   "https://env.registry.io",
-			envSet:   true,
-			expected: "https://env.registry.io",
-		},
-		{
-			name:     "flag takes precedence over env",
-			registry: "https://flag.registry.io",
-			envVal:   "https://env.registry.io",
-			envSet:   true,
-			expected: "https://flag.registry.io",
-		},
-		{
-			name:     "empty env is ignored",
-			registry: "",
-			envVal:   "",
-			envSet:   true,
-			expected: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			Global = Options{Registry: tt.registry}
-
-			oldVal, hadVal := os.LookupEnv("BZ_REGISTRY")
-			if tt.envSet {
-				os.Setenv("BZ_REGISTRY", tt.envVal)
-			} else {
-				os.Unsetenv("BZ_REGISTRY")
-			}
-			defer func() {
-				if hadVal {
-					os.Setenv("BZ_REGISTRY", oldVal)
-				} else {
-					os.Unsetenv("BZ_REGISTRY")
-				}
-			}()
-
-			result := GetRegistry()
-			assert.Equal(t, tt.expected, result)
 		})
 	}
 }

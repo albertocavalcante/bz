@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
@@ -36,9 +37,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	// Reset flags
 	licensesFormat = "text"
@@ -81,9 +82,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "json"
 	licensesCheck = false
@@ -146,9 +147,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = true
@@ -188,9 +189,9 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = true
@@ -230,9 +231,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = true
@@ -272,9 +273,9 @@ bazel_dep(name = "gpl_module", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = true
@@ -318,9 +319,9 @@ bazel_dep(name = "protobuf", version = "21.7")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = false
@@ -360,9 +361,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = false
@@ -437,9 +438,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	licensesFormat = "text"
 	licensesCheck = true

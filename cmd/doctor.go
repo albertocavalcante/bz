@@ -24,8 +24,8 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
-	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // Status constants for DoctorCheck.
@@ -40,9 +40,6 @@ var (
 	doctorFormat   string
 	doctorRunBazel bool
 )
-
-// defaultDoctorRegistryURL is the default registry to check, can be overridden for testing.
-var defaultDoctorRegistryURL = registry.DefaultBCR
 
 // CommandRunner interface for running external commands (allows mocking in tests).
 type CommandRunner interface {
@@ -78,6 +75,9 @@ type DoctorCheck struct {
 	Status     string `json:"status"` // "pass", "fail", "warn" or "skipped"
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion,omitempty"`
+	// Source names the layer that set the value the check used, when it
+	// checks a configurable one.
+	Source string `json:"source,omitempty"`
 }
 
 // DoctorResult represents the complete doctor output.
@@ -438,84 +438,52 @@ func checkBzlmodEnabled(out io.Writer, root, bazelVersion string) DoctorCheck {
 	return check
 }
 
+// checkRegistryConnectivity pings the registry every bz command would use,
+// and names the layer that chose it.
 func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
-	check := DoctorCheck{
-		Name: "registry_connectivity",
+	check := DoctorCheck{Name: "registry_connectivity"}
+	finish := func(status, message, suggestion string) DoctorCheck {
+		check.Status, check.Message, check.Suggestion = status, message, suggestion
+		printCheck(out, check)
+		return check
 	}
 
 	// Without a valid configuration the registry and mode are unknown, so
 	// doctor must not reach out to a default one.
 	offline, err := cli.EffectivelyOffline()
 	if err != nil {
-		check.Status = statusSkipped
-		check.Message = "Registry connectivity (skipped: configuration is invalid)"
-		if doctorFormat != cmdutil.FormatJSON {
-			printCheckSkipped(out, check.Message)
-		}
-		return check
+		return finish(statusSkipped, "Registry connectivity (skipped: configuration is invalid)", "")
 	}
-
 	if offline {
-		check.Status = statusSkipped
-		check.Message = "Registry connectivity (skipped - offline mode)"
-		if doctorFormat != cmdutil.FormatJSON {
-			printCheckSkipped(out, check.Message)
-		}
-		return check
+		return finish(statusSkipped, "Registry connectivity (skipped - offline mode)", "")
 	}
-
-	// Create HTTP client with timeout
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-	}
-
-	// Ping the registry
-	url := defaultDoctorRegistryURL + "/bazel_registry.json"
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	url, src, err := cli.Registry()
 	if err != nil {
-		check.Status = statusFail
-		check.Message = "Registry unreachable"
-		check.Suggestion = "Check your internet connection"
-		if doctorFormat != cmdutil.FormatJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
-		return check
+		return finish(statusSkipped, "Registry connectivity (skipped: configuration is invalid)", "")
+	}
+	check.Source = src.String()
+	shown := fmt.Sprintf("%s (set by %s)", httpclient.DisplayURL(url), check.Source)
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return finish(statusSkipped, "Registry "+shown+" is a local registry; connectivity is not checked", "")
 	}
 
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, strings.TrimSuffix(url, "/")+"/bazel_registry.json", nil)
+	if err != nil {
+		return finish(statusFail, "Registry "+shown+" unreachable", "Check the registry URL set by "+check.Source)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		check.Status = statusFail
-		check.Message = "Registry unreachable"
-		check.Suggestion = "Check your internet connection"
-		if doctorFormat != cmdutil.FormatJSON {
-			printCheckFail(out, check.Message, check.Suggestion)
-		}
-		return check
+		return finish(statusFail, "Registry "+shown+" unreachable", "Check your internet connection and the registry URL set by "+check.Source)
 	}
 	defer resp.Body.Close()
 
 	// Accept 200 OK and 403 Forbidden (some registries block HEAD requests but are still "up")
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusForbidden {
-		// Extract hostname from registry URL
-		registryHost := strings.TrimPrefix(defaultDoctorRegistryURL, "https://")
-		registryHost = strings.TrimPrefix(registryHost, "http://")
-		registryHost = strings.Split(registryHost, "/")[0]
-
-		check.Status = statusPass
-		check.Message = fmt.Sprintf("Registry reachable (%s)", registryHost)
-		if doctorFormat != cmdutil.FormatJSON {
-			printCheckPass(out, check.Message)
-		}
-		return check
+		return finish(statusPass, "Registry "+shown+" reachable", "")
 	}
-
-	check.Status = statusFail
-	check.Message = fmt.Sprintf("Registry returned HTTP %d", resp.StatusCode)
-	check.Suggestion = "The registry may be temporarily unavailable"
-	if doctorFormat != cmdutil.FormatJSON {
-		printCheckFail(out, check.Message, check.Suggestion)
-	}
-	return check
+	return finish(statusFail, fmt.Sprintf("Registry %s returned HTTP %d", shown, resp.StatusCode),
+		"The registry may be temporarily unavailable")
 }
 
 // printCheck prints a check in text mode.

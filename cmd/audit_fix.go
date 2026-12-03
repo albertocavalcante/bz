@@ -10,6 +10,7 @@ import (
 
 	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/coord"
@@ -209,17 +210,15 @@ func moduleFix(ctx context.Context, f *module.File, reg registry.Registry, cov M
 }
 
 // openAuditRegistry opens the registry audit reads source.json and versions from,
-// the one bz mod update would use, and names the flag or variable that chose
-// it, if any.
+// the one bz mod update would use, and names the layer that chose it, if any.
 func openAuditRegistry() (registry.Registry, string, error) {
-	url, setting := cli.GetRegistry(), ""
-	switch {
-	case cli.Global.Registry != "":
-		setting = "--registry"
-	case url != "":
-		setting = "BZ_REGISTRY"
-	default:
-		url = registry.DefaultBCR
+	url, src, err := cli.Registry()
+	if err != nil {
+		return nil, "", err
+	}
+	setting := ""
+	if src.Layer != bzconfig.LayerDefault {
+		setting = src.String()
 	}
 	reg, err := cmdutil.OpenRegistry("audit", url)
 	return reg, setting, err
@@ -227,7 +226,7 @@ func openAuditRegistry() (registry.Registry, string, error) {
 
 // suggestFix chooses the upgrade for one module from its registry metadata.
 // vulns are the module's reported vulnerabilities at version current;
-// registrySetting names the flag or variable that chose the registry, if any.
+// registrySetting names the layer that chose the registry, if any.
 func suggestFix(ctx context.Context, reg registry.Registry, name, current string, vulns []*osv.Vulnerability, registrySetting string) AuditFix {
 	fix := AuditFix{Module: name, Version: current}
 	if current == "" {
@@ -275,7 +274,7 @@ func suggestFix(ctx context.Context, reg registry.Registry, name, current string
 	fix.Command = "bz mod update " + name + "@" + fix.Target
 	if registrySetting != "" {
 		// The URL may carry credentials, so only the setting is named.
-		fix.Note = "this audit read the registry set by " + registrySetting + "; run the command with the same " + registrySetting
+		fix.Note = "this audit read the registry set by " + registrySetting + "; run the command with the same setting in effect"
 	}
 	return fix
 }

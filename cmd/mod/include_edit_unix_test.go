@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/albertocavalcante/bz/internal/cli"
 )
 
 func TestUpdate_RefusesNonregularUneditedIncludedFile(t *testing.T) {
@@ -42,9 +44,9 @@ func TestUpdate_RefusesNonregularUneditedIncludedFile(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	old := registryFlag
-	registryFlag = server.URL
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	updateDryRun = false
 
 	err := updateCmd.RunE(updateCmd, []string{"b"})

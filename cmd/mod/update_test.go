@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
 	"github.com/albertocavalcante/bz/internal/testutil"
@@ -40,9 +42,9 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -71,7 +73,7 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 
 func TestInvalidRegistryVersionErrorRedactsMalformedCredentials(t *testing.T) {
 	const secret = "S3CR3T"
-	err := registryUpgradeError("rules_go", "https://user:"+secret+"@", errors.New("invalid version"))
+	err := registryUpgradeError("rules_go", "https://user:"+secret+"@", bzconfig.Source{Layer: bzconfig.LayerFlag, Origin: "--registry"}, errors.New("invalid version"))
 
 	assert.NotContains(t, err.Error(), secret)
 	assert.Contains(t, err.Error(), "https://<redacted>")
@@ -95,9 +97,9 @@ bazel_dep(name = "rules_python", version = "0.30.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -139,9 +141,9 @@ bazel_dep(name = "rules_java", version = "7.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -178,9 +180,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = true
 	defer func() { updateDryRun = false }()
@@ -222,9 +224,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -365,9 +367,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -402,9 +404,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	var buf bytes.Buffer
 	updateCmd.SetOut(&buf)
@@ -452,9 +454,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -493,9 +495,9 @@ register_toolchains("@rules_go//go:toolchain")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -533,9 +535,9 @@ bazel_dep(name = "gazelle", version = "0.36.0", dev_dependency = True)
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -571,9 +573,9 @@ bazel_dep(name = "missing_from_registry", version = "1.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	var buf bytes.Buffer
 	updateCmd.SetOut(&buf)
@@ -625,9 +627,9 @@ bazel_dep(name = "rules_python", version = "0.30.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = true
 	defer func() { updateDryRun = false }()
@@ -670,9 +672,9 @@ bazel_dep(name = "rules_go", version = "0.46.0", repo_name = "io_bazel_rules_go"
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -711,9 +713,9 @@ bazel_dep(name = "rules_java", version = "7.0.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -751,9 +753,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	updateDryRun = false
 
@@ -791,9 +793,9 @@ bazel_dep(name = "a", version = "1.0.0")
 	require.NoError(t, os.WriteFile(modulePath, []byte(moduleContent), 0o644))
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 	updateDryRun = false
 
 	var buf bytes.Buffer
@@ -802,7 +804,7 @@ bazel_dep(name = "a", version = "1.0.0")
 
 	want := `cannot update "a": registry returned invalid module version "9.9.9\", repo_name = \"evil": ` +
 		`must match RELEASE[-PRERELEASE][+BUILD] using only A-Z, a-z, 0-9, '.', '-' and '+'` + "\n" +
-		fmt.Sprintf("  registry: %q\n", registryDir) +
+		fmt.Sprintf("  registry: %q, set by flag --registry\n", registryDir) +
 		"  note: nothing was written to MODULE.bazel\n" +
 		"  help: check the registry's metadata for \"a\", or update the other modules by name: bz mod update <module>"
 	for _, dryRun := range []bool{true, false} {
@@ -927,13 +929,13 @@ func TestUpdateCmd_ChosenVersion(t *testing.T) {
 			[]string{"rules_go@0.46.0"}, "0.46.0", "All dependencies are up to date!\n", ""},
 		{"not in the registry", []string{"0.46.0", "0.50.1"}, nil, "0.46.0",
 			[]string{"rules_go@0.48.0"}, "0.46.0", "",
-			"cannot update rules_go to 0.48.0: the registry has no such version\nnote: registry %s\nhelp: the nearest newer versions it has are 0.50.1"},
+			"cannot update rules_go to 0.48.0: the registry has no such version\nnote: registry %s, set by flag --registry\nhelp: the nearest newer versions it has are 0.50.1"},
 		{"yanked", []string{"0.46.0", "0.49.0"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
 			[]string{"rules_go@0.49.0"}, "0.46.0", "",
-			"cannot update rules_go to 0.49.0: the registry yanked it: broken build\nnote: registry %s\nhelp: the registry has no usable version newer than 0.46.0"},
+			"cannot update rules_go to 0.49.0: the registry yanked it: broken build\nnote: registry %s, set by flag --registry\nhelp: the registry has no usable version newer than 0.46.0"},
 		{"yanked under another build spelling", []string{"0.46.0", "0.49.0+bcr.1"}, map[string]string{"0.49.0": "broken build"}, "0.46.0",
 			[]string{"rules_go@0.49.0+bcr.1"}, "0.46.0", "",
-			"cannot update rules_go to 0.49.0+bcr.1: the registry yanked it: broken build\nnote: registry %s\nhelp: the registry has no usable version newer than 0.46.0"},
+			"cannot update rules_go to 0.49.0+bcr.1: the registry yanked it: broken build\nnote: registry %s, set by flag --registry\nhelp: the registry has no usable version newer than 0.46.0"},
 		{"older than MODULE.bazel", []string{"0.46.0", "0.49.0"}, nil, "0.49.0",
 			[]string{"rules_go@0.46.0"}, "0.49.0", "",
 			"cannot update rules_go to 0.46.0: it is older than 0.49.0, declared at MODULE.bazel:3:1, and bz mod update does not downgrade\nhelp: set the version at MODULE.bazel:3:1 by hand"},
@@ -966,7 +968,7 @@ bazel_dep(name = "rules_python", version = "0.30.0")
 			err := updateCmd.RunE(updateCmd, tt.args)
 
 			if tt.wantErr != "" {
-				registryURL, rerr := resolvedRegistryURL()
+				registryURL, _, rerr := cli.Registry()
 				require.NoError(t, rerr)
 				require.EqualError(t, err, strings.ReplaceAll(tt.wantErr, "%s", strconv.Quote(registryURL)))
 			} else {
@@ -996,9 +998,9 @@ func chosenVersionProject(t *testing.T, deps, registryDir string) string {
 	modulePath := filepath.Join(tmpDir, "MODULE.bazel")
 	require.NoError(t, os.WriteFile(modulePath, []byte("module(name = \"test_module\", version = \"1.0.0\")\n\n"+deps), 0o644))
 	t.Chdir(tmpDir)
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 	updateDryRun = false
 	return modulePath
 }
@@ -1037,14 +1039,14 @@ func TestUpdateCmd_ChosenVersionForVersionlessDep(t *testing.T) {
 // The registry is named without credentials, query or fragment, which can
 // hold tokens.
 func TestChosenUpgrade_RegistryIsShownWithoutSecrets(t *testing.T) {
-	oldRegistry := registryFlag
-	registryFlag = "https://user:s3cret@registry.example/bcr"
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = "https://user:s3cret@registry.example/bcr"
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 
 	_, _, err := chosenUpgrade("rules_go", "0.46.0", "0.48.0", "MODULE.bazel:3:1", &registry.Metadata{Versions: []string{"0.46.0", "0.50.1"}})
 
 	require.EqualError(t, err, "cannot update rules_go to 0.48.0: the registry has no such version\n"+
-		`note: registry "https://xxxxx@registry.example/bcr"`+"\n"+
+		`note: registry "https://xxxxx@registry.example/bcr", set by flag --registry`+"\n"+
 		"help: the nearest newer versions it has are 0.50.1")
 }
 
@@ -1064,9 +1066,9 @@ func TestChosenUpgrade_MatchesVersionsIgnoringBuildMetadata(t *testing.T) {
 // A registry URL in an update message is masked, and its query, fragment and
 // non-ASCII bytes are not printed raw.
 func TestUpdateMessages_ShowRegistriesThroughDisplayURL(t *testing.T) {
-	err := registryUpgradeError("rules_go", "https://user:pw@example.com/rég?token=abc#frag", errors.New("invalid version"))
+	err := registryUpgradeError("rules_go", "https://user:pw@example.com/rég?token=abc#frag", bzconfig.Source{Layer: bzconfig.LayerFlag, Origin: "--registry"}, errors.New("invalid version"))
 	assert.EqualError(t, err, "cannot update \"rules_go\": registry returned invalid version\n"+
-		"  registry: \"https://xxxxx@example.com/r%C3%A9g\"\n"+
+		"  registry: \"https://xxxxx@example.com/r%C3%A9g\", set by flag --registry\n"+
 		"  note: nothing was written to MODULE.bazel\n"+
 		"  help: check the registry's metadata for \"rules_go\", or update the other modules by name: bz mod update <module>")
 

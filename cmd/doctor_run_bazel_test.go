@@ -41,9 +41,7 @@ func onlineRegistry(t *testing.T) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	t.Cleanup(server.Close)
-	oldURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+	t.Setenv("BZ_REGISTRY", server.URL)
 }
 
 // resolved returns dir with symlinks resolved: doctor finds the workspace

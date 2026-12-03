@@ -265,9 +265,7 @@ func TestRun_DoctorReportsBrokenConfig(t *testing.T) {
 		t.Errorf("doctor contacted the registry despite an invalid configuration: %s %s", r.Method, r.URL)
 	}))
 	defer registry.Close()
-	oldURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = registry.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+	t.Setenv("BZ_REGISTRY", registry.URL)
 
 	stdout, stderr, code := runCLI(t, "doctor")
 	assert.Equal(t, 1, code)
@@ -314,9 +312,7 @@ func TestRun_UntrustedProjectConfig(t *testing.T) {
 		t.Errorf("doctor contacted the registry despite an untrusted configuration: %s %s", r.Method, r.URL)
 	}))
 	defer registry.Close()
-	oldURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = registry.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+	t.Setenv("BZ_REGISTRY", registry.URL)
 	stdout, stderr, code = runCLI(t, "doctor")
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, failSymbol()+" configuration: "+problem+"\n  "+suggestionArrow()+" "+help+"\n")
@@ -521,9 +517,7 @@ func TestRun_DoctorReportsIgnoredWindowsSystemConfig(t *testing.T) {
 	// The ignored file sets offline mode; the registry check must still run.
 	registry := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer registry.Close()
-	oldURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = registry.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldURL })
+	t.Setenv("BZ_REGISTRY", registry.URL)
 
 	_, stderr, code := runCLI(t, "version")
 	assert.Equal(t, 0, code)

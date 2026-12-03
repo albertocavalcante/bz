@@ -94,9 +94,9 @@ func TestDoctorCmd_BazelInstallationCheck_Success(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -132,9 +132,9 @@ func TestDoctorCmd_BazelInstallationCheck_NotInstalled(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -179,9 +179,9 @@ func TestDoctorCmd_ModuleBazelCheck_Exists(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -214,9 +214,9 @@ func TestDoctorCmd_ModuleBazelCheck_NotFound(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -262,9 +262,9 @@ func TestDoctorCmd_BazelVersionCheck_Exists(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -305,9 +305,9 @@ func TestDoctorCmd_BazelVersionCheck_NotFound(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -360,9 +360,9 @@ func TestDoctorCmd_BzlmodEnabledCheck_Enabled(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -409,9 +409,9 @@ func TestDoctorCmd_BzlmodEnabledCheck_NoBazelrc(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -452,9 +452,9 @@ func TestDoctorCmd_BzlmodEnabledCheck_Bazel6WithoutExplicitEnable(t *testing.T) 
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -499,9 +499,9 @@ func TestDoctorCmd_RegistryConnectivityCheck_Reachable(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -511,7 +511,7 @@ func TestDoctorCmd_RegistryConnectivityCheck_Reachable(t *testing.T) {
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "Registry reachable")
+	assert.Contains(t, output, "Registry "+server.URL+" (set by flag --registry) reachable")
 }
 
 func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
@@ -542,9 +542,9 @@ func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
 
 	serverURL := testutil.RefusingURL(t)
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = serverURL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = serverURL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -554,7 +554,7 @@ func TestDoctorCmd_RegistryConnectivityCheck_Unreachable(t *testing.T) {
 	require.Error(t, err) // Should return error when issues found
 
 	output := buf.String()
-	assert.Contains(t, output, "Registry unreachable")
+	assert.Contains(t, output, "unreachable")
 }
 
 func TestDoctorCmd_JSONOutput(t *testing.T) {
@@ -590,9 +590,9 @@ func TestDoctorCmd_JSONOutput(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -631,9 +631,9 @@ func TestDoctorCmd_JSONOutput_WithIssues(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -699,9 +699,9 @@ func TestDoctorCmd_AllChecksPassed(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -729,9 +729,9 @@ func TestDoctorCmd_IssuesFound(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)
@@ -777,9 +777,9 @@ func TestDoctorCmd_ChecksHeader(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldRegistryURL := defaultDoctorRegistryURL
-	defaultDoctorRegistryURL = server.URL
-	t.Cleanup(func() { defaultDoctorRegistryURL = oldRegistryURL })
+	oldRegistryURL := cli.Global.Registry
+	cli.Global.Registry = server.URL
+	t.Cleanup(func() { cli.Global.Registry = oldRegistryURL })
 
 	var buf bytes.Buffer
 	doctorCmd.SetOut(&buf)

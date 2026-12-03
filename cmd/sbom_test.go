@@ -981,7 +981,7 @@ func TestSBOMCmd_OfflineRefusesExplicitRegistry(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: 'bz sbom' requires network access and cannot run in offline mode\n"+
-		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+		"note: offline mode is set by flag --offline\nnote: the registry https://registry.example is set by flag --registry, and the bz cache does not record which registry its entries came from\nhelp: run it without --offline\n", stderr)
 }
 
 func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
@@ -1134,7 +1134,7 @@ func TestSBOMCmd_ResolverRefusesRegistryURL(t *testing.T) {
 	err := sbomCmd.RunE(sbomCmd, []string{})
 
 	require.ErrorContains(t, err, ": invalid options: registry URL https://registry.example/a[b] is not a valid URL\n"+
-		"help: fix the registry URL in --registry, BZ_REGISTRY or your bz configuration")
+		"help: fix the registry URL set by flag --registry")
 }
 
 func TestUnfetchedOverridesNote(t *testing.T) {
@@ -1269,7 +1269,7 @@ bazel_dep(name = "lib", version = "1.0")
 			`redirect leaves the registry origin: "`+from+`" -> "`+to+`"`+"\n"+
 			"note: only redirects within the same scheme, host and port, or from http to https on the same host, are followed\n"+
 			"help: change the registry URL to the redirect target if you trust it: "+
-			"--registry, BZ_REGISTRY, or the registry attribute of the override in MODULE.bazel")
+			"it is set by flag --registry, or by the registry attribute of the override in MODULE.bazel")
 		assert.NotContains(t, err.Error(), "SECRET", "the redirect target's query is not shown")
 	})
 }

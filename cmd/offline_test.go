@@ -224,7 +224,7 @@ func TestOfflineModGraphReadsCache(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
 	assert.Equal(t, "Error: 'bz mod graph' requires network access and cannot run in offline mode\n"+
-		"note: offline mode is set by flag --offline\nhelp: run it without --offline\n", stderr)
+		"note: offline mode is set by flag --offline\nnote: the registry https://registry.example is set by flag --registry, and the bz cache does not record which registry its entries came from\nhelp: run it without --offline\n", stderr)
 	assert.Zero(t, transport.requests.Load(), "offline mod graph attempted HTTP")
 }
 
@@ -349,12 +349,14 @@ func TestOfflineDefaultCacheReadback(t *testing.T) {
 	require.NotEqual(t, 0, code)
 	require.Contains(t, stderr, "not cached")
 	t.Setenv("BZ_REGISTRY", "")
-	for _, remote := range []string{"http://example.invalid", "https://bcr.bazel.build"} {
-		require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = "+strconv.Quote(remote)+"\n"), 0o644))
-		_, stderr, code = runCLI(t, "--offline", "mod", "info", "parent")
-		require.NotEqual(t, 0, code)
-		require.Contains(t, stderr, "not cached")
-	}
+	require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = \"http://example.invalid\"\n"), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "mod", "info", "parent")
+	require.NotEqual(t, 0, code)
+	require.Contains(t, stderr, "not cached")
+	// Naming the default registry is not naming another one: its data is in the cache.
+	require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = \"https://bcr.bazel.build\"\n"), 0o644))
+	_, stderr, code = runCLI(t, "--offline", "mod", "info", "parent")
+	require.Equal(t, 0, code, stderr)
 	local := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"other": {Versions: []string{"3.0.0"}}})
 	require.NoError(t, os.WriteFile(".bzconfig.toml", []byte("[network]\nregistry = "+strconv.Quote(local)+"\n"), 0o644))
 	stdout, stderr, code = runCLI(t, "--offline", "mod", "info", "other@3.0.0", "--format=json")
@@ -386,7 +388,7 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"fixture": {Versions: []string{"1.0.0"}},
 	})
-	stdout, stderr, code := runCLI(t, "cache", "download", "--registry", origin, "fixture@1.0.0")
+	stdout, stderr, code := runCLI(t, "--registry", origin, "cache", "download", "fixture@1.0.0")
 	require.Equalf(t, 0, code, "stdout=%s stderr=%s", stdout, stderr)
 	_, stderr, code = runCLI(t, "--offline", "mod", "info", "fixture@1.0.0")
 	require.Equal(t, 0, code, stderr)
@@ -401,14 +403,14 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 	const remote = "https://example.invalid"
 	for _, tt := range []struct {
 		name, system, user, project string
-		wantLocal                   bool
+		wantLocal, wantCache        bool
 	}{
 		{name: "system remote", system: remote},
-		{name: "system explicit default", system: registry.DefaultBCR},
+		{name: "system explicit default", system: registry.DefaultBCR, wantCache: true},
 		{name: "user remote", user: remote},
-		{name: "user explicit default", user: registry.DefaultBCR},
+		{name: "user explicit default", user: registry.DefaultBCR, wantCache: true},
 		{name: "user local beats system", system: remote, user: local, wantLocal: true},
-		{name: "project explicit default beats user local", user: local, project: registry.DefaultBCR},
+		{name: "project explicit default beats user local", user: local, project: registry.DefaultBCR, wantCache: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			config := func(url string) string {
@@ -432,6 +434,10 @@ func TestOfflineInfoIsolatesConfiguredRegistryFromDefaultCache(t *testing.T) {
 				assert.Contains(t, stdout, `"2.0.0"`)
 			}
 			_, stderr, code := runCLI(t, "--offline", "mod", "info", "fixture@1.0.0")
+			if tt.wantCache {
+				require.Equal(t, 0, code, stderr)
+				return
+			}
 			require.Equal(t, 1, code, stderr)
 			if tt.wantLocal {
 				assert.Contains(t, stderr, "not found")

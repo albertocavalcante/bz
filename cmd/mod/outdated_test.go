@@ -36,9 +36,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 	t.Chdir(tmpDir)
 
 	// Set registry flag
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	outdatedFormat = "text"
 
@@ -74,9 +74,9 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	outdatedFormat = "text"
 
@@ -118,9 +118,9 @@ bazel_dep(name = "rules_go", version = "0.46.0")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	outdatedFormat = "json"
 	defer func() { outdatedFormat = "text" }()
@@ -190,9 +190,9 @@ bazel_dep(name = "rules_go", version = "0.50.1")
 
 	t.Chdir(tmpDir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	outdatedFormat = "text"
 
@@ -297,10 +297,10 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 `), 0o644))
 			t.Chdir(dir)
 
-			oldRegistry := registryFlag
-			registryFlag = srv.URL
+			oldRegistry := cli.Global.Registry
+			cli.Global.Registry = srv.URL
 			outdatedFormat = name
-			t.Cleanup(func() { registryFlag, outdatedFormat = oldRegistry, "text" })
+			t.Cleanup(func() { cli.Global.Registry, outdatedFormat = oldRegistry, "text" })
 
 			var stdout, stderr bytes.Buffer
 			outdatedCmd.SetOut(&stdout)
@@ -355,10 +355,10 @@ bazel_dep(name = "rules_python", version = "0.31.0")
 `), 0o644))
 	t.Chdir(dir)
 
-	oldRegistry := registryFlag
-	registryFlag = registryDir
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = registryDir
 	outdatedFormat = "text"
-	t.Cleanup(func() { registryFlag = oldRegistry })
+	t.Cleanup(func() { cli.Global.Registry = oldRegistry })
 
 	var stdout, stderr bytes.Buffer
 	outdatedCmd.SetOut(&stdout)

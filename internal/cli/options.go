@@ -72,16 +72,3 @@ func configureLipgloss(out *termenv.Output) {
 		lipgloss.SetColorProfile(out.ColorProfile())
 	}
 }
-
-// GetRegistry returns the registry URL if overridden, empty string otherwise.
-// This also respects the BZ_REGISTRY environment variable.
-func GetRegistry() string {
-	if Global.Registry != "" {
-		return Global.Registry
-	}
-	// Also respect BZ_REGISTRY environment variable
-	if val, ok := os.LookupEnv("BZ_REGISTRY"); ok && val != "" {
-		return val
-	}
-	return ""
-}

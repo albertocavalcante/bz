@@ -40,8 +40,11 @@ var pingCmd = &cobra.Command{
 Performs a health check by making an HTTP request to the registry
 and measuring the response time.
 
-If no registry URL is provided, checks the default Bazel Central Registry (BCR).
-The registry is an http:// or https:// URL, or a bare host name, which gets
+Without an argument it checks the effective registry, the one every bz command
+uses, and prints where that value came from: --registry, BZ_REGISTRY, a config
+file, or the default Bazel Central Registry (BCR). An argument names the
+registry instead of BZ_REGISTRY and config files, but not together with
+--registry. The registry is an http:// or https:// URL, or a bare host name, which gets
 https://. A URL with a query or fragment, a file:// URL and a local path are
 refused.
 
@@ -63,6 +66,7 @@ func configurePingCmd() {
 // pingResult holds the result of a ping operation
 type pingResult struct {
 	Registry       string `json:"registry"`
+	Source         string `json:"source"`
 	Status         string `json:"status"`
 	ResponseTimeMs int64  `json:"response_time_ms"`
 	Error          string `json:"error,omitempty"`
@@ -75,16 +79,7 @@ func runPing(cmd *cobra.Command, args []string) error {
 
 	ctx := cmdutil.CommandContext(cmd)
 
-	// Determine registry URL
-	registryURL, source := defaultRegistryURL, "the default registry"
-	if globalRegistry := cli.GetRegistry(); globalRegistry != "" {
-		registryURL, source = globalRegistry, "flag --registry or BZ_REGISTRY"
-	}
-	if len(args) > 0 {
-		registryURL, source = args[0], "the registry argument"
-	}
-
-	registryURL, err := normalizeURL(source, registryURL)
+	registryURL, src, err := pingRegistry(args)
 	if err != nil {
 		return err
 	}
@@ -93,11 +88,33 @@ func runPing(cmd *cobra.Command, args []string) error {
 
 	// Perform the ping
 	result := ping(ctx, registryURL)
+	result.Source = src
 
 	if pingFormat == cmdutil.FormatJSON {
 		return printPingJSON(out, result)
 	}
 	return printPingText(out, result)
+}
+
+// pingRegistry returns the registry to ping and the words naming where it
+// came from. The argument beats BZ_REGISTRY and config files, but not a
+// --registry given in the same command, which would contradict it.
+func pingRegistry(args []string) (url, source string, err error) {
+	if len(args) > 0 {
+		if cli.Global.Registry != "" {
+			return "", "", errors.New("the registry is given twice: as the argument and with --registry\n" +
+				"help: drop one of them")
+		}
+		source = "the registry argument"
+		url, err = normalizeURL(source, args[0])
+		return url, source, err
+	}
+	url, src, err := cli.Registry()
+	if err != nil {
+		return "", "", err
+	}
+	url, err = normalizeURL(src.String(), url)
+	return url, src.String(), err
 }
 
 // pingHelp is the help line for a registry ping cannot check.
@@ -200,7 +217,7 @@ func ping(ctx context.Context, registryURL string) pingResult {
 }
 
 func printPingText(w io.Writer, result pingResult) error {
-	fmt.Fprintf(w, "Registry: %s\n", result.Registry)
+	fmt.Fprintf(w, "Registry: %s (set by %s)\n", result.Registry, result.Source)
 
 	if result.Status == pingStatusOK {
 		fmt.Fprintf(w, "Status: OK\n")

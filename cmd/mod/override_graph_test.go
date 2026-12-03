@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
@@ -178,9 +179,9 @@ func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	old := registryFlag
-	registryFlag = srv.URL
-	t.Cleanup(func() { registryFlag = old })
+	old := cli.Global.Registry
+	cli.Global.Registry = srv.URL
+	t.Cleanup(func() { cli.Global.Registry = old })
 	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
 	graphFormat, graphDepth = "text", 0
 	var buf bytes.Buffer

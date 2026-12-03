@@ -80,9 +80,9 @@ func TestInfoCmd_SuggestsModuleOnTypo(t *testing.T) {
 	}
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = root
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	infoFormat = "text"
 
@@ -116,9 +116,9 @@ func TestInfoCmd_ModuleNotFoundWithoutSuggestions(t *testing.T) {
 	require.NoError(t, os.WriteFile(metaPath, []byte(`{"versions": ["1.0.0"]}`), 0o644))
 
 	// Save and restore the registry flag
-	oldRegistry := registryFlag
-	registryFlag = root
-	defer func() { registryFlag = oldRegistry }()
+	oldRegistry := cli.Global.Registry
+	cli.Global.Registry = root
+	defer func() { cli.Global.Registry = oldRegistry }()
 
 	infoFormat = "text"
 
@@ -181,9 +181,9 @@ func TestInfoCmd_LatestIsStableAndNotYanked(t *testing.T) {
 			YankedVersions: map[string]string{"1.11.0": "bad"},
 		},
 	})
-	oldRegistry, oldFormat := registryFlag, infoFormat
-	registryFlag, infoFormat = root, "text"
-	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
+	oldRegistry, oldFormat := cli.Global.Registry, infoFormat
+	cli.Global.Registry, infoFormat = root, "text"
+	defer func() { cli.Global.Registry, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
@@ -200,9 +200,9 @@ func TestInfoCmd_RecentVersionsFollowBazelOrder(t *testing.T) {
 			YankedVersions: map[string]string{"1.11.0+b": "bad"},
 		},
 	})
-	oldRegistry, oldFormat := registryFlag, infoFormat
-	registryFlag, infoFormat = root, "text"
-	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
+	oldRegistry, oldFormat := cli.Global.Registry, infoFormat
+	cli.Global.Registry, infoFormat = root, "text"
+	defer func() { cli.Global.Registry, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
@@ -225,9 +225,9 @@ func TestInfoCmd_EscapesRegistryText(t *testing.T) {
   "yanked_versions": {"1.1.0": "bad \u001b]8;;https://evil.example\u0007link"},
   "maintainers": [{"name": "Eve\u202e", "email": "e@example.com\u001b[0m"}, {"github": "mal\u001b[2Jory"}]
 }`), 0o644))
-	oldRegistry, oldFormat := registryFlag, infoFormat
-	registryFlag, infoFormat = root, "text"
-	t.Cleanup(func() { registryFlag, infoFormat = oldRegistry, oldFormat })
+	oldRegistry, oldFormat := cli.Global.Registry, infoFormat
+	cli.Global.Registry, infoFormat = root, "text"
+	t.Cleanup(func() { cli.Global.Registry, infoFormat = oldRegistry, oldFormat })
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)
 	t.Cleanup(func() { infoCmd.SetOut(nil) })
@@ -262,9 +262,9 @@ func TestInfoCmd_SuggestsOnlyValidModuleNames(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"versions": ["1.0.0"]}`), 0o644))
 	}
-	oldRegistry, oldFormat := registryFlag, infoFormat
-	registryFlag, infoFormat = root, "text"
-	t.Cleanup(func() { registryFlag, infoFormat = oldRegistry, oldFormat })
+	oldRegistry, oldFormat := cli.Global.Registry, infoFormat
+	cli.Global.Registry, infoFormat = root, "text"
+	t.Cleanup(func() { cli.Global.Registry, infoFormat = oldRegistry, oldFormat })
 
 	err := runInfo(infoCmd, []string{"rule_go"})
 
@@ -277,9 +277,9 @@ func TestInfoCmd_ShowsATextFirstDependencyVersion(t *testing.T) {
 		"foo":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"snap@snapshot"}}},
 		"snap": {Versions: []string{"snapshot"}},
 	})
-	oldRegistry, oldFormat := registryFlag, infoFormat
-	registryFlag, infoFormat = root, "text"
-	defer func() { registryFlag, infoFormat = oldRegistry, oldFormat }()
+	oldRegistry, oldFormat := cli.Global.Registry, infoFormat
+	cli.Global.Registry, infoFormat = root, "text"
+	defer func() { cli.Global.Registry, infoFormat = oldRegistry, oldFormat }()
 
 	var out bytes.Buffer
 	infoCmd.SetOut(&out)

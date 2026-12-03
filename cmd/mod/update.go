@@ -12,6 +12,7 @@ import (
 	bazelversion "github.com/albertocavalcante/go-bzlmod/selection/version"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/httpclient"
@@ -214,11 +215,11 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		}
 		info.latest, info.updateType, err = version.RegistryUpgrade(current, meta.Versions, meta.YankedVersions)
 		if err != nil {
-			registryURL, resolveErr := resolvedRegistryURL()
+			registryURL, src, resolveErr := cli.Registry()
 			if resolveErr != nil {
 				return resolveErr
 			}
-			return registryUpgradeError(name, registryURL, err)
+			return registryUpgradeError(name, registryURL, src, err)
 		}
 		updates = append(updates, info)
 	}
@@ -294,11 +295,11 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 // in Bazel order.
 func chosenUpgrade(name, current, want, where string, meta *registry.Metadata) (string, version.UpdateType, error) {
 	refuse := func(why, help string) error {
-		registryURL, err := resolvedRegistryURL()
+		registryURL, src, err := cli.Registry()
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q\nhelp: %s", name, want, why, httpclient.DisplayURL(registryURL), help)
+		return fmt.Errorf("cannot update %s to %s: %s\nnote: registry %q, set by %s\nhelp: %s", name, want, why, httpclient.DisplayURL(registryURL), src, help)
 	}
 	if !registry.HasVersion(meta.Versions, want) {
 		return "", version.None, refuse("the registry has no such version", nearestVersions(meta, current, want))
@@ -345,12 +346,12 @@ func depLocation(ws *module.Workspace, f *module.File, dep *ast.BazelDep) string
 
 // registryUpgradeError explains why the chosen version cannot be applied.
 // The registry location is shown without credentials.
-func registryUpgradeError(name, registryURL string, cause error) error {
+func registryUpgradeError(name, registryURL string, src bzconfig.Source, cause error) error {
 	shown := httpclient.DisplayURL(registryURL)
-	return fmt.Errorf("cannot update %q: registry returned %w\n  registry: %q\n"+
+	return fmt.Errorf("cannot update %q: registry returned %w\n  registry: %q, set by %s\n"+
 		"  note: nothing was written to MODULE.bazel\n"+
 		"  help: check the registry's metadata for %q, or update the other modules by name: bz mod update <module>",
-		name, cause, shown, name)
+		name, cause, shown, src, name)
 }
 
 // overrideRefusal explains why a named module is not updated, with the edit
