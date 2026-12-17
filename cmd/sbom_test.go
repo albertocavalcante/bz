@@ -914,7 +914,7 @@ func TestSBOMCmd_VersionlessDep(t *testing.T) {
 	tmpDir := setupSBOMTest(t, `module(name = "my_module", version = "1.0.0")
 
 bazel_dep(name = "lib")
-multiple_version_override(module_name = "lib", versions = ["1.0"])
+multiple_version_override(module_name = "lib", versions = ["1.0", "2.0"])
 `)
 	registryDir := setupSBOMTestRegistry(t, tmpDir, map[string]sbomModuleInfo{"lib": {versions: []string{"1.0"}}})
 	resetSBOMFlags()

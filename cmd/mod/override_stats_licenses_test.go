@@ -23,7 +23,7 @@ bazel_dep(name = "multi", version = "1.0.0")
 git_override(module_name = "forked", remote = "https://example.com/f.git", commit = "0123456789abcdef")
 single_version_override(module_name = "viareg", registry = "https://example.com/reg")
 single_version_override(module_name = "pinned", version = "2.0.0")
-multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+multiple_version_override(module_name = "multi", versions = ["1.0.0", "2.0.0"])
 `
 
 func setupStatsLicensesOverrides(t *testing.T) {
@@ -31,8 +31,8 @@ func setupStatsLicensesOverrides(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{
 		"plain":  {Versions: []string{"1.0.0"}, License: "MIT"},
 		"viareg": {Versions: []string{"1.0.0"}, License: "MIT"},
-		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, License: "Apache-2.0", Deps: map[string][]string{"2.0.0": {"leaf@1.0.0"}}},
-		"multi":  {Versions: []string{"1.0.0"}, License: "BSD-3-Clause"},
+		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, License: "Apache-2.0", Deps: map[string][]string{"2.0.0": {"leaf@1.0.0", "multi@2.0.0"}}},
+		"multi":  {Versions: []string{"1.0.0", "2.0.0"}, License: "BSD-3-Clause"},
 		"leaf":   {Versions: []string{"1.0.0"}},
 	})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": statsOverrideRoot})
@@ -58,8 +58,8 @@ func TestStats_CountsOverriddenModulesAsResolved(t *testing.T) {
 		"  their dependencies are not counted, and other modules may be counted at lower versions than Bazel selects\n", stderr.String())
 	assert.Equal(t, "\nDependency Statistics:\n"+
 		"  Direct dependencies:               5\n"+
-		"  Transitive dependencies:           1\n"+
-		"  Total modules:                     6\n"+
+		"  Transitive dependencies:           2\n"+
+		"  Total modules:                     7\n"+
 		"  Max depth:                         2\n"+
 		"  Dev dependencies:                  0\n"+
 		"  Overridden, dependencies unknown:  forked (git)\n", buf.String())
@@ -67,7 +67,7 @@ func TestStats_CountsOverriddenModulesAsResolved(t *testing.T) {
 	buf.Reset()
 	statsFormat = "json"
 	require.NoError(t, statsCmd.RunE(statsCmd, nil))
-	assert.JSONEq(t, `{"direct_dependencies":5,"transitive_dependencies":1,"total_modules":6,"max_depth":2,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
+	assert.JSONEq(t, `{"direct_dependencies":5,"transitive_dependencies":2,"total_modules":7,"max_depth":2,"dev_dependencies":0,"overridden":["forked (git)"]}`, buf.String())
 }
 
 func TestLicenses_OverriddenRootDependenciesAreReportedApart(t *testing.T) {
@@ -148,7 +148,7 @@ func TestStatsAndLicenses_VersionlessOverrides(t *testing.T) {
 	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
 bazel_dep(name = "multi")
 bazel_dep(name = "pinned")
-multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+multiple_version_override(module_name = "multi", versions = ["1.0.0", "2.0.0"])
 single_version_override(module_name = "pinned", version = "2.0.0")
 `})
 	var buf bytes.Buffer

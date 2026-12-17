@@ -100,15 +100,15 @@ func TestWhy_PathsStillFoundThroughRegistryDependencies(t *testing.T) {
 
 func TestGraphAndWhy_RegistryOverridesAreStillExpanded(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{
-		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"2.0.0": {"leaf@1.0.0"}}},
-		"multi":  {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
+		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"2.0.0": {"leaf@1.0.0", "multi@2.0.0"}}},
+		"multi":  {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}},
 		"leaf":   {Versions: []string{"1.0.0"}},
 	})
 	includeWorkspace(t, map[string]string{"MODULE.bazel": `module(name = "m")
 bazel_dep(name = "pinned", version = "1.0.0")
 bazel_dep(name = "multi", version = "1.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
-multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+multiple_version_override(module_name = "multi", versions = ["1.0.0", "2.0.0"])
 `})
 	graphFormat, graphDepth, whyFormat, whyPathMode, whyLimit = "text", 0, "text", PathsShortest, 100
 	var buf bytes.Buffer
@@ -118,7 +118,7 @@ multiple_version_override(module_name = "multi", versions = ["1.0.0"])
 
 	require.NoError(t, graphCmd.RunE(graphCmd, nil))
 	assert.Equal(t, "m\n├── multi@1.0.0 [overridden (multiple_version)]\n│   └── leaf@1.0.0\n"+
-		"└── pinned@2.0.0 (was 1.0.0) [overridden (single_version)]\n    └── leaf@1.0.0 (*)\n", buf.String())
+		"└── pinned@2.0.0 (was 1.0.0) [overridden (single_version)]\n    ├── leaf@1.0.0 (*)\n    └── multi@2.0.0 [overridden (multiple_version)]\n", buf.String())
 
 	buf.Reset()
 	require.NoError(t, whyCmd.RunE(whyCmd, []string{"leaf"}))
@@ -158,7 +158,7 @@ const versionlessMultiError = "MODULE.bazel:2:1: bad bazel_dep on module 'multi'
 
 func TestGraphAndWhy_VersionlessMultipleVersionOverrideIsNotExpanded(t *testing.T) {
 	useRegistry(t, map[string]testutil.TestModule{"multi": {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"leaf@1.0.0"}}}, "leaf": {Versions: []string{"1.0.0"}}})
-	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\", \"2.0.0\"])\n"})
 	graphFormat, graphDepth, whyFormat, whyPathMode, whyLimit = "text", 0, "text", PathsShortest, 100
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)
@@ -182,7 +182,7 @@ func TestGraph_VersionlessOverriddenDependencyIsNeverLookedUp(t *testing.T) {
 	old := cli.Global.Registry
 	cli.Global.Registry = srv.URL
 	t.Cleanup(func() { cli.Global.Registry = old })
-	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\"])\n"})
+	includeWorkspace(t, map[string]string{"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"multi\")\nmultiple_version_override(module_name = \"multi\", versions = [\"1.0.0\", \"2.0.0\"])\n"})
 	graphFormat, graphDepth = "text", 0
 	var buf bytes.Buffer
 	graphCmd.SetOut(&buf)

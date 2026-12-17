@@ -633,7 +633,7 @@ func TestDownloadCmd_VersionlessDependencyFails(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"vm": {Versions: []string{"1.0.0"}}})
 	for name, root := range map[string]string{
 		"no override":               "module(name = \"m\")\nbazel_dep(name = \"vm\")\n",
-		"multiple_version_override": "module(name = \"m\")\nbazel_dep(name = \"vm\")\nmultiple_version_override(module_name = \"vm\", versions = [\"1.0.0\"])\n",
+		"multiple_version_override": "module(name = \"m\")\nbazel_dep(name = \"vm\")\nmultiple_version_override(module_name = \"vm\", versions = [\"1.0.0\", \"2.0.0\"])\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			stdout, err := runDownloadIn(t, map[string]string{"ws/MODULE.bazel": root}, registryDir)
@@ -661,8 +661,8 @@ func TestDownloadCmd_OverrideInIncludedFileSkipsVersionlessDependency(t *testing
 // depends on are.
 func TestDownloadCmd_OverridesApplyAsInResolution(t *testing.T) {
 	registryDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
-		"pinned": {Versions: []string{"1.0.0", "2.0.0"}},
-		"multi":  {Versions: []string{"1.0.0"}},
+		"pinned": {Versions: []string{"1.0.0", "2.0.0"}, Deps: map[string][]string{"2.0.0": {"multi@2.0.0"}}},
+		"multi":  {Versions: []string{"1.0.0", "2.0.0"}},
 		"top":    {Versions: []string{"1.0.0"}, Deps: map[string][]string{"1.0.0": {"inner@1.0.0"}}},
 		"inner":  {Versions: []string{"1.0.0"}},
 		"leaf":   {Versions: []string{"1.0.0"}},
@@ -676,7 +676,7 @@ bazel_dep(name = "multi", version = "1.0.0")
 bazel_dep(name = "viareg", version = "1.0.0")
 bazel_dep(name = "top", version = "1.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
-multiple_version_override(module_name = "multi", versions = ["1.0.0"])
+multiple_version_override(module_name = "multi", versions = ["1.0.0", "2.0.0"])
 single_version_override(module_name = "viareg", registry = "` + (&url.URL{Scheme: "file", Path: filepath.ToSlash(other)}).String() + `")
 local_path_override(module_name = "inner", path = "../inner")
 `, "inner/MODULE.bazel": "module(name = \"inner\")\n"}
@@ -685,6 +685,7 @@ local_path_override(module_name = "inner", path = "../inner")
 	assert.Contains(t, stdout, "Downloaded pinned@2.0.0")
 	assert.NotContains(t, stdout, "pinned@1.0.0", "the pin replaces the version before discovery")
 	assert.Contains(t, stdout, "Downloaded multi@1.0.0")
+	assert.Contains(t, stdout, "Downloaded multi@2.0.0")
 	assert.Contains(t, stdout, "Downloaded top@1.0.0")
 	assert.Contains(t, stdout, "Downloaded leaf@1.0.0", "a dependency of a module from another registry comes from this one")
 	assert.Contains(t, stdout, "Skipping viareg: overridden (single_version_registry) at MODULE.bazel:8:1; "+
@@ -698,7 +699,7 @@ local_path_override(module_name = "inner", path = "../inner")
 	require.NoError(t, err)
 	var got downloadResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
-	assert.Equal(t, []string{"leaf@1.0.0", "multi@1.0.0", "pinned@2.0.0", "top@1.0.0"}, got.Modules)
+	assert.Equal(t, []string{"leaf@1.0.0", "multi@1.0.0", "multi@2.0.0", "pinned@2.0.0", "top@1.0.0"}, got.Modules)
 	assert.Equal(t, []string{"inner (local_path)", "viareg (single_version_registry)"}, got.Overridden)
 }
 
