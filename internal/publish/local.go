@@ -38,18 +38,18 @@ func CheckLocal(root *os.Root, name, version string, proposed map[string][]byte)
 }
 
 func openModule(root *os.Root, name string) (*os.Root, error) {
-	modules, err := openDirectory(root, registry.ModulesDir)
+	modules, err := openDirectory(root, registry.ModulesDir, false)
 	if err != nil {
 		return nil, err
 	}
 	defer modules.Close()
-	return openDirectory(modules, name)
+	return openDirectory(modules, name, false)
 }
 
 // Do not follow registry symlinks, even within the root. A dangling link
 // would otherwise look like a free destination.
-func openDirectory(parent *os.Root, name string) (*os.Root, error) {
-	info, err := parent.Lstat(name)
+func openDirectory(parent *os.Root, name string, version bool) (*os.Root, error) {
+	info, err := lookup(parent, name, version)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func openDirectory(parent *os.Root, name string) (*os.Root, error) {
 }
 
 func (s *Snapshot) readMetadata(root *os.Root) error {
-	info, err := root.Lstat(registry.MetadataFile)
+	info, err := lookup(root, registry.MetadataFile, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -83,54 +83,46 @@ func (s *Snapshot) readMetadata(root *os.Root) error {
 	return nil
 }
 
-// A minimal index need not list versions in metadata. Inspect the actual
-// directory names as well so a build suffix cannot hide an occupied version.
-func hasVersion(root *os.Root, version string) (bool, error) {
+// A case-insensitive lookup can succeed for the wrong entry (v1 opens V1).
+// For versions, also check aliases like 1+build even without metadata.json.
+func lookup(root *os.Root, name string, version bool) (fs.FileInfo, error) {
+	info, statErr := root.Lstat(name)
+	if statErr != nil && (!version || !errors.Is(statErr, fs.ErrNotExist)) {
+		return nil, statErr
+	}
 	dir, err := root.Open(".")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer dir.Close()
 	found := false
 	for {
 		names, err := dir.Readdirnames(128)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return false, err
+			return nil, err
 		}
-		for _, name := range names {
-			if name == version {
+		for _, entry := range names {
+			if entry == name {
 				found = true
-				continue
-			}
-			if registry.NormalizeVersion(name) == version {
-				return false, fmt.Errorf("%w: another directory resolves to this version", ErrConflict)
+			} else if version && registry.NormalizeVersion(entry) == name {
+				return nil, fmt.Errorf("%w: another directory resolves to %q", ErrConflict, name)
 			}
 		}
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) || (found && !version) {
 			break
 		}
 	}
-	if found {
-		return true, nil
+	if found != (statErr == nil) {
+		return nil, fmt.Errorf("%w: lookup of %q differs from the directory listing", ErrConflict, name)
 	}
-	// On a case-insensitive filesystem, v1 can open V1 despite having no
-	// exact match in the directory listing. A new file would collide.
-	_, err = root.Lstat(version)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return false, fmt.Errorf("%w: directory lookup differs from the listing", ErrConflict)
+	return info, statErr
 }
 
 func (s *Snapshot) readVersion(root *os.Root, version string) error {
-	exists, err := hasVersion(root, version)
-	if err != nil || !exists {
-		return err
+	dir, err := openDirectory(root, version, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	dir, err := openDirectory(root, version)
 	if err != nil {
 		return err
 	}

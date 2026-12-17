@@ -125,21 +125,35 @@ func TestCheckLocalRefusesDanglingLinks(t *testing.T) {
 	}
 }
 
-func TestCheckLocalVersionCaseAlias(t *testing.T) {
+func TestCheckLocalCaseAlias(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	require.NoError(t, err)
-	defer root.Close()
-	require.NoError(t, root.MkdirAll("modules/demo/V1", 0o755))
-	_, lookup := root.Lstat("modules/demo/v1")
-	state, err := CheckLocal(root, "demo", "v1", map[string][]byte{"MODULE.bazel": []byte("module()"), "source.json": []byte("{}")})
-	if errors.Is(lookup, fs.ErrNotExist) {
-		require.NoError(t, err)
-		require.Equal(t, New, state)
-	} else {
-		require.NoError(t, lookup)
-		require.ErrorIs(t, err, ErrConflict)
-		require.Empty(t, state)
+	for _, tc := range []struct{ actual, requested string }{
+		{"Modules", "modules"},
+		{"modules/Demo", "modules/demo"},
+		{"modules/demo/V1", "modules/demo/v1"},
+		{"modules/demo/Metadata.json", "modules/demo/metadata.json"},
+	} {
+		t.Run(tc.actual, func(t *testing.T) {
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			require.NoError(t, err)
+			defer root.Close()
+			if tc.requested == "modules/demo/metadata.json" {
+				require.NoError(t, root.MkdirAll("modules/demo", 0o755))
+				require.NoError(t, root.WriteFile(tc.actual, []byte(`{"versions":[]}`), 0o644))
+			} else {
+				require.NoError(t, root.MkdirAll(tc.actual, 0o755))
+			}
+			_, lookup := root.Lstat(tc.requested)
+			state, err := CheckLocal(root, "demo", "v1", map[string][]byte{"MODULE.bazel": []byte("module()"), "source.json": []byte("{}")})
+			if errors.Is(lookup, fs.ErrNotExist) {
+				require.NoError(t, err)
+				require.Equal(t, New, state)
+				return
+			}
+			require.NoError(t, lookup)
+			require.ErrorIs(t, err, ErrConflict)
+			require.Empty(t, state)
+		})
 	}
 }
