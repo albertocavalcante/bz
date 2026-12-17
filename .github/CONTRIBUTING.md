@@ -22,7 +22,7 @@ go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.tom
 > [!NOTE]
 > The pinned golangci-lint cannot load Go 1.27 export data. On a machine with a
 > newer Go, run the linter with `GOTOOLCHAIN=<toolchain line of go.mod>` (for
-> example `GOTOOLCHAIN=go1.26.11`). The lefthook pre-push hook does this itself.
+> example `GOTOOLCHAIN=go1.26.12`). The lefthook pre-push hook does this itself.
 
 The linter, test runner and other tools are pinned in `tools.go.mod`, which
 Dependabot does not read. Bump them with `just update-tools`, fix any new lint
