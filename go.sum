@@ -1,5 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/albertocavalcante/go-bcr v0.2.2-0.20261217225302-53aaf020c0af h1:h0XwdEJsQDHW75wILTAa0eucnxA9SWVXEX5CZeH0jHI=
+github.com/albertocavalcante/go-bcr v0.2.2-0.20261217225302-53aaf020c0af/go.mod h1:F1cpzloGEUpfiQxH1z8YbAcwEaOB8HHlyxthTuFkpsk=
 github.com/albertocavalcante/go-bzlmod v0.0.0-20261202223806-09a7dbaaf73e h1:VqrJBIbfRm+HNvXFlsq5VcVufprog7iU3+T20oxqEZ0=
 github.com/albertocavalcante/go-bzlmod v0.0.0-20261202223806-09a7dbaaf73e/go.mod h1:H0BZk+7MMLt0ey1EUDRZnht2fkgeg166kIGBfFYOuBs=
 github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261202202520-2f52bdc8758c h1:r/Y9uOSXHklSBzZ5TQg2FowUBUCveFAbhv1U2+ig768=
