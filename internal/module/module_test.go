@@ -174,6 +174,17 @@ func TestLoadContent_ParseErrorIncludesPosition(t *testing.T) {
 	}
 }
 
+func TestLoadContent_SingleVersionInMultipleVersionOverride(t *testing.T) {
+	const src = `module(name = "demo")
+multiple_version_override(module_name = "lib", versions = ["1.0"])
+`
+	_, err := LoadContent("MODULE.bazel", []byte(src))
+	const want = "MODULE.bazel:2:1: multiple_version_override: must specify at least 2 versions, found 1"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
 func TestLoadContent_MalformedIncludeIsReported(t *testing.T) {
 	t.Parallel()
 

@@ -37,16 +37,23 @@ type Snapshot struct {
 	Files    map[string][]byte
 }
 
-// Compare checks occupancy and byte identity for an archive entry with an optional
-// presubmit.yml. It does not validate archive or manifest contents.
-func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (State, error) {
+func validateRelease(name, version string) error {
 	if err := coord.Validate(name, version); err != nil {
-		return "", err
+		return err
 	}
 	// Bazel omits build metadata when constructing registry URLs. Never create
 	// a second, unreachable directory for the same version.
 	if canonical := registry.NormalizeVersion(version); canonical != version {
-		return "", fmt.Errorf("%w: %s@%s resolves to %s@%s", ErrConflict, name, version, name, canonical)
+		return fmt.Errorf("%w: %s@%s resolves to %s@%s", ErrConflict, name, version, name, canonical)
+	}
+	return nil
+}
+
+// Compare checks occupancy and byte identity for an archive entry with an optional
+// presubmit.yml. It does not validate archive or manifest contents.
+func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (State, error) {
+	if err := validateRelease(name, version); err != nil {
+		return "", err
 	}
 	if err := checkFiles(name, version, proposed); err != nil {
 		return "", err

@@ -114,7 +114,9 @@ func FuzzArchiveIdentity(f *testing.F) {
 			t.Skip()
 		}
 		before := bytes.Clone(data)
-		if checkIdentity("MODULE.bazel", data, "rules_bz_demo") == nil && checkIdentity("MODULE.bazel", data, "other") == nil {
+		_, firstErr := parseIdentity("MODULE.bazel", data, "rules_bz_demo")
+		_, otherErr := parseIdentity("MODULE.bazel", data, "other")
+		if firstErr == nil && otherErr == nil {
 			t.Fatal("same archive accepted for two module names")
 		}
 		if !bytes.Equal(data, before) {

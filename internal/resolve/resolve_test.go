@@ -182,7 +182,7 @@ func TestVersionlessDep(t *testing.T) {
 			want: missing("MODULE.bazel:2:1"),
 		},
 		{
-			name: "multiple_version_override", module: `bazel_dep(name = "a")` + "\n" + `multiple_version_override(module_name = "a", versions = ["1.0"])`,
+			name: "multiple_version_override", module: `bazel_dep(name = "a")` + "\n" + `multiple_version_override(module_name = "a", versions = ["1.0", "2.0"])`,
 			want: missing("MODULE.bazel:2:1"),
 		},
 		{name: "included file", module: `include("//d:x.MODULE.bazel")`, want: missing("d/x.MODULE.bazel:1:1")},

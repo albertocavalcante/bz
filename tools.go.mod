@@ -15,7 +15,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/albertocavalcante/go-bcr v0.2.2-0.20261217225302-53aaf020c0af
 	github.com/albertocavalcante/go-bzlmod v0.0.0-20261124022258-667e22eb6b51
-	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261201220507-6f9a639ed367
+	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261217231049-a56ef32e59db
 	github.com/bazelbuild/buildtools v0.0.0-20250602201422-b1e23f1025b8
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10

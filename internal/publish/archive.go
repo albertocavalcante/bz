@@ -34,16 +34,16 @@ func InspectArchive(r io.Reader, name, stripPrefix string) (source.File, error) 
 	if err != nil {
 		return source.File{}, fmt.Errorf("read %q from source archive: %w", manifest, err)
 	}
-	if err := checkIdentity(manifest, file.Data, name); err != nil {
+	if _, err := parseIdentity(manifest, file.Data, name); err != nil {
 		return source.File{}, err
 	}
 	return file, nil
 }
 
-func checkIdentity(path string, data []byte, name string) error {
+func parseIdentity(path string, data []byte, name string) (*ast.ModuleDecl, error) {
 	parsed, err := module.LoadContent(path, data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// File.Module retains only the last declaration.
@@ -54,13 +54,13 @@ func checkIdentity(path string, data []byte, name string) error {
 		}
 	}
 	if count != 1 {
-		return fmt.Errorf("%s: expected one module() declaration, found %d", path, count)
+		return nil, fmt.Errorf("%s: expected one module() declaration, found %d", path, count)
 	}
 	if parsed.Name() == "" {
-		return fmt.Errorf("%s: module() requires a literal name for publication", path)
+		return nil, fmt.Errorf("%s: module() requires a literal name for publication", path)
 	}
 	if parsed.Name() != name {
-		return fmt.Errorf("%s: module name %q does not match %q", path, parsed.Name(), name)
+		return nil, fmt.Errorf("%s: module name %q does not match %q", path, parsed.Name(), name)
 	}
-	return nil
+	return parsed.Module, nil
 }
