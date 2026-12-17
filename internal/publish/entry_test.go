@@ -75,6 +75,23 @@ func TestCompareReportsFirstDifference(t *testing.T) {
 	require.Equal(t, []byte("new"), proposed["MODULE.bazel"])
 }
 
+func TestCompareRefusesUnsupportedLayout(t *testing.T) {
+	t.Parallel()
+	for _, names := range [][]string{
+		{"patches", "patches/fix.patch"},
+		{"patches/fix.patch", "patches"},
+		{"module.bazel"},
+	} {
+		files := map[string][]byte{"MODULE.bazel": []byte("module()"), "source.json": []byte("{}")}
+		for _, name := range names {
+			files[name] = []byte("extra")
+		}
+		state, err := (Snapshot{}).Compare("demo", "1", files)
+		require.ErrorIs(t, err, coord.ErrInvalidPath)
+		require.Empty(t, state)
+	}
+}
+
 func TestCompareCoordinates(t *testing.T) {
 	t.Parallel()
 	snapshot := Snapshot{}

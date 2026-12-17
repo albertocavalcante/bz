@@ -37,7 +37,8 @@ type Snapshot struct {
 	Files    map[string][]byte
 }
 
-// Compare checks occupancy and byte identity. It does not validate archive or manifest contents.
+// Compare checks occupancy and byte identity for an archive entry with an optional
+// presubmit.yml. It does not validate archive or manifest contents.
 func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (State, error) {
 	if err := coord.Validate(name, version); err != nil {
 		return "", err
@@ -52,8 +53,10 @@ func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (Sta
 	}
 	names := slices.Sorted(maps.Keys(proposed))
 	for _, file := range names {
-		if err := coord.ValidateRegistryPath(name + "/" + version + "/" + file); err != nil {
-			return "", err
+		switch file {
+		case registry.ModuleBazelFile, registry.SourceFile, "presubmit.yml":
+		default:
+			return "", fmt.Errorf("%w: unsupported version file %q", coord.ErrInvalidPath, file)
 		}
 	}
 	if err := s.checkMetadata(name, version); err != nil {
