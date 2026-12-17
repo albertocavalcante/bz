@@ -10,9 +10,9 @@ require (
 	github.com/albertocavalcante/go-bzlmod v0.0.0-20261202223806-09a7dbaaf73e
 	github.com/albertocavalcante/go-bzlmod-ast v0.0.0-20261217231049-a56ef32e59db
 	github.com/bazelbuild/buildtools v0.0.0-20250602201422-b1e23f1025b8
-	github.com/charmbracelet/bubbles v1.0.0
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/bubbles v1.0.1
+	github.com/charmbracelet/bubbletea v1.3.11
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/muesli/termenv v0.16.0
 	github.com/pandatix/go-cvss v0.6.4
@@ -21,7 +21,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
 	go.starlark.net v0.0.0-20260102030733-3fee463870c9
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
