@@ -16,25 +16,33 @@ import (
 // CheckLocal compares an entry with a local registry rooted above modules/.
 // It makes no reservation. Recheck the destination before applying a plan.
 func CheckLocal(root *os.Root, name, version string, proposed map[string][]byte) (State, error) {
-	if err := coord.Validate(name, version); err != nil {
-		return "", err
-	}
-	var s Snapshot
-	module, err := openModule(root, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return s.Compare(name, version, proposed)
-	}
+	s, err := readLocal(root, name, version)
 	if err != nil {
 		return "", err
 	}
+	return s.Compare(name, version, proposed)
+}
+
+func readLocal(root *os.Root, name, version string) (Snapshot, error) {
+	var s Snapshot
+	if err := coord.Validate(name, version); err != nil {
+		return Snapshot{}, err
+	}
+	module, err := openModule(root, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
 	defer module.Close()
 	if err := s.readMetadata(module); err != nil {
-		return "", fmt.Errorf("%s/metadata.json: %w", name, err)
+		return Snapshot{}, fmt.Errorf("%s/metadata.json: %w", name, err)
 	}
 	if err := s.readVersion(module, version); err != nil {
-		return "", fmt.Errorf("%s@%s: %w", name, version, err)
+		return Snapshot{}, fmt.Errorf("%s@%s: %w", name, version, err)
 	}
-	return s.Compare(name, version, proposed)
+	return s, nil
 }
 
 func openModule(root *os.Root, name string) (*os.Root, error) {
