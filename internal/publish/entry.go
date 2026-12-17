@@ -53,9 +53,7 @@ func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (Sta
 	}
 	names := slices.Sorted(maps.Keys(proposed))
 	for _, file := range names {
-		switch file {
-		case registry.ModuleBazelFile, registry.SourceFile, "presubmit.yml":
-		default:
+		if !supportedFile(file) {
 			return "", fmt.Errorf("%w: unsupported version file %q", coord.ErrInvalidPath, file)
 		}
 	}
@@ -80,6 +78,10 @@ func (s Snapshot) Compare(name, version string, proposed map[string][]byte) (Sta
 		}
 	}
 	return Unchanged, nil
+}
+
+func supportedFile(name string) bool {
+	return name == registry.ModuleBazelFile || name == registry.SourceFile || name == "presubmit.yml"
 }
 
 func checkFiles(name, version string, files map[string][]byte) error {
