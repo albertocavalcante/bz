@@ -10,11 +10,11 @@ pre-commit:
     # main checkout's .git). Unset the repository-selecting variables.
     go-vet:
       glob: "*.go"
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX go vet ./...
+      run: tools/hooks/run-check.sh go-vet 300 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX go vet ./...
 
     go-test:
       glob: "*.go"
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX go test ./...
+      run: tools/hooks/run-check.sh go-test 900 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX go test ./...
 
     dprint:
       glob: "*.{md,json,toml,yml,yaml}"
@@ -36,8 +36,8 @@ commit-msg:
 pre-push:
   commands:
     go-build:
-      run: go build ./...
+      run: tools/hooks/run-check.sh go-build 300 go build ./...
 
     lint:
       # The pinned golangci-lint needs the toolchain from go.mod (not a newer local Go).
-      run: GOTOOLCHAIN="$(awk '/^toolchain /{print $2}' go.mod)" go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.toml
+      run: GOTOOLCHAIN="$(awk '/^toolchain /{print $2}' go.mod)" tools/hooks/run-check.sh lint 600 go tool -modfile=tools.go.mod golangci-lint run --config=tools/lint/golangci.toml
