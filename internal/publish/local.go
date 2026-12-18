@@ -1,7 +1,6 @@
 package publish
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,24 +22,29 @@ func CheckLocal(root *os.Root, name, version string, proposed map[string][]byte)
 	return s.Compare(name, version, proposed)
 }
 
-func readLocal(root *os.Root, name, version string) (Snapshot, error) {
-	var s Snapshot
+type localSnapshot struct {
+	Snapshot
+	catalog *catalogDocument
+}
+
+func readLocal(root *os.Root, name, version string) (localSnapshot, error) {
+	var s localSnapshot
 	if err := coord.Validate(name, version); err != nil {
-		return Snapshot{}, err
+		return localSnapshot{}, err
 	}
 	module, err := openModule(root, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}
 	if err != nil {
-		return Snapshot{}, err
+		return localSnapshot{}, err
 	}
 	defer module.Close()
 	if err := s.readMetadata(module); err != nil {
-		return Snapshot{}, fmt.Errorf("%s/metadata.json: %w", name, err)
+		return localSnapshot{}, fmt.Errorf("%s/metadata.json: %w", name, err)
 	}
 	if err := s.readVersion(module, version); err != nil {
-		return Snapshot{}, fmt.Errorf("%s@%s: %w", name, version, err)
+		return localSnapshot{}, fmt.Errorf("%s@%s: %w", name, version, err)
 	}
 	return s, nil
 }
@@ -67,7 +71,7 @@ func openDirectory(parent *os.Root, name string, version bool) (*os.Root, error)
 	return parent.OpenRoot(registry.DirectoryPath(name))
 }
 
-func (s *Snapshot) readMetadata(root *os.Root) error {
+func (s *localSnapshot) readMetadata(root *os.Root) error {
 	info, err := lookup(root, registry.MetadataFile, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -82,12 +86,11 @@ func (s *Snapshot) readMetadata(root *os.Root) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, &s.Metadata); err != nil {
+	s.catalog, err = parseCatalog(raw)
+	if err != nil {
 		return err
 	}
-	if s.Metadata == nil {
-		return errors.New("expected a metadata object")
-	}
+	s.Metadata = s.catalog.Metadata
 	return nil
 }
 
