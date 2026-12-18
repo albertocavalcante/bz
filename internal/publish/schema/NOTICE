@@ -1,0 +1,9 @@
+metadata.schema.json is an unmodified copy from the Bazel Central Registry.
+
+Source: https://github.com/bazelbuild/bazel-central-registry/blob/208560132f1f15c423ac5839c81b5cc9b639deeb/metadata.schema.json
+Author: Bazel Central Registry contributors
+License: Apache License 2.0 (see ../../../LICENSE-APACHE)
+SHA-256: 209cba1f267a7d4af74e31edd296aa417874e235c712986b17a8e5347a1bddc8
+
+When updating, review the policy changes, replace the file verbatim, update
+the source and checksum above, and run go test ./internal/publish.
