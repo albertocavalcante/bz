@@ -97,3 +97,18 @@ func TestPlanBCRBackport(t *testing.T) {
 	require.Equal(t, strings.Replace(bcrTemplate, "[]", `["1.1.0","1.01.1","2"]`, 1), string(got.Metadata.After))
 	require.NoError(t, got.CheckBase(root))
 }
+
+func TestBCRMaintainerIDs(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	defer root.Close()
+	r := Release{Name: "demo", Version: "1.2", URL: "https://example.org/demo.tgz"}
+	raw := releaseArchive(t, "MODULE.bazel", `module(name="demo")`)
+	for _, id := range []string{"7.0", "7e0", "9223372036854775808"} {
+		field := `"github_user_id":` + id
+		template := strings.Replace(bcrTemplate, `"github_user_id":7`, field, 1)
+		got, err := PlanBCRCatalog(root, r, bytes.NewReader(raw), []byte(template))
+		require.NoError(t, err)
+		require.Contains(t, string(got.Metadata.After), field)
+	}
+}

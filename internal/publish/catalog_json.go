@@ -26,12 +26,21 @@ func parseCatalog(raw []byte) (*catalogDocument, error) {
 	if !utf8.Valid(raw) {
 		return nil, errors.New("expected UTF-8 JSON")
 	}
-	doc := &catalogDocument{raw: raw}
-	if err := json.Unmarshal(raw, &doc.Metadata); err != nil {
+	// Only these fields control registry lookups. Decoding maintainer IDs
+	// into Go ints here would reject valid JSON Schema integers such as 7.0.
+	var index *struct {
+		Versions       []string          `json:"versions"`
+		YankedVersions map[string]string `json:"yanked_versions"`
+	}
+	if err := json.Unmarshal(raw, &index); err != nil {
 		return nil, err
 	}
-	if doc.Metadata == nil {
+	if index == nil {
 		return nil, errors.New("expected a metadata object")
+	}
+	doc := &catalogDocument{
+		Metadata: &registry.Metadata{Versions: index.Versions, YankedVersions: index.YankedVersions},
+		raw:      raw,
 	}
 
 	// Unmarshal accepts duplicate keys and matches struct fields without
