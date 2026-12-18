@@ -29,6 +29,34 @@ Dependabot does not read. Bump them with `just update-tools`, fix any new lint
 findings in the same PR, and run `just tidy` after adding a dependency so CI's
 tidy check passes for both `go.mod` and `tools.go.mod`.
 
+## Slow or failed Go hooks
+
+The first push can compile the pinned linter before linting starts. If repeated pushes are
+slow, check `go env GOCACHE` and free space on that volume. Clearing a live Go cache can
+break another build. Keep the cache on a volume where it can be reused between pushes.
+
+With GNU coreutils installed, the following deadlines cover the entire command, including
+tool compilation. Without GNU `timeout` or `gtimeout`, the checks still run and warn that
+the wrapper cannot enforce a deadline.
+
+| Hook       | Check         | Deadline   |
+| ---------- | ------------- | ---------- |
+| Pre-commit | Go vet        | 5 minutes  |
+| Pre-commit | Go tests      | 15 minutes |
+| Pre-push   | Go build      | 5 minutes  |
+| Pre-push   | Pinned linter | 10 minutes |
+
+The linter also has its own five-minute analysis limit. A wrapper timeout normally exits
+with 124. A process still running ten seconds after termination can be killed forcibly.
+
+To inspect recent failures across worktrees, run
+`tail "$(git rev-parse --git-common-dir)/hook-failures/checks.log"`. The log is created
+on the first failure and records only the UTC timestamp, check name, exit status and
+elapsed seconds. Delete it when you no longer need the history.
+
+Run `tools/hooks/run-check-test.sh` to check failure handling. Install GNU coreutils
+to include the timeout and child cleanup test.
+
 ## Commit Messages
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/):
