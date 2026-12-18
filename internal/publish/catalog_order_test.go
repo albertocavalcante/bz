@@ -22,17 +22,24 @@ func TestCatalogOrder(t *testing.T) {
 		require.Equal(t, tc.want, compareBCR(a, b), "%s vs %s", tc.a, tc.b)
 		require.Equal(t, -tc.want, compareBCR(b, a), "%s vs %s", tc.b, tc.a)
 	}
-	versions := []string{"1.1.0", "2"}
+}
+
+func TestBackportOrder(t *testing.T) {
+	doc, err := parseCatalog([]byte(`{"versions":["1.1.0","2"]}`))
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		order VersionOrder
-		index int
-	}{{BazelOrder, 0}, {BCROrder, 1}} {
-		i, err := insertionIndex(versions, "1.01.1", tc.order)
+		want  string
+	}{
+		{BazelOrder, `{"versions":["1.01.1","1.1.0","2"]}`},
+		{BCROrder, `{"versions":["1.1.0","1.01.1","2"]}`},
+	} {
+		got, err := doc.insert("1.01.1", tc.order)
 		require.NoError(t, err)
-		require.Equal(t, tc.index, i)
+		require.Equal(t, tc.want, string(got))
 	}
-	_, err := insertionIndex(versions, "1.3", "")
+	_, err = doc.insert("1.3", "")
 	require.EqualError(t, err, "choose Bazel or BCR version order")
-	_, err = insertionIndex(versions[:1], "1.01.1", BCROrder)
+	_, err = insertionIndex([]string{"1.1.0"}, "1.01.1", BCROrder)
 	require.EqualError(t, err, "latest version differs: BCR selects 1.01.1, Bazel selects 1.1.0")
 }
