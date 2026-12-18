@@ -34,47 +34,51 @@ type Addition struct {
 // PlanPlain proposes two files for a minimal index, or no changes on an exact
 // retry. It reads the supplied archive and registry without fetching the URL.
 func PlanPlain(root *os.Root, release Release, archive io.Reader) ([]Addition, error) {
-	if err := validateRelease(release.Name, release.Version); err != nil {
+	s, files, err := planFiles(root, release, archive)
+	if err != nil {
 		return nil, err
+	}
+	// Without a metadata update, a retry would find an unlisted version.
+	if s.Metadata != nil && len(files) != 0 {
+		return nil, fmt.Errorf("%w: %s@%s needs a metadata.json update", ErrIncomplete, release.Name, release.Version)
+	}
+	return files, nil
+}
+
+func planFiles(root *os.Root, release Release, archive io.Reader) (localSnapshot, []Addition, error) {
+	if err := validateRelease(release.Name, release.Version); err != nil {
+		return localSnapshot{}, nil, err
 	}
 	if !validArchiveURL(release.URL) {
 		// A parse error can include the entire URL, including credentials.
-		return nil, errors.New("source.json: provide an HTTPS archive URL with a host and file path, without credentials, query or fragment")
+		return localSnapshot{}, nil, errors.New("source.json: provide an HTTPS archive URL with a host and file path, without credentials, query or fragment")
 	}
 	file, err := InspectArchive(archive, release.Name, release.StripPrefix)
 	if err != nil {
-		return nil, err
+		return localSnapshot{}, nil, err
 	}
 	manifest, err := StampModule(file.Data, release.Name, release.Version)
 	if err != nil {
-		return nil, err
+		return localSnapshot{}, nil, err
 	}
 	source, err := release.sourceJSON(file.Integrity)
 	if err != nil {
-		return nil, err
+		return localSnapshot{}, nil, err
 	}
 	s, err := readLocal(root, release.Name, release.Version)
 	if err != nil {
-		return nil, err
+		return localSnapshot{}, nil, err
 	}
-	return s.planPlain(release, manifest, source)
-}
-
-func (s Snapshot) planPlain(r Release, manifest, source []byte) ([]Addition, error) {
-	state, err := s.Compare(r.Name, r.Version, map[string][]byte{
+	state, err := s.Compare(release.Name, release.Version, map[string][]byte{
 		registry.ModuleBazelFile: manifest,
 		registry.SourceFile:      source,
 	})
 	if err != nil || state == Unchanged {
-		return nil, err
+		return s, nil, err
 	}
-	// Without a metadata update, a retry would find an unlisted version.
-	if s.Metadata != nil {
-		return nil, fmt.Errorf("%w: %s@%s needs a metadata.json update", ErrIncomplete, r.Name, r.Version)
-	}
-	return []Addition{
-		{Path: registry.ModuleBazelPath(r.Name, r.Version), Data: manifest, SHA256: sha256.Sum256(manifest)},
-		{Path: registry.SourcePath(r.Name, r.Version), Data: source, SHA256: sha256.Sum256(source)},
+	return s, []Addition{
+		{Path: registry.ModuleBazelPath(release.Name, release.Version), Data: manifest, SHA256: sha256.Sum256(manifest)},
+		{Path: registry.SourcePath(release.Name, release.Version), Data: source, SHA256: sha256.Sum256(source)},
 	}, nil
 }
 
