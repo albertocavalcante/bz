@@ -37,6 +37,10 @@ type CatalogPlan struct {
 // An exact retry returns an empty plan. Neither case writes to root.
 // It does not validate BCR-specific fields or generate a presubmit file.
 func PlanCatalog(root *os.Root, release Release, archive io.Reader, opts CatalogOptions) (CatalogPlan, error) {
+	return planCatalog(root, release, archive, opts, nil)
+}
+
+func planCatalog(root *os.Root, release Release, archive io.Reader, opts CatalogOptions, check func([]byte) error) (CatalogPlan, error) {
 	s, files, err := planFiles(root, release, archive)
 	if err != nil {
 		return CatalogPlan{}, err
@@ -58,6 +62,12 @@ func PlanCatalog(root *os.Root, release Release, archive io.Reader, opts Catalog
 	after, err := doc.insert(release.Version, opts.Order)
 	if err != nil {
 		return CatalogPlan{}, fmt.Errorf("%s/metadata.json: %w", release.Name, err)
+	}
+	// An unchanged entry can still violate the target registry's policy.
+	if check != nil {
+		if err := check(after); err != nil {
+			return CatalogPlan{}, fmt.Errorf("%s/metadata.json: %w", release.Name, err)
+		}
 	}
 	if len(files) == 0 {
 		return CatalogPlan{}, nil
