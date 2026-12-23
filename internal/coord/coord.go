@@ -53,8 +53,8 @@ const (
 // directory (file names such as "MODULE.bazel", ".bazelignore" or
 // "patches/fix.patch"): no separators, and none of '%', '?', '#', ':',
 // whitespace or control characters. A leading dot is allowed because BCR
-// overlays ship dotfiles; ".", "..", ".git" and ".bz-" temp names are refused
-// separately by [ValidateRegistryPath].
+// overlays ship dotfiles; ".", "..", all-dot segments, ".git" and ".bz-"
+// (any case) are refused separately by [ValidateRegistryPath].
 var fileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 
 // moduleFileSegmentPattern restricts the file segment of a path directly
