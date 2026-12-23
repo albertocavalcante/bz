@@ -27,16 +27,22 @@ var verifyCmd = &cobra.Command{
 	Args:  cmdutil.NoArgs,
 	Short: "Verify cached MODULE.bazel dependency closure",
 	Long: `Checks that the cache holds what an offline resolution of the current
-MODULE.bazel reads, the module set bz cache download fills: MODULE.bazel is
-resolved against the cache as bz mod graph --offline resolves it, with your
-module's development dependencies, its overrides applied to the whole graph,
-and the modules Bazel's built-in bazel_tools requires when bz knows the Bazel
-release. Each module the resolution reads must have a parseable MODULE.bazel,
-a valid metadata.json and, when cached, a valid source.json. A module an
-override takes from elsewhere is listed as skipped.
+MODULE.bazel reads, the module set bz cache download fills. MODULE.bazel is
+resolved against the cache, with your module's development dependencies, its
+overrides applied to the whole graph, and the modules Bazel's built-in
+bazel_tools requires when bz knows the Bazel release. The cache is read
+whatever the network mode and registry setting, and an empty or absent cache
+is checked like any other. Each module the resolution reads must have a
+parseable MODULE.bazel and a valid metadata.json, and each version it selects
+a valid source.json. A module an override takes from a local path, a
+repository, an archive or another file:// registry is listed as skipped. Verify never uses the
+network: an override that names a remote registry fails it, because offline
+commands cannot read that registry.
 
 When the cache lacks a module file, resolution stops there, so verify names
 that module and others may be missing too; bz cache download fetches them all.
+With --format=json the report then has "partial": true and lists no cached
+modules, since none was checked. A resolution failure is reported in "error".
 Source archive availability requires a separate check.
 
 Examples:
@@ -54,16 +60,24 @@ func configureVerifyCmd() {
 
 // verifyResult holds the result of a verify operation for JSON output.
 type verifyResult struct {
-	Complete       bool     `json:"complete"`
-	Cached         int      `json:"cached"`
-	Missing        int      `json:"missing"`
-	Skipped        int      `json:"skipped"`
+	Complete bool `json:"complete"`
+	Cached   int  `json:"cached"`
+	Missing  int  `json:"missing"`
+	Skipped  int  `json:"skipped"`
+	// Partial says resolution stopped at a module file the cache lacks:
+	// missing_modules names the ones it stopped at, others may be missing,
+	// and cached_modules is empty because no module was checked.
+	Partial        bool     `json:"partial,omitempty"`
 	CachedModules  []string `json:"cached_modules"`
 	MissingModules []string `json:"missing_modules"`
-	// IncompleteModules says why a module listed in missing_modules has a
-	// readable MODULE.bazel but is still not complete.
+	// IncompleteModules says why a module listed in missing_modules is not
+	// complete when the reason is not a missing MODULE.bazel: one that does
+	// not parse, or a missing or invalid metadata.json or source.json.
 	IncompleteModules []incompleteModule `json:"incomplete_modules,omitempty"`
 	SkippedModules    []string           `json:"skipped_modules"`
+	// Error is why MODULE.bazel could not be resolved against the cache,
+	// such as a damaged cached file; nothing else was checked.
+	Error string `json:"error,omitempty"`
 }
 
 type incompleteModule struct {
@@ -100,18 +114,22 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load MODULE.bazel: %w", err)
 	}
 
+	statuses, partial, err := verifyResolvedModules(cmdutil.CommandContext(cmd), cmd.ErrOrStderr(), cacheDir, f)
+	if err != nil {
+		if verifyFormat == cmdutil.FormatJSON {
+			if jsonErr := printVerifyJSON(out, verifyResult{Error: err.Error()}); jsonErr != nil {
+				return jsonErr
+			}
+		}
+		return err
+	}
 	if verifyFormat != cmdutil.FormatJSON {
 		fmt.Fprintln(out, "Verifying cache for MODULE.bazel dependencies...")
 		fmt.Fprintln(out)
 	}
 
-	statuses, partial, err := verifyResolvedModules(cmdutil.CommandContext(cmd), cmd.ErrOrStderr(), cacheDir, f)
-	if err != nil {
-		return err
-	}
-
 	// Build result
-	result := verifyResult{}
+	result := verifyResult{Partial: partial}
 	for _, s := range statuses {
 		if s.skipped {
 			result.Skipped++
@@ -142,7 +160,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	} else {
 		printVerifyText(out, statuses)
 		if result.Skipped > 0 {
-			fmt.Fprintf(out, "\nnote: %d module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them\n", result.Skipped)
+			fmt.Fprintf(out, "\nnote: %d module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n", result.Skipped)
 		}
 		if partial {
 			fmt.Fprintln(out, "\nnote: resolution stops at the first module file the cache lacks, so other modules may be missing too")
@@ -174,7 +192,8 @@ func runVerify(cmd *cobra.Command, args []string) error {
 // verifyResolvedModules checks the module set cache download fills for root:
 // it resolves root against the cache, as offline mode does, and checks every
 // module file the resolution read from it. A module an override takes from
-// elsewhere is skipped, as download skips it. When the cache lacks a file the
+// elsewhere is skipped, as download skips it; resolve refuses an override
+// that names a remote registry, which offline mode cannot read. When the cache lacks a file the
 // resolution needs, the modules missing it are returned with partial set,
 // since resolution stopped there; any other resolution failure is err. Bazel
 // release notes go to stderr, as download prints them.
@@ -256,7 +275,7 @@ func printVerifyText(w io.Writer, statuses []moduleStatus) {
 	for _, s := range statuses {
 		label := (moduleVersion{name: s.name, version: s.version}).label()
 		if s.skipped {
-			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: overridden ("+s.kind+"))"))
+			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: "+s.kind+" override)"))
 		} else if s.problem != "" {
 			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(incomplete: "+s.problem+")"))
 		} else if s.cached {

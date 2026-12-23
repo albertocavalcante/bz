@@ -50,8 +50,9 @@ type Options struct {
 	// offline mode serves the default registry, and does not refuse an
 	// explicit registry: bz cache verify checks the cache itself, whose
 	// entries do not record their registry. A cache directory that does not
-	// exist yet is an empty cache. An override that names a remote registry
-	// is read from it as usual, so offline mode still refuses one.
+	// exist yet is an empty cache. It never reads the network: an override
+	// that names a remote registry is refused, online too, because offline
+	// mode cannot read that registry and the cache does not hold it.
 	Cache bool
 	// BazelVersion is the value of the command's BazelVersionFlag; empty
 	// falls back to the version Bazelisk selects (USE_BAZEL_VERSION, then
@@ -138,7 +139,7 @@ func Run(ctx context.Context, f *module.File, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := offlineOverrideRegistry(opts.Command, f); err != nil {
+	if err := offlineOverrideRegistry(opts, f); err != nil {
 		return nil, err
 	}
 	if opts.IncludeDev {
@@ -339,6 +340,9 @@ func uncachedToolModules(f *module.File, cacheDir, bazelVersion string) []graph.
 			missing = append(missing, graph.ModuleKey{Name: dep.Name, Version: registry.NormalizeVersion(dep.Version)})
 		}
 	}
+	slices.SortFunc(missing, func(a, b graph.ModuleKey) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version))
+	})
 	return missing
 }
 
@@ -408,11 +412,21 @@ func cacheRegistry(opts Options) (resolverURL, cacheDir string, err error) {
 	return fileURL(dir), dir, nil
 }
 
-// offlineOverrideRegistry refuses, in offline mode, an override that names a
-// remote registry: bz's cache stands in only for the default registry, so
-// resolving would read the override's registry over the network. A file
-// registry is read as usual.
-func offlineOverrideRegistry(command string, f *module.File) error {
+// offlineOverrideRegistry refuses, in offline mode or with opts.Cache, an
+// override that names a remote registry: bz's cache stands in only for the
+// default registry, so resolving would read the override's registry over the
+// network. A file registry is read as usual.
+func offlineOverrideRegistry(opts Options, f *module.File) error {
+	if opts.Cache {
+		ov, ok := remoteOverrideRegistry(f)
+		if !ok {
+			return nil
+		}
+		return fmt.Errorf("the %s_override at %s takes module %q from %s, which the bz cache does not hold, "+
+			"so offline commands cannot resolve %s\n"+
+			"help: drop the override's registry to take the module from the default registry, or name a file:// registry that is available offline",
+			ov.Type, ov.Location(filepath.Base(f.Path)), ov.Module, httpclient.DisplayURL(ov.Registry), filepath.Base(f.Path))
+	}
 	if offline, err := cli.EffectivelyOffline(); err != nil || !offline {
 		return err
 	}
@@ -420,7 +434,7 @@ func offlineOverrideRegistry(command string, f *module.File) error {
 	if !ok {
 		return nil
 	}
-	err := cli.CheckOfflineAllowed(command)
+	err := cli.CheckOfflineAllowed(opts.Command)
 	if offline := (*cli.OfflineModeError)(nil); errors.As(err, &offline) {
 		offline.Description = fmt.Sprintf("to read module %q from %s, which the %s_override at %s names,",
 			ov.Module, httpclient.DisplayURL(ov.Registry), ov.Type, ov.Location(filepath.Base(f.Path)))
@@ -472,11 +486,11 @@ func resolveError(err error, f *module.File, modulePath string, opts Options, re
 		coordinate := regErr.ModuleName + "@" + regErr.Version
 		file := path.Base(regErr.URL)
 		// An override can name another registry; report the one that answered.
-		if base, _, found := strings.Cut(regErr.URL, "/"+registry.ModulesDir+"/"); found && base != resolverURL && cacheDir == "" {
+		if base, _, found := strings.Cut(regErr.URL, "/"+registry.ModulesDir+"/"); found && base != resolverURL && !inCache(regErr.URL, cacheDir) {
 			shown = httpclient.DisplayURL(base)
 		}
 		switch {
-		case regErr.StatusCode == http.StatusNotFound && cacheDir != "":
+		case regErr.StatusCode == http.StatusNotFound && inCache(regErr.URL, cacheDir):
 			where := "which offline mode reads instead of " + shown
 			if opts.Cache {
 				where = "which bz " + opts.Command + " checks"
@@ -530,12 +544,30 @@ func resolveError(err error, f *module.File, modulePath string, opts Options, re
 		// The resolver names the cached file it could not read or parse.
 		help = fmt.Sprintf("a file in the bz cache at %s may be damaged; run `bz cache download` while online to replace it", cacheDir)
 	case opts.Cache:
-		// The cache needs no network, so reachability is no help.
-		if _, ok := remoteOverrideRegistry(f); !ok {
-			return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
-		}
+		// Reading the cache uses no network, so reachability is no help.
+		return fmt.Errorf("cannot resolve the dependencies in %s: %s", modulePath, cause)
 	}
 	return fmt.Errorf("cannot resolve the dependencies in %s: %s\nhelp: %s", modulePath, cause, help)
+}
+
+// inCache reports whether the file:// URL fileURL names a file inside the
+// cache directory cacheDir, comparing cleaned filesystem paths: a file
+// registry an override names can also answer 404, and that is not a file
+// bz cache download would fetch.
+func inCache(fileURL, cacheDir string) bool {
+	if cacheDir == "" {
+		return false
+	}
+	reg, err := registry.New(fileURL)
+	if err != nil {
+		return false
+	}
+	file, ok := reg.(*registry.FileRegistry)
+	if !ok {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(cacheDir), filepath.Clean(file.Root()))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // registryURLHelp says where to fix a registry URL the resolver refuses:

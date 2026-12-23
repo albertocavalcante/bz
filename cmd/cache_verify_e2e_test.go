@@ -55,7 +55,7 @@ bazel_dep(name = "parent", version = "1.0.0")
 // verifyAfterDownload writes MODULE.bazel and the local child module that
 // local_path_override names, downloads the closure from a registry built from
 // modules, and returns what verify reports as cached and skipped, failing
-// unless both commands succeed.
+// unless download, verify and an offline mod graph all succeed.
 func verifyAfterDownload(t *testing.T, modules map[string]testutil.TestModule, moduleBazel string) (cached, skipped []string) {
 	t.Helper()
 	syncEnv(t)
@@ -84,6 +84,10 @@ func verifyAfterDownload(t *testing.T, modules map[string]testutil.TestModule, m
 	stdout, stderr, code = runCLI(t, "cache", "verify")
 	require.Equalf(t, 0, code, "verify: stdout=%s\nstderr=%s", stdout, stderr)
 	require.Contains(t, stdout, "Cache is COMPLETE")
+
+	// What verify passes, offline resolution can read.
+	stdout, stderr, code = runCLI(t, "mod", "graph", "--offline")
+	require.Equalf(t, 0, code, "mod graph --offline: stdout=%s\nstderr=%s", stdout, stderr)
 	return result.CachedModules, result.SkippedModules
 }
 

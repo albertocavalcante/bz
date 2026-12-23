@@ -125,8 +125,13 @@ func TestVerifyCmd_JSONOutputIncomplete(t *testing.T) {
 `}, rulesGoCache(t))
 	require.Error(t, err)
 	assert.False(t, result.Complete)
+	assert.True(t, result.Partial, "resolution stopped at the missing module")
 	assert.Equal(t, 1, result.Missing)
 	assert.Equal(t, []string{"gazelle@0.38.0"}, result.MissingModules)
+	// Resolution stopped before any module was checked, so none is counted
+	// as cached, though rules_go is.
+	assert.Equal(t, 0, result.Cached)
+	assert.Empty(t, result.CachedModules)
 }
 
 // A damaged cached MODULE.bazel fails verify with the resolver's error,
@@ -136,11 +141,19 @@ func TestVerifyCmd_MalformedCachedModuleFails(t *testing.T) {
 	modulePath := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel")
 	require.NoError(t, os.WriteFile(modulePath, []byte("bazel_dep("), 0o644))
 
-	_, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+	out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
 
 	require.Error(t, err)
+	assert.Empty(t, out)
 	assert.Contains(t, err.Error(), "fetch rules_go@0.50.1: parse local module file "+modulePath)
 	assert.Contains(t, err.Error(), "\nhelp: a file in the bz cache at "+cacheDir+" may be damaged; run `bz cache download` while online to replace it")
+
+	result, jsonErr := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+	require.Error(t, jsonErr)
+	assert.False(t, result.Complete)
+	assert.Equal(t, jsonErr.Error(), result.Error)
+	assert.Contains(t, result.Error, "parse local module file "+modulePath)
+	assert.Empty(t, result.CachedModules)
 }
 
 func TestReadCachedModuleBazel_RejectsModulesSymlink(t *testing.T) {
@@ -231,8 +244,8 @@ local_path_override(module_name = "local_dep", path = "LOCAL")
 	require.NoError(t, err)
 	assert.Equal(t, "Verifying cache for MODULE.bazel dependencies...\n\n"+
 		"  ✓ rules_go@0.50.1\n"+
-		"  - local_dep (skipped: overridden (local_path))\n\n"+
-		"note: 1 module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them\n\n"+
+		"  - local_dep (skipped: local_path override)\n\n"+
+		"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n"+
 		"Cache is COMPLETE for declared MODULE.bazel closure.\n", out)
 
 	result, err := verifyJSON(t, files, cacheDir)
@@ -286,8 +299,8 @@ include("//deps:o.MODULE.bazel")
 				"deps/o.MODULE.bazel": `local_path_override(module_name = "local_dep", path = "LOCAL")` + "\n",
 			},
 			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  ✓ rules_go@0.50.1\n  - local_dep (skipped: overridden (local_path))\n\n" +
-				"note: 1 module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them\n\n" +
+				"  ✓ rules_go@0.50.1\n  - local_dep (skipped: local_path override)\n\n" +
+				"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n" +
 				"Cache is COMPLETE for declared MODULE.bazel closure.\n",
 		},
 		{
@@ -297,8 +310,8 @@ bazel_dep(name = "local_dep", version = "")
 local_path_override(module_name = "local_dep", path = "LOCAL")
 `},
 			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  - local_dep (skipped: overridden (local_path))\n\n" +
-				"note: 1 module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them\n\n" +
+				"  - local_dep (skipped: local_path override)\n\n" +
+				"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n" +
 				"Nothing to verify: every dependency is overridden, so none comes from the registry cache.\n",
 		},
 		{
@@ -382,11 +395,13 @@ func TestVerifyCmd_InvalidSelectedSourceJSONFails(t *testing.T) {
 	sourcePath := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "source.json")
 	require.NoError(t, os.WriteFile(sourcePath, []byte("<html>"), 0o644))
 
-	_, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse local source file "+sourcePath)
 	assert.Contains(t, err.Error(), "may be damaged; run `bz cache download` while online to replace it")
+	assert.False(t, result.Complete)
+	assert.Equal(t, err.Error(), result.Error)
 }
 
 func TestVerifyCmd_JSONExplainsIncompleteVersion(t *testing.T) {
@@ -430,9 +445,9 @@ func TestVerifyCmd_ReadsTheCacheWhateverTheRegistry(t *testing.T) {
 }
 
 // The cache holds the modules download takes from the registry: a version a
-// root override pins, but not a module an override takes from elsewhere,
-// such as another registry or a git repository, whatever version the
-// bazel_dep declares.
+// root override pins, but not a module an override takes from a git
+// repository or another file registry, whatever version the bazel_dep
+// declares.
 func TestVerifyCmd_FollowsTheSameRuleAsDownload(t *testing.T) {
 	cacheDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
 		"vp":     {Versions: []string{"2.0.0"}},
@@ -456,15 +471,45 @@ git_override(module_name = "forked", remote = "https://example.com/f.git", commi
 	assert.Empty(t, result.MissingModules)
 }
 
-// Offline mode cannot read a remote registry an override names, so verify
-// refuses there as other offline commands do.
-func TestVerifyCmd_OfflineRefusesARemoteOverrideRegistry(t *testing.T) {
-	t.Setenv("BZ_OFFLINE", "1")
-	_, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "viareg", version = "1.0.0")
-single_version_override(module_name = "viareg", registry = "https://example.com/reg")
+// Offline commands cannot read a remote registry an override names, and the
+// cache does not hold it, so verify fails on one online as well as offline,
+// without contacting it (the .invalid host could not answer).
+func TestVerifyCmd_RefusesARemoteOverrideRegistry(t *testing.T) {
+	const want = `the single_version_override at MODULE.bazel:4:1 takes module "viareg" from http://registry.invalid/reg, ` +
+		"which the bz cache does not hold, so offline commands cannot resolve MODULE.bazel\n" +
+		"help: drop the override's registry to take the module from the default registry, or name a file:// registry that is available offline"
+	files := map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "viareg", version = "1.0.0")
+single_version_override(module_name = "viareg", registry = "http://registry.invalid/reg")
+`}
+	for _, offline := range []string{"", "1"} {
+		t.Run("BZ_OFFLINE="+offline, func(t *testing.T) {
+			t.Setenv("BZ_OFFLINE", offline)
+			result, err := verifyJSON(t, files, rulesGoCache(t))
+			require.EqualError(t, err, want)
+			assert.False(t, result.Complete)
+			assert.Equal(t, want, result.Error)
+
+			out, err := runVerifyIn(t, files, rulesGoCache(t))
+			require.EqualError(t, err, want)
+			assert.Empty(t, out)
+		})
+	}
+}
+
+// A file registry an override names that lacks the version is not a cache
+// miss: bz cache download skips that module, so verify must not suggest it.
+func TestVerifyCmd_OverrideFileRegistryMissingVersionIsNotACacheMiss(t *testing.T) {
+	otherRegistry := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"viareg": {Versions: []string{"0.9.0"}}})
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "viareg", version = "1.0.0")
+single_version_override(module_name = "viareg", registry = "` + fileURL(otherRegistry) + `")
 `}, rulesGoCache(t))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "'bz cache verify' requires network access to read module \"viareg\" from https://example.com/reg")
+	assert.False(t, result.Partial)
+	assert.Empty(t, result.MissingModules)
+	assert.Contains(t, err.Error(), `module "viareg@1.0.0" is not in registry `)
+	assert.Contains(t, err.Error(), filepath.ToSlash(otherRegistry))
+	assert.NotContains(t, err.Error(), "bz cache download")
+	assert.Equal(t, err.Error(), result.Error)
 }
 
 // fileURL is the file:// URL of a local registry directory.

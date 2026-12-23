@@ -37,7 +37,7 @@ The simplest approach uses bz's built-in cache commands:
    bz cache verify
    ```
 
-   Verify resolves `MODULE.bazel` against the cache as offline commands do, so it checks the same modules `bz cache download` fetched. It also requires each module's `metadata.json` and any `source.json` to be valid JSON. A cache written by an earlier `bz` stays valid. A hand-copied cache, or a `source.json` that is really an HTML error page, fails verify with the reason and the file; run `bz cache download` again to replace it.
+   Verify resolves `MODULE.bazel` against the cache as offline commands do, so it checks the same modules `bz cache download` fetched, without using the network. An override that names a remote registry fails verify, since the air-gapped machine could not read that registry. It also requires each module's `metadata.json` and the `source.json` of each selected version to be valid JSON. A cache written by an earlier `bz` stays valid. A hand-copied cache, or a `source.json` that is really an HTML error page, fails verify with the reason and the file; run `bz cache download` again to replace it.
 
 3. **Transfer the cache:**
 

@@ -413,7 +413,8 @@ func TestResolveErrorInTheCache(t *testing.T) {
 		{Command: "mod graph", RegistryURL: registry.DefaultBCR},
 		{Command: "cache verify", RegistryURL: registry.DefaultBCR, Cache: true},
 	} {
-		err := resolveError(&gobzlmod.RegistryError{StatusCode: 404, ModuleName: "a", Version: "1.0+b", URL: "file:///x/modules/a/1.0/MODULE.bazel"},
+		err := resolveError(&gobzlmod.RegistryError{StatusCode: 404, ModuleName: "a", Version: "1.0+b",
+			URL: fileURL(filepath.Join(cacheDir, "modules", "a", "1.0", "MODULE.bazel"))},
 			nil, "MODULE.bazel", opts, fileURL(cacheDir), cacheDir)
 		var miss *CacheMissError
 		require.ErrorAs(t, err, &miss, opts.Command)
@@ -433,7 +434,18 @@ func TestResolveErrorInTheCache(t *testing.T) {
 			"help: a file in the bz cache at "+cacheDir+" may be damaged; run `bz cache download` while online to replace it", err.Error())
 	}
 
-	err := resolveError(errors.New("resolve override for loc: stat /p/loc: no such file or directory"),
+	// A file registry an override names, even one beside the cache, answers
+	// for itself: download would not fetch its modules.
+	other := filepath.Join(filepath.Dir(cacheDir), "cache-other")
+	err := resolveError(&gobzlmod.RegistryError{StatusCode: 404, ModuleName: "a", Version: "1.0",
+		URL: fileURL(filepath.Join(other, "modules", "a", "1.0", "MODULE.bazel"))},
+		nil, "MODULE.bazel", Options{Command: "cache verify", RegistryURL: registry.DefaultBCR, Cache: true}, fileURL(cacheDir), cacheDir)
+	var miss *CacheMissError
+	require.False(t, errors.As(err, &miss), err)
+	assert.Equal(t, `module "a@1.0" is not in registry `+fileURL(other)+"\n"+
+		"help: check its version in MODULE.bazel, or in the module that requires it", err.Error())
+
+	err = resolveError(errors.New("resolve override for loc: stat /p/loc: no such file or directory"),
 		nil, "MODULE.bazel", Options{Command: "cache verify", Cache: true}, fileURL(cacheDir), cacheDir)
 	assert.Equal(t, "cannot resolve the dependencies in MODULE.bazel: resolve override for loc: stat /p/loc: no such file or directory", err.Error(),
 		"reading the cache needs no network, so no reachability help")

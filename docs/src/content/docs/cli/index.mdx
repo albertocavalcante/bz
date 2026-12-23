@@ -752,7 +752,7 @@ Last updated:    2024-01-15 10:30:00
 
 ### `bz cache verify`
 
-Check that the cache holds everything an offline resolution of the current `MODULE.bazel` reads: the same module set `bz cache download` fills. Verify resolves `MODULE.bazel` against the cache as `bz mod graph --offline` does. Your module's development dependencies are included, its overrides apply to the whole graph, and the modules Bazel's built-in `bazel_tools` requires are included when bz knows the Bazel release. Each module file the resolution reads must have a parseable `MODULE.bazel`, a valid `metadata.json` and, when cached, a valid `source.json`. Source archive availability requires a separate check.
+Check that the cache holds everything an offline resolution of the current `MODULE.bazel` reads: the same module set `bz cache download` fills. Verify resolves `MODULE.bazel` against the cache, as offline commands such as `bz mod graph --offline` do. Your module's development dependencies are included, its overrides apply to the whole graph, and the modules Bazel's built-in `bazel_tools` requires are included when bz knows the Bazel release. Unlike offline mode, verify reads the cache whatever registry `--registry` or `BZ_REGISTRY` names, and treats a missing cache directory as an empty cache. Each module the resolution reads must have a parseable `MODULE.bazel` and a valid `metadata.json`, and each version it selects a valid `source.json`. Source archive availability requires a separate check.
 
 ```bash
 bz cache verify
@@ -769,16 +769,16 @@ Verifying cache for MODULE.bazel dependencies...
 
   ✓ bazel_skylib@1.5.0
   ✓ rules_go@0.50.1
-  - local_lib (skipped: overridden (local_path))
+  - local_lib (skipped: local_path override)
 
-note: 1 module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them
+note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them
 
 Cache is COMPLETE for declared MODULE.bazel closure.
 ```
 
-A module that an override takes from elsewhere, such as a `local_path_override`, `git_override`, `archive_override` or a `single_version_override` that names its own `registry`, is skipped, as download skips it. It is listed with a note and not counted as missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`. A module that only a dependency names follows the root module's overrides too, and development dependencies of other modules are ignored, as in Bazel.
+A module that a `local_path_override`, `git_override` or `archive_override` takes from elsewhere, or that a `single_version_override` takes from another `file://` registry, is skipped, as download skips it. It is listed with a note and not counted as missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`. A module that only a dependency names follows the root module's overrides too, and development dependencies of other modules are ignored, as in Bazel.
 
-When the cache lacks a module file, resolution stops at it, so verify names that module and notes that others may be missing too. Run `bz cache download` to fetch them all:
+When the cache lacks a module file, resolution stops at it, so verify names that module and notes that others may be missing too. Run `bz cache download` to fetch them all. With `--format=json` the report then has `"partial": true`, and `cached` is `0` with an empty `cached_modules`, because no module was checked:
 
 ```
 Verifying cache for MODULE.bazel dependencies...
@@ -790,7 +790,9 @@ note: resolution stops at the first module file the cache lacks, so other module
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
-A cached file that cannot be parsed fails verify with the resolver's error, which names the file. Problems with `MODULE.bazel` itself, such as a `bazel_dep` with no version and no override that gives it one, fail verify as they fail download. Verify does not need the network. An override that names a remote registry is the exception: that module is read from that registry, so offline mode refuses it.
+A cached file that cannot be parsed fails verify with the resolver's error, which names the file. Problems with `MODULE.bazel` itself, such as a `bazel_dep` with no version and no override that gives it one, fail verify as they fail download. With `--format=json`, such a failure is reported with `"complete": false` and the message in `error`.
+
+Verify never uses the network. An override that names a remote registry, such as `single_version_override(module_name = "x", registry = "https://...")`, fails verify online and offline: offline commands cannot read that registry, and the cache does not hold it. Drop the override's `registry`, or name a `file://` registry that is available offline.
 
 Returns non-zero exit code if cache is incomplete.
 
