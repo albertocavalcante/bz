@@ -50,10 +50,20 @@ const (
 )
 
 // fileSegmentPattern restricts registry path segments below the version
-// directory (file names such as "MODULE.bazel" or "patches/fix.patch"): no
-// leading dot, no separators, and none of '%', '?', '#', ':', whitespace or
-// control characters.
-var fileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$`)
+// directory (file names such as "MODULE.bazel", ".bazelignore" or
+// "patches/fix.patch"): no separators, and none of '%', '?', '#', ':',
+// whitespace or control characters. A leading dot is allowed because BCR
+// overlays ship dotfiles; ".", "..", ".git" and ".bz-" temp names are refused
+// separately by [ValidateRegistryPath].
+var fileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+
+// moduleFileSegmentPattern restricts the file segment of a path directly
+// under a module directory ("metadata.json"): no leading dot.
+var moduleFileSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$`)
+
+// tempFilePrefix starts the names of the temporary files bz stages registry
+// writes in; no registry path segment may start with it.
+const tempFilePrefix = ".bz-"
 
 // moduleNamePattern is RepositoryName.VALID_MODULE_NAME (lib/cmdline/RepositoryName.java, 9.3.3).
 var moduleNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9._-]*[a-z0-9])?$`)
@@ -131,10 +141,13 @@ func Validate(name, version string) error {
 //
 // The first segment must be a valid module name. With three or more
 // segments the second must be a valid version. Every later (file) segment
-// must match [A-Za-z0-9_+-][A-Za-z0-9._+-]*, so it has no leading dot and
-// none of '%', '?', '#', ':', whitespace or control characters. No segment
-// may be ".git" in any letter case, segments are capped at [MaxSegmentLen]
-// bytes and the whole path at [MaxRegistryPathLen] bytes.
+// must match [A-Za-z0-9._+-]+, so it has none of '%', '?', '#', ':',
+// whitespace or control characters. Below a version directory a file segment
+// may start with a dot (".bazelignore"); a file directly under a module
+// directory may not. No segment may be ".git" in any letter case (also with
+// trailing dots, which Windows ignores) or start with ".bz-", which bz uses
+// for its temporary files. Segments are capped at [MaxSegmentLen] bytes and
+// the whole path at [MaxRegistryPathLen] bytes.
 func ValidateRegistryPath(p string) error {
 	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\x00") || filepath.IsAbs(p) {
 		return fmt.Errorf("%w %q", ErrInvalidPath, p)
@@ -150,8 +163,11 @@ func ValidateRegistryPath(p string) error {
 		if s == "" || s == "." || s == ".." {
 			return fmt.Errorf("%w %q: empty, '.' or '..' segment", ErrInvalidPath, p)
 		}
-		if strings.EqualFold(s, ".git") {
+		if strings.EqualFold(strings.TrimRight(s, "."), ".git") {
 			return fmt.Errorf("%w %q: '.git' segment", ErrInvalidPath, p)
+		}
+		if strings.HasPrefix(s, tempFilePrefix) {
+			return fmt.Errorf("%w %q: segment starts with reserved %q prefix", ErrInvalidPath, p, tempFilePrefix)
 		}
 		if len(s) > MaxSegmentLen {
 			return fmt.Errorf("%w %q: segment longer than the %d-byte limit", ErrInvalidPath, p, MaxSegmentLen)
@@ -160,16 +176,17 @@ func ValidateRegistryPath(p string) error {
 	if err := ValidateModuleName(segs[0]); err != nil {
 		return fmt.Errorf("%w %q: %w", ErrInvalidPath, p, err)
 	}
-	files := segs[1:]
+	files, pattern := segs[1:], moduleFileSegmentPattern
 	if len(segs) >= 3 {
+		pattern = fileSegmentPattern
 		if err := ValidateVersion(segs[1]); err != nil {
 			return fmt.Errorf("%w %q: %w", ErrInvalidPath, p, err)
 		}
 		files = segs[2:]
 	}
 	for _, f := range files {
-		if !fileSegmentPattern.MatchString(f) {
-			return fmt.Errorf("%w %q: file segment %q must match [A-Za-z0-9_+-][A-Za-z0-9._+-]*", ErrInvalidPath, p, f)
+		if !pattern.MatchString(f) {
+			return fmt.Errorf("%w %q: file segment %q must match %s", ErrInvalidPath, p, f, pattern)
 		}
 	}
 	return nil

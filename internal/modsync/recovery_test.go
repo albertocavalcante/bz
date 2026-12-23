@@ -295,8 +295,8 @@ func TestRemoteRecovery_GitRefusesInvalidOrigin(t *testing.T) {
 		{
 			name:    "source.json patch with an invalid name",
 			file:    "source.json",
-			content: `{"url": "https://example.com/a.tar.gz", "patches": {".fix.patch": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="}}`,
-			wantErr: `rules_go@1.0: invalid registry path "rules_go/1.0/patches/.fix.patch": file segment ".fix.patch" must match [A-Za-z0-9_+-][A-Za-z0-9._+-]*`,
+			content: `{"url": "https://example.com/a.tar.gz", "patches": {".git": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="}}`,
+			wantErr: `rules_go@1.0: invalid registry path "rules_go/1.0/patches/.git": '.git' segment`,
 		},
 		{
 			name:    "source.json patch with an unsupported integrity",

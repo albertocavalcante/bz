@@ -110,6 +110,14 @@ func TestValidateRegistryPath(t *testing.T) {
 		"protobuf/37.0-rc3/patches/fix.patch",
 		"rules_go/1.0/overlay/BUILD.bazel",
 		"rules_go/1.0/patches/0001-fix_build+x.patch",
+		// BCR overlays and patches ship dotfiles below the version directory.
+		"jemalloc/5.4.0/overlay/.bazelignore",
+		"jemalloc/5.4.0/overlay/examples/hermetic_llvm/.bazelrc",
+		"hermes/1.0/overlay/examples/smoke/.bazelversion",
+		"rules_go/1.0/.hidden",
+		"rules_go/1.0/overlay/..foo",
+		"rules_go/1.0/overlay/.gitignore",
+		"rules_go/1.0/overlay/.github/workflows/ci.yml",
 	}
 	rejected := []string{
 		"", "rules_go", "/rules_go/1.0/MODULE.bazel", "../rules_go/1.0/MODULE.bazel",
@@ -128,8 +136,17 @@ func TestValidateRegistryPath(t *testing.T) {
 		"rules_go/1.0/.GIT/hooks/pre-commit",
 		"rules_go/.Git",
 		"rules_go/1.0/x:ads",
-		"rules_go/1.0/.hidden",
+		// Files directly under a module directory keep the no-leading-dot rule.
 		"rules_go/.metadata.json",
+		"rules_go/.hidden",
+		"rules_go/1.0/overlay/.git",
+		"rules_go/1.0/overlay/sub/.Git/config",
+		// Registry file writers stage content in ".bz-" temp files.
+		"rules_go/1.0/overlay/.bz-abc",
+		"rules_go/1.0/.bz-sync.lock",
+		// Windows ignores trailing dots, so ".git." names ".git".
+		"rules_go/1.0/overlay/.git.",
+		"rules_go/1.0/overlay/.git...",
 		"rules_go/1.0/patches/" + strings.Repeat("a", MaxSegmentLen+1),
 		"rules_go/1.0/" + strings.Repeat("a/", MaxRegistryPathLen/2) + "x",
 	}
