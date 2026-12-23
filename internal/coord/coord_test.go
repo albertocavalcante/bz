@@ -144,6 +144,11 @@ func TestValidateRegistryPath(t *testing.T) {
 		// Registry file writers stage content in ".bz-" temp files.
 		"rules_go/1.0/overlay/.bz-abc",
 		"rules_go/1.0/.bz-sync.lock",
+		"rules_go/1.0/overlay/.BZ-x",
+		"rules_go/1.0/overlay/.Bz-sync.lock",
+		// Win32 path handling aliases all-dot segments.
+		"rules_go/1.0/overlay/...",
+		"rules_go/1.0/overlay/..../x",
 		// Windows ignores trailing dots, so ".git." names ".git".
 		"rules_go/1.0/overlay/.git.",
 		"rules_go/1.0/overlay/.git...",

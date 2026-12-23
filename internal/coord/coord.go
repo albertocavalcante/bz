@@ -145,8 +145,9 @@ func Validate(name, version string) error {
 // whitespace or control characters. Below a version directory a file segment
 // may start with a dot (".bazelignore"); a file directly under a module
 // directory may not. No segment may be ".git" in any letter case (also with
-// trailing dots, which Windows ignores) or start with ".bz-", which bz uses
-// for its temporary files. Segments are capped at [MaxSegmentLen] bytes and
+// trailing dots, which Windows ignores) or start with ".bz-" in any letter
+// case, which bz uses for its temporary files. A segment made only of dots is
+// refused. Segments are capped at [MaxSegmentLen] bytes and
 // the whole path at [MaxRegistryPathLen] bytes.
 func ValidateRegistryPath(p string) error {
 	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\x00") || filepath.IsAbs(p) {
@@ -166,7 +167,10 @@ func ValidateRegistryPath(p string) error {
 		if strings.EqualFold(strings.TrimRight(s, "."), ".git") {
 			return fmt.Errorf("%w %q: '.git' segment", ErrInvalidPath, p)
 		}
-		if strings.HasPrefix(s, tempFilePrefix) {
+		if strings.Trim(s, ".") == "" {
+			return fmt.Errorf("%w %q: segment made only of dots", ErrInvalidPath, p)
+		}
+		if len(s) >= len(tempFilePrefix) && strings.EqualFold(s[:len(tempFilePrefix)], tempFilePrefix) {
 			return fmt.Errorf("%w %q: segment starts with reserved %q prefix", ErrInvalidPath, p, tempFilePrefix)
 		}
 		if len(s) > MaxSegmentLen {
