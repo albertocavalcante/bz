@@ -131,3 +131,21 @@ func TestRegistryMarker_ErrorStatusesStillFail(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// A redirect to another host is refused; doctor says why, not "check your
+// internet connection".
+func TestRegistryMarker_DoctorShowsRefusedRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/x", http.StatusFound)
+	}))
+	defer srv.Close()
+	registryMarkerEnv(t, srv.URL)
+
+	c := doctorRegistryCheck(t)
+	if c.Status != statusFail || !strings.Contains(c.Suggestion, "redirect leaves the registry origin") ||
+		!strings.Contains(c.Suggestion, "BZ_REGISTRY") || strings.Contains(c.Suggestion, "internet connection") {
+		t.Errorf("doctor check = %+v", c)
+	}
+}

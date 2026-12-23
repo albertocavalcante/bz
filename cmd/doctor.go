@@ -471,6 +471,9 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 	switch {
 	case probe.RequestErr != nil:
 		return finish(statusFail, "Registry "+shown+" unreachable", "Check the registry URL set by "+check.Source)
+	case errors.As(probe.Err, new(*httpclient.RefusedRedirect)):
+		return finish(statusFail, "Registry "+shown+" redirected somewhere else",
+			fmt.Sprint(httpclient.RedactError(probe.Err)))
 	case probe.Err != nil:
 		return finish(statusFail, "Registry "+shown+" unreachable", "Check your internet connection and the registry URL set by "+check.Source)
 	case probe.MarkerMissing:
