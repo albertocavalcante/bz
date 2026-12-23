@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/httpclient"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 var (
@@ -70,6 +70,9 @@ type pingResult struct {
 	Status         string `json:"status"`
 	ResponseTimeMs int64  `json:"response_time_ms"`
 	Error          string `json:"error,omitempty"`
+	// Note is set for a reachable registry that lacks the optional
+	// bazel_registry.json.
+	Note string `json:"note,omitempty"`
 }
 
 func runPing(cmd *cobra.Command, args []string) error {
@@ -148,8 +151,9 @@ func isWindowsDrivePath(p string) bool {
 	return len(p) >= 3 && (p[1] == ':') && (p[2] == '\\' || p[2] == '/') && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }
 
-// bazelRegistryJSON is the standard marker file for BCR-compatible registries
-const bazelRegistryJSON = "bazel_registry.json"
+// pingMissingMarkerNote is shown for a reachable registry without the
+// optional bazel_registry.json.
+const pingMissingMarkerNote = "no " + registry.MarkerFile + " (optional)"
 
 // ping performs the actual health check
 func ping(ctx context.Context, registryURL string) pingResult {
@@ -157,62 +161,25 @@ func ping(ctx context.Context, registryURL string) pingResult {
 		Registry: httpclient.DisplayURL(registryURL),
 	}
 
-	// Create HTTP client with timeout
-	client := &http.Client{
-		Timeout: pingTimeout,
-	}
+	probe := registry.Probe(ctx, registryURL, "", pingTimeout)
+	result.ResponseTimeMs = probe.Elapsed.Milliseconds()
 
-	// Use bazel_registry.json as the health check endpoint
-	// This is the standard marker file for BCR-compatible registries
-	checkURL := registryURL + "/" + bazelRegistryJSON
-
-	// Create request with context
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, checkURL, nil)
-	if err != nil {
+	switch {
+	case probe.RequestErr != nil:
 		result.Status = pingStatusError
-		result.Error = fmt.Sprintf("failed to create request: %v", httpclient.RedactError(err))
-		return result
-	}
-
-	// Measure response time
-	start := time.Now()
-	resp, err := client.Do(req)
-	elapsed := time.Since(start)
-
-	result.ResponseTimeMs = elapsed.Milliseconds()
-
-	if err != nil {
+		result.Error = fmt.Sprintf("failed to create request: %v", httpclient.RedactError(probe.RequestErr))
+	case probe.Err != nil:
 		result.Status = pingStatusError
-		result.Error = fmt.Sprintf("connection failed: %v", httpclient.RedactError(err))
-		return result
-	}
-
-	// 405 means HEAD is not supported. Retry with GET before deciding status.
-	if resp.StatusCode == http.StatusMethodNotAllowed {
-		_ = resp.Body.Close()
-		req, _ = http.NewRequestWithContext(ctx, http.MethodGet, checkURL, nil)
-		start = time.Now()
-		resp, err = client.Do(req)
-		elapsed = time.Since(start)
-		result.ResponseTimeMs = elapsed.Milliseconds()
-
-		if err != nil {
-			result.Status = pingStatusError
-			result.Error = fmt.Sprintf("connection failed: %v", httpclient.RedactError(err))
-			return result
-		}
-	}
-	defer resp.Body.Close()
-
-	// Check for successful response.
-	// Accept 200 OK and 403 Forbidden (some registries block reads but are still "up").
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusForbidden {
+		result.Error = fmt.Sprintf("connection failed: %v", httpclient.RedactError(probe.Err))
+	case probe.Reachable:
 		result.Status = pingStatusOK
-		return result
+		if probe.MarkerMissing {
+			result.Note = pingMissingMarkerNote
+		}
+	default:
+		result.Status = pingStatusError
+		result.Error = fmt.Sprintf("HTTP %d", probe.StatusCode)
 	}
-
-	result.Status = pingStatusError
-	result.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
 	return result
 }
 
@@ -221,6 +188,9 @@ func printPingText(w io.Writer, result pingResult) error {
 
 	if result.Status == pingStatusOK {
 		fmt.Fprintf(w, "Status: OK\n")
+		if result.Note != "" {
+			fmt.Fprintf(w, "Note: %s\n", result.Note)
+		}
 	} else {
 		fmt.Fprintf(w, "Status: ERROR\n")
 		if result.Error != "" {

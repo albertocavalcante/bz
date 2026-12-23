@@ -864,7 +864,9 @@ bz registry ping --format=json
 
 Without an argument it checks the effective registry and prints where it came from (`Registry: https://my.registry (set by project config /repo/.bz.toml)`; the JSON has a `source` field). An argument beats `BZ_REGISTRY` and the config files, but giving it together with `--registry` is an error: `the registry is given twice`.
 
-The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check appends `/bazel_registry.json` to it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
+The registry is an `http://` or `https://` URL or a bare host name (which gets `https://`). A URL with a query or fragment is refused, because the check requests `/bazel_registry.json` under it, and so is a `file://` registry or a local path, which cannot be checked over HTTP.
+
+The check asks for `/bazel_registry.json` with `HEAD` (and retries with `GET` if the server answers 405). That file is optional: Bazel and bz both work without it, and the mirror `bz mod sync` writes does not contain one. Any of these answers means the registry is reachable: 200, 403, or 404 for the missing file, which adds `Note: no bazel_registry.json (optional)` (a `note` field in the JSON). A connection failure, 401, any other 4xx and any 5xx are errors and exit 1. `bz doctor` runs the same check.
 
 | Flag | Description |
 |------|-------------|

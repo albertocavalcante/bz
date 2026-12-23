@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 	"github.com/albertocavalcante/bz/internal/display"
 	"github.com/albertocavalcante/bz/internal/httpclient"
 	"github.com/albertocavalcante/bz/internal/module"
+	"github.com/albertocavalcante/bz/internal/registry"
 )
 
 // Status constants for DoctorCheck.
@@ -467,22 +467,18 @@ func checkRegistryConnectivity(ctx context.Context, out io.Writer) DoctorCheck {
 		return finish(statusSkipped, "Registry "+shown+" is a local registry; connectivity is not checked", "")
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, strings.TrimSuffix(url, "/")+"/bazel_registry.json", nil)
-	if err != nil {
+	probe := registry.Probe(ctx, url, "change the registry URL set by "+check.Source, 10*time.Second)
+	switch {
+	case probe.RequestErr != nil:
 		return finish(statusFail, "Registry "+shown+" unreachable", "Check the registry URL set by "+check.Source)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
+	case probe.Err != nil:
 		return finish(statusFail, "Registry "+shown+" unreachable", "Check your internet connection and the registry URL set by "+check.Source)
-	}
-	defer resp.Body.Close()
-
-	// Accept 200 OK and 403 Forbidden (some registries block HEAD requests but are still "up")
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusForbidden {
+	case probe.MarkerMissing:
+		return finish(statusPass, "Registry "+shown+" reachable (no "+registry.MarkerFile+", which is optional)", "")
+	case probe.Reachable:
 		return finish(statusPass, "Registry "+shown+" reachable", "")
 	}
-	return finish(statusFail, fmt.Sprintf("Registry %s returned HTTP %d", shown, resp.StatusCode),
+	return finish(statusFail, fmt.Sprintf("Registry %s returned HTTP %d", shown, probe.StatusCode),
 		"The registry may be temporarily unavailable")
 }
 
