@@ -50,18 +50,18 @@ Publish modules to an HTTP server that supports PUT requests:
 ```starlark
 # Basic HTTP PUT
 server = registry.http_put(
-    url = "https://registry.example.com",
+    url = "https://registry.example.com/modules",
 )
 
 # With authentication
 server = registry.http_put(
-    url = "https://registry.example.com",
+    url = "https://registry.example.com/modules",
     auth = auth.bearer_token(env = "UPLOAD_TOKEN"),
 )
 
 # With basic auth
 server = registry.http_put(
-    url = "https://registry.example.com",
+    url = "https://registry.example.com/modules",
     auth = auth.basic(
         username = env("REGISTRY_USER"),
         password = env("REGISTRY_PASS"),
@@ -70,15 +70,21 @@ server = registry.http_put(
 ```
 
 <Aside type="note">
-The HTTP publisher sends PUT requests to `{url}/{path}` for each file. Your server must handle these requests appropriately.
+The HTTP publisher sends PUT requests to `{url}/{path}` for each file, where `path` is relative to the registry's `modules/` directory, such as `rules_go/0.50.1/MODULE.bazel`. Your server must handle these requests appropriately.
 </Aside>
+
+### Registry Layout
+
+`{url}` stands for the registry's `modules/` directory, not its root. For a registry that Bazel reads from `https://registry.example.com`, set `url = "https://registry.example.com/modules"`.
+
+bz uploads only each version's `MODULE.bazel` and `source.json`. It does not upload `metadata.json`, which Bazel and bz read to list a module's versions, or the patches and overlays a `source.json` lists. Maintain those files on the server yourself.
 
 ### Request Format
 
-For a synced module file, bz sends:
+For a synced module file with `url = "https://registry.example.com/modules"`, bz sends:
 
 ```http
-PUT /rules_go/0.50.1/MODULE.bazel HTTP/1.1
+PUT /modules/rules_go/0.50.1/MODULE.bazel HTTP/1.1
 Host: registry.example.com
 Content-Type: text/plain
 Authorization: Bearer <token>
@@ -119,11 +125,17 @@ sync.workflow(
 
 The git publisher:
 1. Makes a fresh shallow clone of the branch on every run
-2. Writes module files to the working directory
+2. Writes the selected versions under `modules/` in the clone, as a file destination does
 3. Commits changes with a descriptive message
 4. Pushes to the remote branch
 
-bz checks each version in the clone the same way it checks a file destination: a version whose `MODULE.bazel` or `source.json` is missing or invalid is written again, and an origin `MODULE.bazel` or `source.json` that fails the check is refused on every sync. A version whose files cannot all be written is left out of the commit.
+The pushed branch has the [file publisher's directory structure](#directory-structure), including each module's `metadata.json` and the patches and overlays its versions reference, so a clone of it is a registry. Read it with `bz mod info rules_go --registry=/path/to/clone`, or point Bazel at it with `--registry=file:///path/to/clone`.
+
+bz checks each version in the clone the same way it checks a file destination: a version whose `MODULE.bazel` or `source.json` is missing or invalid is written again, and an origin `MODULE.bazel` or `source.json` that fails the check is refused on every sync. A version whose files, patches and overlays included, cannot all be written is left out of the commit. A sync that changes only `metadata.json`, for example because the origin yanked a version, is committed and pushed too. bz takes no lock on the remote: if another writer pushes to the branch during a sync, the push is rejected and the next sync writes the versions again.
+
+Registry files are pinned by checksums, so bz commits them byte for byte: `.gitignore` and `.gitattributes` files in the repository, `core.excludesFile`, `core.autocrlf` and other ignore or line-ending settings do not apply to them, and pre-commit and commit-msg hooks do not run for the commit. Other hooks, such as `prepare-commit-msg` and `pre-push`, still run, and a failing `pre-push` hook fails the sync. The push uses your git configuration, credential helpers included. A version that lists a `.gitattributes` overlay file is refused, because a committed `.gitattributes` would change how every clone checks out the registry. For the same reason, keep the repository's own `.gitattributes` files from matching anything under `modules/`: bz's commit is unaffected, but other people's clones would check out changed files.
+
+Earlier releases wrote `<name>/<version>/` directories at the root of the repository, without `metadata.json`. bz no longer reads them, so the next sync writes those versions under `modules/`. After that sync you can delete the root-level module directories.
 
 ### Authentication
 
@@ -146,7 +158,7 @@ The publisher is automatically selected based on the registry type and context:
 | `registry.git()` | Not supported | Git commit/push |
 
 <Aside type="caution">
-Only file destinations receive the patches and overlays that a version's `source.json` lists. A version with patches or an overlay that is synced to an `http_put` or `git` destination cannot be fetched by Bazel from it yet.
+File and git destinations receive the patches and overlays that a version's `source.json` lists. A version with patches or an overlay that is synced to an `http_put` destination cannot be fetched by Bazel from it yet.
 </Aside>
 
 ## Examples
@@ -167,7 +179,7 @@ staging = registry.git(
 
 # Production server
 production = registry.http_put(
-    url = "https://registry.prod.example.com",
+    url = "https://registry.prod.example.com/modules",
     auth = auth.bearer_token(env = "PROD_TOKEN"),
 )
 

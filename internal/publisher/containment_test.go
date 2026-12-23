@@ -144,7 +144,7 @@ func TestGitPublisher_RejectsEscapingPaths(t *testing.T) {
 			t.Errorf("Exists(%q) error = %v, want ErrInvalidPath", p, err)
 		}
 	}
-	if pub.hasChanges {
+	if len(pub.dirty) != 0 {
 		t.Error("rejected writes marked the clone as changed")
 	}
 

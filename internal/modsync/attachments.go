@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/coord"
-	"github.com/albertocavalcante/bz/internal/publisher"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -127,7 +126,7 @@ func (a versionAttachment) read(ctx context.Context, source registry.VersionFile
 	return data, nil
 }
 
-func missingMirrorAttachments(dest *publisher.FilePublisher, module, version string, attachments []versionAttachment) ([]versionAttachment, error) {
+func missingMirrorAttachments(dest versionReader, module, version string, attachments []versionAttachment) ([]versionAttachment, error) {
 	prefix := module + "/" + version + "/"
 	var missing []versionAttachment
 	for _, attachment := range attachments {
@@ -143,33 +142,37 @@ func missingMirrorAttachments(dest *publisher.FilePublisher, module, version str
 }
 
 // publishMirrorAttachments copies descriptor-referenced files before the
-// version is advertised in metadata.json. Complete local files are reused.
-func (r *runner) publishMirrorAttachments(ctx context.Context, module, version string, attachments, missing []versionAttachment) error {
+// version is advertised in metadata.json. Complete local files are reused. It
+// returns the paths it wrote, including one whose write failed, so a failed
+// version can be reverted.
+func (r *runner) publishMirrorAttachments(ctx context.Context, module, version string, attachments, missing []versionAttachment) ([]string, error) {
 	if len(missing) == 0 {
-		return nil
+		return nil, nil
 	}
 	source, ok := r.source.(registry.VersionFileGetter)
 	if !ok {
-		return fmt.Errorf("origin does not support fetching registry attachments")
+		return nil, fmt.Errorf("origin does not support fetching registry attachments")
 	}
 	prefix := module + "/" + version + "/"
+	var written []string
 	for _, attachment := range missing {
 		data, err := attachment.read(ctx, source, module, version)
 		if err != nil {
-			return err
+			return written, err
 		}
+		written = append(written, prefix+attachment.path)
 		if err := r.local.Put(ctx, prefix+attachment.path, data); err != nil {
-			return fmt.Errorf("publish %s: %w", attachment.path, err)
+			return written, fmt.Errorf("publish %s: %w", attachment.path, err)
 		}
 	}
 	// Recheck all files after publishing. Distinct reference paths can alias
 	// on filesystems with case-insensitive names.
 	remaining, err := missingMirrorAttachments(r.local, module, version, attachments)
 	if err != nil {
-		return err
+		return written, err
 	}
 	if len(remaining) != 0 {
-		return fmt.Errorf("published attachment %s failed verification", remaining[0].path)
+		return written, fmt.Errorf("published attachment %s failed verification", remaining[0].path)
 	}
-	return nil
+	return written, nil
 }

@@ -13,7 +13,6 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/bz/internal/coord"
-	"github.com/albertocavalcante/bz/internal/publisher"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -135,8 +134,8 @@ func yankReason(yanks map[string]string, version string) (string, bool) {
 	return "", false
 }
 
-// versionReader reads a destination's files where bz can check them: a file
-// registry or the clone of a git registry.
+// versionReader reads a destination's module-relative files where bz can
+// check them: a file registry or the clone of a git registry.
 type versionReader interface {
 	Read(path string) ([]byte, error)
 }
@@ -182,7 +181,7 @@ func readMirrorVersion(dest versionReader, module, version string) (mirrorVersio
 }
 
 // completeness checks attachments only after both core files are valid.
-func (s mirrorVersionState) completeness(dest *publisher.FilePublisher, module, version string) (bool, []versionAttachment, error) {
+func (s mirrorVersionState) completeness(dest versionReader, module, version string) (bool, []versionAttachment, error) {
 	if !s.hasModule || !s.hasSource {
 		return false, nil, nil
 	}
@@ -195,7 +194,7 @@ type localMetadata struct {
 	value  registry.Metadata
 }
 
-func readLocalMetadata(dest *publisher.FilePublisher, module string) (*localMetadata, error) {
+func readLocalMetadata(dest versionReader, module string) (*localMetadata, error) {
 	data, err := dest.Read(path.Join(module, registry.MetadataFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return &localMetadata{}, nil
@@ -241,7 +240,8 @@ func reconcileYanks(origin *registry.Metadata, prior map[string]string, versions
 	return yanked
 }
 
-func (m *localMetadata) write(dest *publisher.FilePublisher, module string, origin *registry.Metadata, available []string) error {
+// write updates the module's metadata.json and reports whether it changed.
+func (m *localMetadata) write(dest localRegistry, module string, origin *registry.Metadata, available []string) (bool, error) {
 	known := make(map[string]bool, len(available)+len(m.value.Versions))
 	for _, version := range available {
 		known[version] = true
@@ -252,11 +252,11 @@ func (m *localMetadata) write(dest *publisher.FilePublisher, module string, orig
 		}
 		state, err := readMirrorVersion(dest, module, version)
 		if err != nil {
-			return err
+			return false, err
 		}
 		completeCore, missing, err := state.completeness(dest, module, version)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if completeCore && len(missing) == 0 {
 			known[version] = true
@@ -275,21 +275,21 @@ func (m *localMetadata) write(dest *publisher.FilePublisher, module string, orig
 	}
 	yanked := reconcileYanks(origin, m.value.YankedVersions, versions)
 	if slices.Equal(versions, m.value.Versions) && maps.Equal(yanked, m.value.YankedVersions) {
-		return nil
+		return false, nil
 	}
 
 	if m.fields == nil {
 		data, err := json.Marshal(origin)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := json.Unmarshal(data, &m.fields); err != nil {
-			return err
+			return false, err
 		}
 	}
 	versionData, err := json.Marshal(versions)
 	if err != nil {
-		return err
+		return false, err
 	}
 	m.fields["versions"] = versionData
 	if len(yanked) == 0 {
@@ -297,14 +297,17 @@ func (m *localMetadata) write(dest *publisher.FilePublisher, module string, orig
 	} else {
 		yankedData, err := json.Marshal(yanked)
 		if err != nil {
-			return err
+			return false, err
 		}
 		m.fields["yanked_versions"] = yankedData
 	}
 
 	data, err := json.MarshalIndent(m.fields, "", "  ")
 	if err != nil {
-		return err
+		return false, err
 	}
-	return dest.Replace(path.Join(module, registry.MetadataFile), append(data, '\n'))
+	if err := dest.Replace(path.Join(module, registry.MetadataFile), append(data, '\n')); err != nil {
+		return false, err
+	}
+	return true, nil
 }

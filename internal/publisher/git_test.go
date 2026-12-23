@@ -98,8 +98,8 @@ func TestGitPublisher_Put(t *testing.T) {
 		t.Fatalf("Put() error = %v", err)
 	}
 
-	// Verify file was created in work directory
-	fullPath := filepath.Join(pub.workDir, "rules_go/0.50.0/MODULE.bazel")
+	// The file lands in the registry layout of the work directory.
+	fullPath := filepath.Join(pub.workDir, "modules/rules_go/0.50.0/MODULE.bazel")
 	data, err := os.ReadFile(fullPath)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
@@ -182,7 +182,7 @@ func TestGitPublisher_Finalize(t *testing.T) {
 	runGit(t, verifyDir, "clone", remoteDir, ".")
 
 	// Check that the file exists in the new clone
-	fullPath := filepath.Join(verifyDir, "rules_go/0.50.0/MODULE.bazel")
+	fullPath := filepath.Join(verifyDir, "modules/rules_go/0.50.0/MODULE.bazel")
 	data, err := os.ReadFile(fullPath)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v (file not pushed?)", err)
@@ -321,10 +321,10 @@ func TestGitPublisher_Revert(t *testing.T) {
 
 	verifyDir := t.TempDir()
 	runGit(t, verifyDir, "clone", remoteDir, ".")
-	if got := gitOutput(t, verifyDir, "show", "--name-only", "--format=", "HEAD"); got != "m/2.0/MODULE.bazel" {
-		t.Errorf("committed files = %q, want m/2.0/MODULE.bazel", got)
+	if got := gitOutput(t, verifyDir, "show", "--name-only", "--format=", "HEAD"); got != "modules/m/2.0/MODULE.bazel" {
+		t.Errorf("committed files = %q, want modules/m/2.0/MODULE.bazel", got)
 	}
-	if got := gitOutput(t, verifyDir, "show", "HEAD:m/1.0/source.json"); got != "old" {
+	if got := gitOutput(t, verifyDir, "show", "HEAD:modules/m/1.0/source.json"); got != "old" {
 		t.Errorf("source.json = %q, want old", got)
 	}
 }
@@ -339,10 +339,10 @@ func TestGitPublisher_PutDoesNotFollowSymlinks(t *testing.T) {
 	remoteDir := setupTestGitRepo(t)
 	work := t.TempDir()
 	runGit(t, work, "clone", remoteDir, ".")
-	if err := os.MkdirAll(filepath.Join(work, "m", "1.0"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(work, "modules", "m", "1.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("../../README.md", filepath.Join(work, "m", "1.0", "MODULE.bazel")); err != nil {
+	if err := os.Symlink("../../../README.md", filepath.Join(work, "modules", "m", "1.0", "MODULE.bazel")); err != nil {
 		t.Fatal(err)
 	}
 	runGit(t, work, "add", ".")
@@ -355,7 +355,7 @@ func TestGitPublisher_PutDoesNotFollowSymlinks(t *testing.T) {
 	}
 	defer pub.Close()
 	err = pub.Put(context.Background(), "m/1.0/MODULE.bazel", []byte("module"))
-	if want := `write file: cannot replace non-regular file "m/1.0/MODULE.bazel"`; err == nil || err.Error() != want {
+	if want := `cannot replace non-regular file "m/1.0/MODULE.bazel"`; err == nil || err.Error() != want {
 		t.Errorf("Put() error = %v, want %s", err, want)
 	}
 	if got, err := pub.root.ReadFile("README.md"); err != nil || string(got) != "# Test Repo\n" {

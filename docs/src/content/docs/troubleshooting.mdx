@@ -126,7 +126,7 @@ bz has no authentication setting for reading a registry, so a registry that requ
 ```starlark
 # Check your upload auth configuration (only registry.http_put accepts auth)
 registry.http_put(
-    url = "https://private.example.com",
+    url = "https://private.example.com/modules",
     auth = auth.bearer_token(env = "BZ_TOKEN"),
 )
 ```
