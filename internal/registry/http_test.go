@@ -308,5 +308,11 @@ func TestHTTPRegistry_RefusesBaseURLWithQueryOrFragment(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("error leaked secret: %q", err)
 		}
+		_, err = reg.ListModules(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "query or fragment") {
+			t.Errorf("ListModules(%q) error = %v, want query or fragment refusal", base, err)
+		} else if strings.Contains(err.Error(), secret) {
+			t.Errorf("ListModules error leaked secret: %q", err)
+		}
 	}
 }

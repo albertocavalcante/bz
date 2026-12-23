@@ -146,6 +146,10 @@ func (r *HTTPRegistry) GetModuleBazel(ctx context.Context, module, version strin
 // ListModules returns all module names in the registry.
 // It tries multiple strategies: index.json, HTML directory listing, nginx JSON autoindex.
 func (r *HTTPRegistry) ListModules(ctx context.Context) ([]string, error) {
+	if err := r.checkBase(); err != nil {
+		return nil, err
+	}
+
 	// Strategy 1: Try index.json
 	modules, err := r.listFromIndexJSON(ctx)
 	if err == nil {
@@ -382,13 +386,21 @@ func (r *HTTPRegistry) url(rel string) (string, error) {
 	if err := checkModulesRel(rel); err != nil {
 		return "", err
 	}
-	// Paths are appended as text, as in Bazel, so a query or fragment in the
-	// base would swallow them. Shown without it: a query can hold a token.
-	if strings.ContainsAny(r.baseURL, "?#") {
-		return "", fmt.Errorf("registry URL %s cannot carry a query or fragment: requests append their paths to it",
-			httpclient.DisplayURL(r.baseURL))
+	if err := r.checkBase(); err != nil {
+		return "", err
 	}
 	return r.baseURL + "/" + rel, nil
+}
+
+// checkBase refuses a base URL with a query or fragment. Paths are appended
+// as text, as in Bazel, so they would end up inside it. The URL is shown
+// without them: a query can hold a token.
+func (r *HTTPRegistry) checkBase() error {
+	if strings.ContainsAny(r.baseURL, "?#") {
+		return fmt.Errorf("registry URL %s cannot carry a query or fragment: requests append their paths to it",
+			httpclient.DisplayURL(r.baseURL))
+	}
+	return nil
 }
 
 // Verify HTTPRegistry implements Registry and SourceGetter.
