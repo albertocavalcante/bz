@@ -153,9 +153,9 @@ func fileURLProblem(u *url.URL) (problem, help string) {
 }
 
 func fileURLError(raw, problem, help string) error {
-	// RedactURL, not DisplayURL: the problem can be the query or fragment, and a
-	// file URL's query is not a secret, so the message must show it.
-	return fmt.Errorf("file URL %q: %s\nhelp: %s", bzconfig.RedactURL(raw), problem, help)
+	// A file URL's query or fragment can still hold a pasted token, so the
+	// message leaves both out, along with any credentials.
+	return fmt.Errorf("file URL %q: %s\nhelp: %s", bzconfig.RedactURLNoQuery(raw), problem, help)
 }
 
 // drivePath turns /C:/dir into C:\dir and /C: into C:\ on Windows; any other

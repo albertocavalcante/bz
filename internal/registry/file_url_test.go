@@ -50,11 +50,11 @@ func TestFileURLPath(t *testing.T) {
 		{name: "no path", url: "file://", wantErr: "file URL \"file://\": missing path\n" + abs},
 		{
 			name: "fragment", url: "file:///a#b",
-			wantErr: "file URL \"file:///a#b\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path",
+			wantErr: "file URL \"file:///a\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path",
 		},
 		{
 			name: "query", url: "file:///a?b",
-			wantErr: "file URL \"file:///a?b\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path",
+			wantErr: "file URL \"file:///a\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path",
 		},
 		{
 			name: "control character", url: "file:///a%0Ab",
@@ -92,7 +92,7 @@ func TestNew_FileURLErrorsWrapInvalidRegistry(t *testing.T) {
 	if !errors.Is(err, ErrInvalidRegistry) {
 		t.Fatalf("New() error = %v, want ErrInvalidRegistry", err)
 	}
-	want := "invalid registry: file URL \"file:///a#b\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path"
+	want := "invalid registry: file URL \"file:///a\": a file URL cannot have a query or fragment\nhelp: percent-encode '?' as %3F and '#' as %23 in the path"
 	if err.Error() != want {
 		t.Errorf("New() error = %q, want %q", err.Error(), want)
 	}

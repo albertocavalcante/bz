@@ -169,6 +169,11 @@ func TestCheckRegistryURL_ErrorsOmitQueryAndFragment(t *testing.T) {
 			})
 		}
 	}
+	t.Run("encoded question mark in userinfo", func(t *testing.T) {
+		_, err := checkRegistryURL("https://u:p%3FSECRET@h:badport/x?t=SECRET")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "SECRET")
+	})
 	t.Run("password containing a question mark", func(t *testing.T) {
 		_, err := checkRegistryURL("https://user:pa?SECRET@h:badport/x")
 		require.Error(t, err)
