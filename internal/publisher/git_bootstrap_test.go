@@ -31,7 +31,7 @@ func TestGitPublisher_BootstrapsAnEmptyRepository(t *testing.T) {
 
 	verify := t.TempDir()
 	runGit(t, verify, "clone", "--branch", "main", remote, ".")
-	got, err := os.ReadFile(filepath.Join(verify, "rules_go/0.50.0/MODULE.bazel"))
+	got, err := os.ReadFile(filepath.Join(verify, "modules/rules_go/0.50.0/MODULE.bazel"))
 	if err != nil || string(got) != string(content) {
 		t.Fatalf("pushed file = %q, %v; want %q", got, err, content)
 	}

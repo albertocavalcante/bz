@@ -1,8 +1,10 @@
 package modsync
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,58 +14,9 @@ import (
 	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
-// isolateGit skips without git, isolates fixture commands and publisher
-// subprocesses from Git variables inherited from a shell or hook, and returns
-// a runner for fixture commands. It sets environment variables, so callers
-// cannot run in parallel.
-func isolateGit(t *testing.T) func(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git unavailable")
-	}
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		upper := strings.ToUpper(name)
-		if strings.HasPrefix(upper, "GIT_CONFIG") || slices.Contains([]string{
-			"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-			"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
-		}, upper) {
-			value := os.Getenv(name)
-			if err := os.Unsetenv(name); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Setenv(name, value) })
-		}
-	}
-	configDir := t.TempDir()
-	globalConfig := filepath.Join(configDir, "gitconfig")
-	if err := os.WriteFile(globalConfig, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
-	t.Setenv("GIT_CONFIG_COUNT", "3")
-	t.Setenv("GIT_CONFIG_KEY_0", "commit.gpgSign")
-	t.Setenv("GIT_CONFIG_VALUE_0", "false")
-	t.Setenv("GIT_CONFIG_KEY_1", "tag.gpgSign")
-	t.Setenv("GIT_CONFIG_VALUE_1", "false")
-	t.Setenv("GIT_CONFIG_KEY_2", "core.hooksPath")
-	t.Setenv("GIT_CONFIG_VALUE_2", filepath.Join(configDir, "no-hooks"))
-	t.Setenv("GIT_AUTHOR_NAME", "Test")
-	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Test")
-	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
-	return func(t *testing.T, dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-}
+// isolateGit isolates git fixture commands and publisher subprocesses (see
+// testutil.IsolateGit). Callers cannot run in parallel.
+var isolateGit = testutil.IsolateGit
 
 func TestService_Run_GitDestinationBranch(t *testing.T) {
 	git := isolateGit(t)
@@ -107,7 +60,87 @@ func TestService_Run_GitDestinationBranch(t *testing.T) {
 					t.Errorf("branch %s changed = %t, want %t", branch, old != prior, branch == tc.target)
 				}
 			}
-			git(t, remote, "show", tc.target+":rules_go/0.50.0/MODULE.bazel")
+			for _, file := range []string{"modules/rules_go/metadata.json", "modules/rules_go/0.50.0/MODULE.bazel", "modules/rules_go/0.50.0/source.json"} {
+				git(t, remote, "show", tc.target+":"+file)
+			}
 		})
+	}
+}
+
+// A git destination receives the patches and overlay files that source.json
+// references, and a sync that only changes metadata.json, such as a newly
+// yanked version, still pushes it.
+func TestService_Run_GitDestinationAttachmentsAndMetadata(t *testing.T) {
+	git := isolateGit(t)
+	const patch = "--- a/message.txt\n+++ b/message.txt\n@@ -1 +1 @@\n-before\n+after\n"
+	const overlay = "from the registry\n"
+	integrity := func(content string) string {
+		sum := sha256.Sum256([]byte(content))
+		return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+	}
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"1.0"}}})
+	versionDir := filepath.Join(origin, "modules", "rules_go", "1.0")
+	for name, content := range map[string]string{
+		"source.json":         fmt.Sprintf(`{"url":"https://example.com/a.tar.gz","patches":{"fix.patch":%q},"overlay":{"BUILD.bazel":%q}}`, integrity(patch), integrity(overlay)),
+		"patches/fix.patch":   patch,
+		"overlay/BUILD.bazel": overlay,
+	} {
+		file := filepath.Join(versionDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remote := t.TempDir()
+	git(t, remote, "init", "--bare", "--initial-branch=main")
+	svc := NewService(&config.Config{Workflows: []*config.Workflow{
+		recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
+	}})
+	sync := func() {
+		t.Helper()
+		result, err := svc.Run(t.Context(), "sync", Options{})
+		if err != nil || len(result.Errors) != 0 {
+			t.Fatalf("sync = %+v, %v", result, err)
+		}
+	}
+
+	sync()
+	tree := strings.Split(git(t, remote, "ls-tree", "-r", "--name-only", "main"), "\n")
+	want := []string{
+		"modules/rules_go/1.0/MODULE.bazel",
+		"modules/rules_go/1.0/overlay/BUILD.bazel",
+		"modules/rules_go/1.0/patches/fix.patch",
+		"modules/rules_go/1.0/source.json",
+		"modules/rules_go/metadata.json",
+	}
+	if !slices.Equal(tree, want) {
+		t.Fatalf("pushed tree:\n got: %q\nwant: %q", tree, want)
+	}
+	if got := git(t, remote, "show", "main:modules/rules_go/1.0/patches/fix.patch"); got+"\n" != patch {
+		t.Errorf("fix.patch = %q, want %q", got, patch)
+	}
+
+	if err := os.WriteFile(filepath.Join(origin, "modules", "rules_go", "metadata.json"),
+		[]byte(`{"versions":["1.0"],"yanked_versions":{"1.0":"broken"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := git(t, remote, "rev-parse", "main")
+	sync()
+	if got := git(t, remote, "diff", "--name-only", first, "main"); got != "modules/rules_go/metadata.json" {
+		t.Errorf("yank sync changed %q, want only metadata.json", got)
+	}
+	if got := git(t, remote, "log", "-1", "--format=%s", "main"); got != "Update module metadata from sync" {
+		t.Errorf("yank commit message = %q", got)
+	}
+	if got := git(t, remote, "show", "main:modules/rules_go/metadata.json"); !strings.Contains(got, `"1.0": "broken"`) {
+		t.Errorf("metadata.json = %s, want 1.0 yanked", got)
+	}
+
+	second := git(t, remote, "rev-parse", "main")
+	sync()
+	if head := git(t, remote, "rev-parse", "main"); head != second {
+		t.Errorf("unchanged sync pushed %s", head)
 	}
 }

@@ -197,10 +197,9 @@ Then configure Bazel:
 common --registry=http://localhost:8080
 ```
 
-To serve the registry from a Git checkout, sync into a `registry.file`
-destination inside that checkout and publish the generated `modules/`
-tree. The Git publisher's module-relative layout is a separate output
-format.
+To serve the registry from a Git repository, sync into a `registry.git`
+destination. bz pushes the same `modules/` tree, with `metadata.json`,
+that a `registry.file` destination gets.
 
 ## Troubleshooting
 

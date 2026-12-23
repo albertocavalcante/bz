@@ -162,6 +162,13 @@ func (p *failingGit) Revert(paths ...string) error {
 func TestRemoteRecovery_Git(t *testing.T) {
 	git := isolateGit(t)
 	const module20 = `module(name = "rules_go", version = "2.0")`
+	const (
+		v10Module = "modules/rules_go/1.0/MODULE.bazel"
+		v10Source = "modules/rules_go/1.0/source.json"
+		v20Module = "modules/rules_go/2.0/MODULE.bazel"
+		v20Source = "modules/rules_go/2.0/source.json"
+		metadata  = "modules/rules_go/metadata.json"
+	)
 	for _, tc := range []struct {
 		name      string
 		preload   map[string]string // files already committed
@@ -174,43 +181,51 @@ func TestRemoteRecovery_Git(t *testing.T) {
 			name:      "source.json write fails",
 			dest:      failingGit{fail: "rules_go/2.0/source.json"},
 			wantErr:   "rules_go@2.0: write source.json: injected write failure",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
-			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
+			wantFirst: []string{v10Module, v10Source, metadata},
+			wantRetry: []string{v20Module, v20Source, metadata},
 		},
 		{
 			name:      "MODULE.bazel write fails",
 			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel"},
 			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
-			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
+			wantFirst: []string{v10Module, v10Source, metadata},
+			wantRetry: []string{v20Module, v20Source, metadata},
 		},
 		{
 			name:      "MODULE.bazel write fails after a partial write",
 			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel", partial: true},
 			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json"},
-			wantRetry: []string{"rules_go/2.0/MODULE.bazel", "rules_go/2.0/source.json"},
+			wantFirst: []string{v10Module, v10Source, metadata},
+			wantRetry: []string{v20Module, v20Source, metadata},
 		},
 		{
 			// The orphan source.json is committed, but without MODULE.bazel
-			// the version is not present and the retry completes it.
+			// the version is not present or listed, and the retry completes it.
 			name:      "revert fails",
 			dest:      failingGit{fail: "rules_go/2.0/MODULE.bazel", revertErr: errors.New("injected revert failure")},
 			wantErr:   "rules_go@2.0: write MODULE.bazel: injected write failure\ninjected revert failure",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/source.json"},
-			wantRetry: []string{"rules_go/2.0/MODULE.bazel"},
+			wantFirst: []string{v10Module, v10Source, v20Source, metadata},
+			wantRetry: []string{v20Module, metadata},
 		},
 		{
 			name:      "version without source.json is completed",
-			preload:   map[string]string{"rules_go/2.0/MODULE.bazel": module20},
+			preload:   map[string]string{v20Module: module20},
 			wantErr:   "<nil>",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/source.json"},
+			wantFirst: []string{v10Module, v10Source, v20Source, metadata},
 		},
 		{
 			name:      "empty MODULE.bazel is replaced",
-			preload:   map[string]string{"rules_go/2.0/MODULE.bazel": "", "rules_go/2.0/source.json": `{"url": "https://example.com/a.tar.gz"}`},
+			preload:   map[string]string{v20Module: "", v20Source: `{"url": "https://example.com/a.tar.gz"}`},
 			wantErr:   "<nil>",
-			wantFirst: []string{"rules_go/1.0/MODULE.bazel", "rules_go/1.0/source.json", "rules_go/2.0/MODULE.bazel"},
+			wantFirst: []string{v10Module, v10Source, v20Module, metadata},
+		},
+		{
+			// Files that earlier releases wrote outside modules/ are left
+			// alone, and the versions are written to the registry layout.
+			name:      "root-level files from earlier releases",
+			preload:   map[string]string{"rules_go/2.0/MODULE.bazel": module20},
+			wantErr:   "<nil>",
+			wantFirst: []string{v10Module, v10Source, v20Module, v20Source, metadata},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -243,6 +258,7 @@ func TestRemoteRecovery_Git(t *testing.T) {
 					workflow: recoveryWorkflow(origin, &config.Registry{Type: "git", URL: remote}),
 					source:   registry.NewFileRegistry(origin),
 					dest:     &dest,
+					local:    &dest,
 				}
 				defer r.close()
 				if got := fmt.Sprint(errors.Join(r.run(t.Context()).Errors...)); got != wantErr {

@@ -16,14 +16,18 @@ import (
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
-// GitPublisher writes module files to a git repository.
+// GitPublisher writes module files to a git repository in the registry
+// layout: module-relative paths land under modules/ in a clone of the
+// branch, as they do for a file destination, and Finalize commits and pushes
+// them.
 type GitPublisher struct {
 	repoURL    string
 	branch     string
-	workDir    string   // temp directory with cloned repo
-	root       *os.Root // confines file access to workDir
+	workDir    string         // temp directory with cloned repo
+	root       *os.Root       // confines file access to workDir
+	files      *FilePublisher // registry layout inside workDir
 	hasChanges bool
-	prior      map[string]priorFile // content before this session's first write
+	prior      map[string]priorFile // content before this session's first write, by module-relative path
 }
 
 type priorFile struct {
@@ -75,15 +79,39 @@ func NewGitPublisher(ctx context.Context, repoURL, branch string) (*GitPublisher
 		_ = os.RemoveAll(workDir)
 		return nil, fmt.Errorf("open work directory: %w", err)
 	}
-	p.root = root
+	files, err := NewFileRegistryPublisher(workDir)
+	if err != nil {
+		_ = root.Close()
+		_ = os.RemoveAll(workDir)
+		return nil, fmt.Errorf("open work directory: %w", err)
+	}
+	p.root, p.files = root, files
 
 	return p, nil
 }
 
-// Put writes content to a file in the cloned repository.
+// Put writes content to a module-relative path under modules/ in the clone.
 // The path must be a valid registry path (see coord.ValidateRegistryPath);
 // the write is confined to the clone.
-func (p *GitPublisher) Put(_ context.Context, path string, content []byte) error {
+func (p *GitPublisher) Put(ctx context.Context, path string, content []byte) error {
+	if err := p.remember(path); err != nil {
+		return err
+	}
+	return p.files.Put(ctx, path, content)
+}
+
+// Replace atomically replaces a file in an existing module directory of the
+// clone, such as a module's metadata.json.
+func (p *GitPublisher) Replace(path string, content []byte) error {
+	if err := p.remember(path); err != nil {
+		return err
+	}
+	return p.files.Replace(path, content)
+}
+
+// remember records a path's content before this session's first write to it,
+// for Revert, and marks the clone as changed.
+func (p *GitPublisher) remember(path string) error {
 	if p.root == nil {
 		return errors.New("git publisher is closed")
 	}
@@ -91,7 +119,7 @@ func (p *GitPublisher) Put(_ context.Context, path string, content []byte) error
 		return err
 	}
 	if _, seen := p.prior[path]; !seen {
-		old, err := p.root.ReadFile(filepath.FromSlash(path))
+		old, err := p.root.ReadFile(clonePath(path))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("read file: %w", err)
 		}
@@ -100,15 +128,18 @@ func (p *GitPublisher) Put(_ context.Context, path string, content []byte) error
 		}
 		p.prior[path] = priorFile{content: old, existed: err == nil}
 	}
-	if err := putInRoot(p.root, path, content); err != nil {
-		return err
-	}
 	p.hasChanges = true
 	return nil
 }
 
-// Revert restores paths written in this session to their prior content, or
-// removes them if they did not exist, so Finalize does not commit them.
+// clonePath maps a module-relative registry path to its location in the clone.
+func clonePath(path string) string {
+	return filepath.Join(registry.ModulesDir, filepath.FromSlash(path))
+}
+
+// Revert restores module-relative paths written in this session to their
+// prior content, or removes them if they did not exist, so Finalize does not
+// commit them.
 func (p *GitPublisher) Revert(paths ...string) error {
 	if p.root == nil {
 		return errors.New("git publisher is closed")
@@ -120,8 +151,8 @@ func (p *GitPublisher) Revert(paths ...string) error {
 		}
 		var err error
 		if prior.existed {
-			err = replaceInRoot(p.root, path, prior.content)
-		} else if err = p.root.Remove(filepath.FromSlash(path)); errors.Is(err, fs.ErrNotExist) {
+			err = replaceInRoot(p.root, filepath.ToSlash(clonePath(path)), prior.content)
+		} else if err = p.root.Remove(clonePath(path)); errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
 		if err != nil {
@@ -131,24 +162,21 @@ func (p *GitPublisher) Revert(paths ...string) error {
 	return nil
 }
 
-// Read returns a file from the clone, with the size and file-type limits of
-// registry reads.
+// Read returns a module-relative file from the clone, with the size and
+// file-type limits of registry reads.
 func (p *GitPublisher) Read(path string) ([]byte, error) {
 	if p.root == nil {
 		return nil, errors.New("git publisher is closed")
 	}
-	if err := coord.ValidateRegistryPath(path); err != nil {
-		return nil, err
-	}
-	return registry.ReadBounded(p.root, filepath.FromSlash(path))
+	return p.files.Read(path)
 }
 
-// Exists checks if a file exists in the cloned repository.
-func (p *GitPublisher) Exists(_ context.Context, path string) (bool, error) {
+// Exists checks if a module-relative path exists in the clone.
+func (p *GitPublisher) Exists(ctx context.Context, path string) (bool, error) {
 	if p.root == nil {
 		return false, errors.New("git publisher is closed")
 	}
-	return existsInRoot(p.root, path)
+	return p.files.Exists(ctx, path)
 }
 
 // Finalize commits and pushes all changes.
@@ -193,6 +221,10 @@ func (p *GitPublisher) Type() string {
 
 // Close removes the temporary directory.
 func (p *GitPublisher) Close() error {
+	if p.files != nil {
+		_ = p.files.Close()
+		p.files = nil
+	}
 	if p.root != nil {
 		_ = p.root.Close()
 		p.root = nil

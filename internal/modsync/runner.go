@@ -23,10 +23,32 @@ type runner struct {
 	workflow *config.Workflow
 	source   registry.Registry
 	dest     publisher.Publisher
-	local    *publisher.FilePublisher
+	local    localRegistry // dest, when bz keeps its registry layout and metadata
 	opts     Options
 	planned  map[string]bool // successfully planned module/version references
+
+	metadataChanged bool // a metadata.json was written
 }
+
+// localRegistry is a destination that holds the registry layout where bz can
+// read it back: a file registry or the clone of a git registry. bz keeps its
+// metadata.json and the patches and overlays its versions reference.
+type localRegistry interface {
+	versionReader
+	Put(ctx context.Context, path string, content []byte) error
+	Replace(path string, content []byte) error
+}
+
+// registryLocker serializes cooperating writers of a shared destination.
+type registryLocker interface {
+	LockRegistry(ctx context.Context) (func(), error)
+}
+
+var (
+	_ localRegistry  = (*publisher.FilePublisher)(nil)
+	_ localRegistry  = (*publisher.GitPublisher)(nil)
+	_ registryLocker = (*publisher.FilePublisher)(nil)
+)
 
 // newRunner creates a runner for a workflow.
 func newRunner(ctx context.Context, workflow *config.Workflow, opts Options) (*runner, error) {
@@ -47,7 +69,7 @@ func newRunner(ctx context.Context, workflow *config.Workflow, opts Options) (*r
 		return nil, fmt.Errorf("creating destination publisher: %w", err)
 	}
 
-	local, _ := dest.(*publisher.FilePublisher)
+	local, _ := dest.(localRegistry)
 	return &runner{
 		workflow: workflow,
 		source:   source,
@@ -97,9 +119,13 @@ func (r *runner) run(ctx context.Context) *Result {
 		}
 	}
 
-	// Finalize destination (for git: commit & push)
-	if !r.opts.DryRun && result.ModulesWritten > 0 {
+	// Finalize destination (for git: commit & push). A run that only
+	// updated metadata.json, for example a newly yanked version, finalizes too.
+	if !r.opts.DryRun && (result.ModulesWritten > 0 || r.metadataChanged) {
 		message := fmt.Sprintf("Sync %d modules from %s", result.ModulesWritten, r.workflow.Name)
+		if result.ModulesWritten == 0 {
+			message = "Update module metadata from " + r.workflow.Name
+		}
 		if err := r.dest.Finalize(ctx, message); err != nil {
 			result.Errors = append(result.Errors, &Failure{Subject: "finalize", Err: err})
 		}
@@ -118,8 +144,9 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 		return err
 	}
 
-	if r.local != nil && !r.opts.DryRun {
-		release, err := r.local.LockRegistry(ctx)
+	// A git clone is private to this run; its push is the serialization point.
+	if locker, ok := r.dest.(registryLocker); ok && !r.opts.DryRun {
+		release, err := locker.LockRegistry(ctx)
 		if err != nil {
 			return fmt.Errorf("lock destination: %w", err)
 		}
@@ -186,9 +213,11 @@ func (r *runner) syncModule(ctx context.Context, moduleName string, result *Resu
 	}
 
 	if metadata != nil && (len(available) > 0 || metadata.fields != nil) {
-		if err := metadata.write(r.local, moduleName, meta, available); err != nil {
+		changed, err := metadata.write(r.local, moduleName, meta, available)
+		if err != nil {
 			return fmt.Errorf("write destination metadata: %w", err)
 		}
+		r.metadataChanged = r.metadataChanged || changed
 	}
 	return nil
 }

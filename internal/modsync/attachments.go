@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/coord"
-	"github.com/albertocavalcante/bz/internal/publisher"
 	"github.com/albertocavalcante/bz/internal/registry"
 )
 
@@ -127,7 +126,7 @@ func (a versionAttachment) read(ctx context.Context, source registry.VersionFile
 	return data, nil
 }
 
-func missingMirrorAttachments(dest *publisher.FilePublisher, module, version string, attachments []versionAttachment) ([]versionAttachment, error) {
+func missingMirrorAttachments(dest versionReader, module, version string, attachments []versionAttachment) ([]versionAttachment, error) {
 	prefix := module + "/" + version + "/"
 	var missing []versionAttachment
 	for _, attachment := range attachments {
