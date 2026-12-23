@@ -54,7 +54,7 @@ Not for reading. `registry.http` and `registry.git` do not accept an `auth` argu
 
 ```starlark
 private = registry.http_put(
-    url = "https://private.example.com",
+    url = "https://private.example.com/modules",
     auth = auth.bearer_token(env = "REGISTRY_TOKEN"),
 )
 ```

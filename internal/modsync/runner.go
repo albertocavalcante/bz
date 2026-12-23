@@ -288,8 +288,8 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 		return true, nil
 	}
 	if completeCore {
-		if err := r.publishMirrorAttachments(ctx, moduleName, version, state.attachments, missing); err != nil {
-			return false, err
+		if written, err := r.publishMirrorAttachments(ctx, moduleName, version, state.attachments, missing); err != nil {
+			return false, r.revertWritten(err, written)
 		}
 		return true, nil
 	}
@@ -300,9 +300,11 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 	}
 
 	// Publish attachments before the descriptor and the local version marker.
+	var attached []string
 	if r.local != nil {
-		if err := r.prepareMirrorAttachments(ctx, moduleName, version, sourceJSON, state); err != nil {
-			return false, err
+		attached, err = r.prepareMirrorAttachments(ctx, moduleName, version, sourceJSON, state)
+		if err != nil {
+			return false, r.revertWritten(err, attached)
 		}
 	}
 	// MODULE.bazel goes last: a destination holding it has the whole version.
@@ -313,7 +315,7 @@ func (r *runner) syncVersion(ctx context.Context, moduleName, version string) (c
 	if !hasModule {
 		files = append(files, versionFile{moduleBazelPath, moduleBazel})
 	}
-	if err := r.writeVersion(ctx, files); err != nil {
+	if err := r.writeVersion(ctx, files, attached); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -325,37 +327,47 @@ type versionFile struct {
 }
 
 // writeVersion writes files in order. When one fails, a publisher that can
-// revert drops the earlier ones, so a git commit never holds part of a version.
-func (r *runner) writeVersion(ctx context.Context, files []versionFile) error {
-	var written []string
+// revert drops the earlier ones and the version's attachments written before
+// them, so a git commit never holds part of a version.
+func (r *runner) writeVersion(ctx context.Context, files []versionFile, attached []string) error {
+	written := slices.Clone(attached)
 	for _, f := range files {
 		// A failed write can leave its own file partial, so it is reverted too.
 		written = append(written, f.path)
 		if err := r.dest.Put(ctx, f.path, f.content); err != nil {
-			err = fmt.Errorf("write %s: %w", path.Base(f.path), err)
-			if reverter, ok := r.dest.(publisher.Reverter); ok {
-				if rerr := reverter.Revert(written...); rerr != nil {
-					err = errors.Join(err, rerr)
-				}
-			}
-			return err
+			return r.revertWritten(fmt.Errorf("write %s: %w", path.Base(f.path), err), written)
 		}
 	}
 	return nil
 }
 
-func (r *runner) prepareMirrorAttachments(ctx context.Context, module, version string, source []byte, state mirrorVersionState) error {
+// revertWritten drops the files written for a version that failed, when the
+// destination can revert them, and returns the failure.
+func (r *runner) revertWritten(err error, written []string) error {
+	reverter, ok := r.dest.(publisher.Reverter)
+	if !ok || len(written) == 0 {
+		return err
+	}
+	if rerr := reverter.Revert(written...); rerr != nil {
+		err = errors.Join(err, rerr)
+	}
+	return err
+}
+
+// prepareMirrorAttachments publishes the attachments a version is missing and
+// returns the paths it wrote, also when it fails.
+func (r *runner) prepareMirrorAttachments(ctx context.Context, module, version string, source []byte, state mirrorVersionState) ([]string, error) {
 	attachments := state.attachments
 	var err error
 	if !state.hasSource {
 		attachments, err = inspectMirrorSource(module, version, source)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	missing, err := missingMirrorAttachments(r.local, module, version, attachments)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return r.publishMirrorAttachments(ctx, module, version, attachments, missing)
 }

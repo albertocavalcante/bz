@@ -127,7 +127,7 @@ team_registry = registry.git(
 
 # Production HTTP server
 prod_server = registry.http_put(
-    url = "https://registry.example.com",
+    url = "https://registry.example.com/modules",
     auth = auth.bearer_token(env = "REGISTRY_TOKEN"),
 )
 

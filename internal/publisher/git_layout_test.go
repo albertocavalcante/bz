@@ -206,3 +206,64 @@ func TestGitPublisher_Closed(t *testing.T) {
 		t.Error("Exists after Close succeeded")
 	}
 }
+
+// A .gitattributes file would change how every clone of the destination
+// checks out the files below it, so a git destination refuses one anywhere in
+// a registry path, in any letter case and with the trailing dots or spaces
+// Windows ignores.
+func TestGitPublisher_RefusesGitAttributes(t *testing.T) {
+	t.Parallel()
+	pub, err := NewGitPublisher(t.Context(), setupTestGitRepo(t), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	for _, name := range []string{
+		"m/1.0/overlay/.gitattributes",
+		"m/1.0/overlay/sub/.GitAttributes",
+		"m/1.0/overlay/.gitattributes.",
+		"m/1.0/overlay/.gitattributes /x",
+		"m/.gitattributes",
+	} {
+		const want = "git destinations do not accept .gitattributes files"
+		if err := pub.Put(t.Context(), name, []byte("* text eol=crlf\n")); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), name) {
+			t.Errorf("Put(%q) error = %v, want it to name the path and say %q", name, err, want)
+		}
+		if err := pub.Replace(name, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Replace(%q) error = %v, want %q", name, err, want)
+		}
+	}
+	if len(pub.dirty) != 0 {
+		t.Errorf("refused writes marked %v for staging", pub.dirty)
+	}
+}
+
+// Finalize commits without running pre-commit hooks, which could restage or
+// reject the checksum-pinned files.
+func TestGitPublisher_CommitSkipsPreCommitHooks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell hooks are not portable to Windows")
+	}
+	remoteDir := setupTestGitRepo(t)
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho hook ran >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// TestMain points core.hooksPath (GIT_CONFIG_KEY_2) at an empty directory.
+	t.Setenv("GIT_CONFIG_VALUE_2", hooks)
+
+	pub, err := NewGitPublisher(t.Context(), remoteDir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	if err := pub.Put(t.Context(), "m/1.0/MODULE.bazel", []byte("module")); err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Finalize(t.Context(), "sync"); err != nil {
+		t.Fatalf("Finalize() error = %v, want the pre-commit hook skipped", err)
+	}
+	if got := gitOutput(t, remoteDir, "show", "main:modules/m/1.0/MODULE.bazel"); got != "module" {
+		t.Errorf("committed MODULE.bazel = %q, want module", got)
+	}
+}
