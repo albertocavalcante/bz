@@ -553,20 +553,45 @@ func resolveError(err error, f *module.File, modulePath string, opts Options, re
 // inCache reports whether the file:// URL fileURL names a file inside the
 // cache directory cacheDir, comparing cleaned filesystem paths: a file
 // registry an override names can also answer 404, and that is not a file
-// bz cache download would fetch.
+// bz cache download would fetch. go-bzlmod writes a local file's URL as
+// "file://" and the raw path, without percent-encoding, so that form is tried
+// first; a decoded URL, as registry.New reads one, also matches.
 func inCache(fileURL, cacheDir string) bool {
 	if cacheDir == "" {
 		return false
+	}
+	if raw, ok := rawFileURLPath(fileURL); ok && within(raw, cacheDir) {
+		return true
 	}
 	reg, err := registry.New(fileURL)
 	if err != nil {
 		return false
 	}
 	file, ok := reg.(*registry.FileRegistry)
+	return ok && within(file.Root(), cacheDir)
+}
+
+// rawFileURLPath undoes go-bzlmod's pathToFileURL: "file://" and the path
+// with forward slashes, a leading slash before a Windows drive letter, and
+// "file://server/share/..." for a UNC path. Nothing is percent-decoded.
+func rawFileURLPath(fileURL string) (string, bool) {
+	rest, ok := strings.CutPrefix(fileURL, "file://")
 	if !ok {
-		return false
+		return "", false
 	}
-	rel, err := filepath.Rel(filepath.Clean(cacheDir), filepath.Clean(file.Root()))
+	if !strings.HasPrefix(rest, "/") {
+		// A host after "file://" names a UNC share, as pathToFileURL writes one.
+		return `\\` + filepath.FromSlash(rest), true
+	}
+	if len(rest) >= 3 && rest[2] == ':' && (rest[1] >= 'A' && rest[1] <= 'Z' || rest[1] >= 'a' && rest[1] <= 'z') {
+		rest = rest[1:]
+	}
+	return filepath.FromSlash(rest), true
+}
+
+// within reports whether path is dir or inside it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
