@@ -976,3 +976,53 @@ func TestFileMirrorKeepsBuildMetadataDirectoryNames(t *testing.T) {
 		t.Fatalf("normalized directory was written: %v", err)
 	}
 }
+
+func TestFileMirrorCopiesOverlayDotfiles(t *testing.T) {
+	origin := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"example": {Versions: []string{"1.0.0"}}})
+	overlay := map[string]string{
+		"BUILD.bazel":            "# build\n",
+		".bazelignore":           "examples\n",
+		"examples/x/.bazelrc":    "build --jobs=2\n",
+		"examples/x/BUILD.bazel": "# example\n",
+	}
+	sri := func(content string) string {
+		sum := sha256.Sum256([]byte(content))
+		return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+	}
+	hashes := map[string]string{}
+	versionDir := filepath.Join(origin, "modules", "example", "1.0.0")
+	for name, content := range overlay {
+		hashes[name] = sri(content)
+		path := filepath.Join(versionDir, "overlay", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, err := json.Marshal(map[string]any{"url": "https://upstream.example/example.tar.gz", "integrity": sri("archive"), "overlay": hashes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, "source.json"), source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := t.TempDir()
+	workflow := &config.Workflow{Name: "mirror", Origin: &config.Registry{Type: "file", URL: origin}, Destination: &config.Registry{Type: "file", URL: dest}, Modules: []string{"example"}, Versions: &config.VersionSelector{Type: "all"}}
+	result, err := NewService(&config.Config{Workflows: []*config.Workflow{workflow}}).Run(context.Background(), "mirror", Options{})
+	if err != nil || len(result.Errors) > 0 {
+		t.Fatalf("sync = %+v, %v", result, err)
+	}
+	for name, want := range overlay {
+		got, err := os.ReadFile(filepath.Join(dest, "modules", "example", "1.0.0", "overlay", filepath.FromSlash(name)))
+		if err != nil || string(got) != want {
+			t.Errorf("overlay/%s mirrored = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	meta, err := registry.NewFileRegistry(dest).GetMetadata(context.Background(), "example")
+	if err != nil || !slices.Contains(meta.Versions, "1.0.0") {
+		t.Fatalf("metadata = %+v, %v; want 1.0.0 listed", meta, err)
+	}
+}
