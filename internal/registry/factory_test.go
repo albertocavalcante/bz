@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -146,5 +147,22 @@ func TestIsWindowsAbsolutePath(t *testing.T) {
 				t.Errorf("isWindowsAbsolutePath(%q) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNew_FileURLErrorsOmitQueryAndFragment(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{
+		"file:///x?t=SECRET", "file:///x#SECRET", "file://h/x#SECRET",
+		"file://u:p@/x?t=SECRET", "file://?t=SECRET",
+	} {
+		_, err := New(in)
+		if err == nil {
+			t.Errorf("New(%q) succeeded, want an error", in)
+			continue
+		}
+		if strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("New(%q) error leaks the query or fragment: %v", in, err)
+		}
 	}
 }

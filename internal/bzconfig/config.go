@@ -305,6 +305,19 @@ func RedactURL(raw string) string {
 	return "<redacted>"
 }
 
+// RedactURLNoQuery is RedactURL for error messages about a rejected value:
+// it also drops everything from the first "?" or "#", since a query or
+// fragment can hold a token. Credentials are masked first, so a "?" inside a
+// password is never taken for the start of the query. It cuts the text, so it
+// works for values that do not parse.
+func RedactURLNoQuery(raw string) string {
+	shown := RedactURL(raw)
+	if i := strings.IndexAny(shown, "?#"); i >= 0 {
+		shown = shown[:i]
+	}
+	return shown
+}
+
 // registryHelp follows every malformed-URL message.
 const registryHelp = "help: want https://host[:port]/path, file:///abs/path or an absolute path"
 
@@ -361,14 +374,14 @@ func checkRegistryURL(raw string) (string, error) {
 	case v == "":
 		return "", errors.New("empty registry URL")
 	case !display.Printable(v):
-		return "", fmt.Errorf("%q: contains control or non-printable characters", RedactURL(raw))
+		return "", fmt.Errorf("%q: contains control or non-printable characters", RedactURLNoQuery(raw))
 	case strings.HasPrefix(v, "https://"), strings.HasPrefix(v, "http://"):
 		u, err := url.Parse(v)
 		if err != nil {
-			return "", fmt.Errorf("%q: %s\n%s", RedactURL(raw), urlProblem(err), registryHelp)
+			return "", fmt.Errorf("%q: %s\n%s", RedactURLNoQuery(raw), urlProblem(err), registryHelp)
 		}
 		if u.Hostname() == "" {
-			return "", fmt.Errorf("%q: missing host\n%s", RedactURL(raw), registryHelp)
+			return "", fmt.Errorf("%q: missing host\n%s", RedactURLNoQuery(raw), registryHelp)
 		}
 		if u.RawQuery != "" || u.ForceQuery || strings.Contains(v, "#") {
 			return "", queryError(v)
@@ -378,13 +391,13 @@ func checkRegistryURL(raw string) (string, error) {
 		// registry.New parses file URLs, refusing a query, fragment or
 		// relative path and taking a host as a UNC share on Windows.
 		if strings.TrimPrefix(v, "file://") == "" {
-			return "", fmt.Errorf("%q: missing path", RedactURL(raw))
+			return "", fmt.Errorf("%q: missing path", RedactURLNoQuery(raw))
 		}
 		return v, nil
 	case strings.HasPrefix(v, "/"), isWindowsDrivePath(v):
 		return v, nil
 	default:
-		return "", fmt.Errorf("%q: want an https://, http:// or file:// URL or an absolute path", RedactURL(raw))
+		return "", fmt.Errorf("%q: want an https://, http:// or file:// URL or an absolute path", RedactURLNoQuery(raw))
 	}
 }
 
@@ -394,12 +407,8 @@ func checkRegistryURL(raw string) (string, error) {
 // query or fragment. The value is shown without them, since a query can hold
 // a token.
 func queryError(v string) error {
-	shown := v
-	if i := strings.IndexAny(shown, "?#"); i >= 0 {
-		shown = shown[:i]
-	}
 	return fmt.Errorf("%q: a registry URL cannot carry a query or fragment: requests append their paths to it, as in Bazel\n%s",
-		RedactURL(shown), registryHelp)
+		RedactURLNoQuery(v), registryHelp)
 }
 
 func isWindowsDrivePath(p string) bool {
