@@ -752,7 +752,7 @@ Last updated:    2024-01-15 10:30:00
 
 ### `bz cache verify`
 
-Check that cached `MODULE.bazel` files are readable and parseable across exact declared versions, including development dependencies. Bazel resolution and source archive availability require separate checks.
+Check that the cache holds everything an offline resolution of the current `MODULE.bazel` reads: the same module set `bz cache download` fills. Verify resolves `MODULE.bazel` against the cache as `bz mod graph --offline` does. Your module's development dependencies are included, its overrides apply to the whole graph, and the modules Bazel's built-in `bazel_tools` requires are included when bz knows the Bazel release. Each module file the resolution reads must have a parseable `MODULE.bazel`, a valid `metadata.json` and, when cached, a valid `source.json`. Source archive availability requires a separate check.
 
 ```bash
 bz cache verify
@@ -767,14 +767,30 @@ bz cache verify --format=json
 ```
 Verifying cache for MODULE.bazel dependencies...
 
+  ✓ bazel_skylib@1.5.0
   ✓ rules_go@0.50.1
-  ✓ rules_python@0.35.0
+  - local_lib (skipped: overridden (local_path))
+
+note: 1 module(s) skipped: an override takes them from somewhere other than the registry the cache holds, so the cache cannot hold them
+
+Cache is COMPLETE for declared MODULE.bazel closure.
+```
+
+A module that an override takes from elsewhere, such as a `local_path_override`, `git_override`, `archive_override` or a `single_version_override` that names its own `registry`, is skipped, as download skips it. It is listed with a note and not counted as missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`. A module that only a dependency names follows the root module's overrides too, and development dependencies of other modules are ignored, as in Bazel.
+
+When the cache lacks a module file, resolution stops at it, so verify names that module and notes that others may be missing too. Run `bz cache download` to fetch them all:
+
+```
+Verifying cache for MODULE.bazel dependencies...
+
   ✗ gazelle@0.38.0 (missing)
+
+note: resolution stops at the first module file the cache lacks, so other modules may be missing too
 
 Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.
 ```
 
-A root dependency follows the same rule as `bz cache download`. It is checked at the version download fetches: the pinned version for a `single_version_override` that sets `version`, otherwise the `bazel_dep` version, so a dependency with a version and a `git_override`, `archive_override` or `local_path_override` is still checked against the cache. It is skipped, listed with a note, not counted as missing and not checked for its own dependencies, when it has no usable version (no `bazel_dep` version and no pin) or its override names its own `registry`. A dependency with no version and no override is reported missing. `--format=json` reports skipped modules in `skipped` and `skipped_modules`.
+A cached file that cannot be parsed fails verify with the resolver's error, which names the file. Problems with `MODULE.bazel` itself, such as a `bazel_dep` with no version and no override that gives it one, fail verify as they fail download. Verify does not need the network. An override that names a remote registry is the exception: that module is read from that registry, so offline mode refuses it.
 
 Returns non-zero exit code if cache is incomplete.
 
