@@ -624,3 +624,12 @@ func TestRun_StatsNamesTheCacheDirSource(t *testing.T) {
 	stdout, _, _ = runCLI(t, "cache", "stats")
 	assert.True(t, strings.HasPrefix(stdout, "Cache: "+cacheDir+"-env (environment BZ_CACHE_DIR)\n"), stdout)
 }
+
+func TestRun_InvalidRegistryFlagOmitsQueryAndFragment(t *testing.T) {
+	for _, in := range []string{"https:///reg?token=SECRET", "https://h:badport/x?t=SECRET#SECRET", "https://h\x01/?t=SECRET"} {
+		configWorkspace(t, "", "")
+		_, stderr, code := runCLI(t, "--registry", in, "cache", "stats")
+		assert.Equal(t, 1, code)
+		assert.NotContains(t, stderr, "SECRET", "input %q", in)
+	}
+}

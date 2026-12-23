@@ -146,3 +146,32 @@ func TestMerge_RegistryAcceptsURLsWithoutQuery(t *testing.T) {
 		assert.Equal(t, in, eff.Network.Registry)
 	}
 }
+
+// No error from checkRegistryURL quotes the query or fragment of the input:
+// either can hold a token.
+func TestCheckRegistryURL_ErrorsOmitQueryAndFragment(t *testing.T) {
+	bases := map[string]string{
+		"missing host":      "https:///reg",
+		"invalid port":      "https://h:badport/x",
+		"control character": "https://h\x01/x",
+		"unparseable":       "https://h:99999999999999999999/x%zz",
+		"userinfo and port": "https://user:pw@h:badport/x",
+		"unsupported":       "ftp://h/x",
+		"query only":        "https://h/x",
+	}
+	suffixes := []string{"?token=SECRET", "#SECRET", "?a=1#SECRET", "?token=SECRET#F"}
+	for name, base := range bases {
+		for _, suffix := range suffixes {
+			t.Run(name+suffix, func(t *testing.T) {
+				_, err := checkRegistryURL(base + suffix)
+				require.Error(t, err)
+				assert.NotContains(t, err.Error(), "SECRET")
+			})
+		}
+	}
+	t.Run("password containing a question mark", func(t *testing.T) {
+		_, err := checkRegistryURL("https://user:pa?SECRET@h:badport/x")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "SECRET")
+	})
+}
