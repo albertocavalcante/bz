@@ -285,3 +285,28 @@ func TestHTTPRegistry_ListModules_NginxAutoindex(t *testing.T) {
 		t.Errorf("ListModules() returned %d modules, want 2", len(modules))
 	}
 }
+
+func TestHTTPRegistry_RefusesBaseURLWithQueryOrFragment(t *testing.T) {
+	const secret = "S3CR3T"
+	for _, base := range []string{
+		"https://registry.test/r?token=" + secret,
+		"https://registry.test/r?",
+		"https://registry.test/r#" + secret,
+	} {
+		reg := NewHTTPRegistry(base)
+		reg.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			t.Errorf("request sent to %s", req.URL.Redacted())
+			return nil, errors.New("unexpected request")
+		})}
+		_, err := reg.GetMetadata(context.Background(), "rules_go")
+		if err == nil {
+			t.Fatalf("GetMetadata(%q) error = nil, want refusal", base)
+		}
+		if !strings.Contains(err.Error(), "query or fragment") {
+			t.Errorf("error = %q, want query or fragment", err)
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("error leaked secret: %q", err)
+		}
+	}
+}

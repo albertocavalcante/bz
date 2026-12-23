@@ -382,6 +382,12 @@ func (r *HTTPRegistry) url(rel string) (string, error) {
 	if err := checkModulesRel(rel); err != nil {
 		return "", err
 	}
+	// Paths are appended as text, as in Bazel, so a query or fragment in the
+	// base would swallow them. Shown without it: a query can hold a token.
+	if strings.ContainsAny(r.baseURL, "?#") {
+		return "", fmt.Errorf("registry URL %s cannot carry a query or fragment: requests append their paths to it",
+			httpclient.DisplayURL(r.baseURL))
+	}
 	return r.baseURL + "/" + rel, nil
 }
 

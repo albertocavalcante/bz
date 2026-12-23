@@ -10,6 +10,8 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/bz/internal/bzconfig"
+	"github.com/albertocavalcante/bz/internal/httpclient"
 	bzstarlark "github.com/albertocavalcante/bz/internal/starlark"
 	"github.com/albertocavalcante/bz/internal/starlark/value"
 )
@@ -93,7 +95,29 @@ func registryHTTP(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 		return nil, err
 	}
 
+	url, err := checkHTTPRegistryURL("registry.http", url)
+	if err != nil {
+		return nil, err
+	}
+
 	return newRegistryValue(RegistryTypeHTTP, url), nil
+}
+
+// checkHTTPRegistryURL applies the rule --registry, BZ_REGISTRY and the TOML
+// registry key use to an http:// or https:// registry URL taken from the call
+// to builtin, so a bad URL fails when the config loads, with the same message,
+// instead of when a sync sends its first request. The error shows the URL
+// without credentials, query or fragment. It returns the normalized URL.
+func checkHTTPRegistryURL(builtin, raw string) (string, error) {
+	normalized, err := bzconfig.NormalizeRegistry(builtin, raw)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(normalized, "https://") && !strings.HasPrefix(normalized, "http://") {
+		return "", fmt.Errorf("%s: %s is not an http:// or https:// URL; use registry.file for a local registry",
+			builtin, httpclient.DisplayURL(normalized))
+	}
+	return normalized, nil
 }
 
 // registryFile creates a registry.file configuration.
@@ -190,6 +214,11 @@ func registryHTTPPut(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tupl
 		return nil, err
 	}
 	if err := u.Validate(); err != nil {
+		return nil, err
+	}
+
+	url, err := checkHTTPRegistryURL("registry.http_put", url)
+	if err != nil {
 		return nil, err
 	}
 

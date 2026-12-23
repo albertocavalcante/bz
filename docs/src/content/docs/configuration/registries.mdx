@@ -23,6 +23,8 @@ internal = registry.http("https://registry.internal.example.com")
 `registry.http` takes only `url`; it has no `auth` argument. Authentication is supported for uploads with `registry.http_put` (see [Publishers](/bz/configuration/publishers/)).
 </Aside>
 
+`registry.http` and `registry.http_put` check their URL when `bz.star` loads, with the same rule as `--registry`, `BZ_REGISTRY` and the TOML `registry` key: an `http://` or `https://` URL with a host, and no query or fragment. A value without a scheme, a `file://` URL or a filesystem path is refused (use `registry.file` for a local registry). The error names the call and shows the URL without credentials, query or fragment, since a query can hold a token. Trailing slashes, paths, `http://localhost` and `user:password@` credentials are accepted.
+
 ### Redirects
 
 `bz` reads `metadata.json`, `MODULE.bazel`, `source.json`, `index.json`, directory listings and patch or overlay attachments from an HTTP registry. It follows a redirect only when it stays on the same scheme, host and port, or upgrades `http` to `https` (port 443) on the same host, as `http://bcr.bazel.build` does. A redirect to another host, a different port, or from `https` back to `http` fails with the original and target URLs (credentials, queries and fragments are left out). Source archives are never downloaded through the registry client, so a registry that serves archives from a CDN is not affected. To use a registry that redirects elsewhere, set the registry URL to the final location with `--registry`, `BZ_REGISTRY`, or the registry in the sync config.

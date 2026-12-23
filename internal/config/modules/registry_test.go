@@ -552,3 +552,63 @@ func TestRegistryValueInterfaces(t *testing.T) {
 		}
 	})
 }
+
+func TestRegistryHTTPURLValidation(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cret-token"
+	for _, fn := range []string{"http", "http_put"} {
+		invalid := []struct {
+			name, url, want string
+		}{
+			{"query", "https://host.test/registry?token=" + secret, "query or fragment"},
+			{"empty query", "https://host.test/registry?", "query or fragment"},
+			{"fragment", "https://host.test/registry#" + secret, "query or fragment"},
+			{"no scheme", "bcr.bazel.build", "https://"},
+			{"missing host", "https:///registry", "missing host"},
+			{"file scheme", "file:///srv/registry", "registry.file"},
+			{"absolute path", "/srv/registry", "registry.file"},
+			{"ftp scheme", "ftp://host.test/registry", "https://"},
+			{"empty", "", "empty"},
+		}
+		for _, tt := range invalid {
+			t.Run(fn+"/refuses "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, err := starlark.Call(newTestThread(), RegistryModule()[fn].(*starlark.Builtin),
+					starlark.Tuple{starlark.String(tt.url)}, nil)
+				if err == nil {
+					t.Fatalf("registry.%s(%q) succeeded, want error", fn, tt.url)
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, "registry."+fn) {
+					t.Errorf("error %q does not name registry.%s", msg, fn)
+				}
+				if !strings.Contains(msg, tt.want) {
+					t.Errorf("error %q does not contain %q", msg, tt.want)
+				}
+				if strings.Contains(msg, secret) {
+					t.Errorf("error leaks the secret: %q", msg)
+				}
+			})
+		}
+		for _, ok := range []string{
+			"https://bcr.bazel.build",
+			"https://bcr.bazel.build/",
+			"https://host.test/a/b",
+			"http://localhost:8080/registry",
+			"http://127.0.0.1:9/registry/",
+			"https://user:pw@host.test/registry",
+		} {
+			t.Run(fn+"/accepts "+ok, func(t *testing.T) {
+				t.Parallel()
+				res, err := starlark.Call(newTestThread(), RegistryModule()[fn].(*starlark.Builtin),
+					starlark.Tuple{starlark.String(ok)}, nil)
+				if err != nil {
+					t.Fatalf("registry.%s(%q): %v", fn, ok, err)
+				}
+				if got := res.(*RegistryValue).URL; got != ok {
+					t.Errorf("URL = %q, want %q", got, ok)
+				}
+			})
+		}
+	}
+}
