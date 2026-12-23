@@ -1018,8 +1018,9 @@ func TestSBOMCmd_OfflineUsesCache(t *testing.T) {
 	require.NoError(t, os.WriteFile(".bazelversion", []byte("8.4.0\n"), 0o644))
 	_, stderr, code = runCLI(t, "--offline", "sbom")
 	assert.Equal(t, 1, code)
-	tools := "rules_license@1.0.0 buildozer@7.1.2 platforms@0.0.11 zlib@1.3.1.bcr.5 rules_proto@7.0.2 bazel_features@1.30.0 " +
-		"protobuf@29.0 rules_java@8.14.0 rules_cc@0.1.1 rules_python@0.40.0 rules_shell@0.2.0"
+	// Sorted by name, so the list is easy to scan.
+	tools := "bazel_features@1.30.0 buildozer@7.1.2 platforms@0.0.11 protobuf@29.0 rules_cc@0.1.1 rules_java@8.14.0 " +
+		"rules_license@1.0.0 rules_proto@7.0.2 rules_python@0.40.0 rules_shell@0.2.0 zlib@1.3.1.bcr.5"
 	assert.Equal(t, "Error: offline mode reads the bz cache at "+cacheDir+", which lacks 11 of the modules Bazel 8.4.0's bazel_tools requires: "+
 		strings.ReplaceAll(tools, " ", ", ")+"\nhelp: run `bz cache download "+tools+"` while online, then retry\n", stderr)
 	require.NoError(t, os.WriteFile("MODULE.bazel", []byte(project+"single_version_override(module_name = \"rules_java\", version = \"7.0.0\")\n"), 0o644))

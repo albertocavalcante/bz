@@ -9,11 +9,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albertocavalcante/go-bzlmod/graph"
+
 	"github.com/albertocavalcante/bz/internal/cli"
 	"github.com/albertocavalcante/bz/internal/cmdutil"
-	"github.com/albertocavalcante/bz/internal/depgraph"
 	"github.com/albertocavalcante/bz/internal/module"
 	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/resolve"
 )
 
 var (
@@ -24,11 +26,24 @@ var verifyCmd = &cobra.Command{
 	Use:   "verify",
 	Args:  cmdutil.NoArgs,
 	Short: "Verify cached MODULE.bazel dependency closure",
-	Long: `Checks that cached MODULE.bazel files are readable and parseable
-across exact declared versions, including development dependencies, from the
-current MODULE.bazel file. Each module's metadata.json and any source.json
-must also be valid JSON.
-Bazel resolution and source archive availability require separate checks.
+	Long: `Checks that the cache holds what an offline resolution of the current
+MODULE.bazel reads, the module set bz cache download fills. MODULE.bazel is
+resolved against the cache, with your module's development dependencies, its
+overrides applied to the whole graph, and the modules Bazel's built-in
+bazel_tools requires when bz knows the Bazel release. The cache is read
+whatever the network mode and registry setting, and an empty or absent cache
+is checked like any other. Each module the resolution reads must have a
+parseable MODULE.bazel and a valid metadata.json, and each version it selects
+a valid source.json. A module an override takes from a local path, a
+repository, an archive or another file:// registry is listed as skipped. Verify never uses the
+network: an override that names a remote registry fails it, because offline
+commands cannot read that registry.
+
+When the cache lacks a module file, resolution stops there, so verify names
+that module and others may be missing too; bz cache download fetches them all.
+With --format=json the report then has "partial": true and lists no cached
+modules, since none was checked. A resolution failure is reported in "error".
+Source archive availability requires a separate check.
 
 Examples:
   bz cache verify
@@ -45,16 +60,24 @@ func configureVerifyCmd() {
 
 // verifyResult holds the result of a verify operation for JSON output.
 type verifyResult struct {
-	Complete       bool     `json:"complete"`
-	Cached         int      `json:"cached"`
-	Missing        int      `json:"missing"`
-	Skipped        int      `json:"skipped"`
+	Complete bool `json:"complete"`
+	Cached   int  `json:"cached"`
+	Missing  int  `json:"missing"`
+	Skipped  int  `json:"skipped"`
+	// Partial says resolution stopped at a module file the cache lacks:
+	// missing_modules names the ones it stopped at, others may be missing,
+	// and cached_modules is empty because no module was checked.
+	Partial        bool     `json:"partial,omitempty"`
 	CachedModules  []string `json:"cached_modules"`
 	MissingModules []string `json:"missing_modules"`
-	// IncompleteModules says why a module listed in missing_modules has a
-	// readable MODULE.bazel but is still not complete.
+	// IncompleteModules says why a module listed in missing_modules is not
+	// complete when the reason is not a missing MODULE.bazel: one that does
+	// not parse, or a missing or invalid metadata.json or source.json.
 	IncompleteModules []incompleteModule `json:"incomplete_modules,omitempty"`
 	SkippedModules    []string           `json:"skipped_modules"`
+	// Error is why MODULE.bazel could not be resolved against the cache,
+	// such as a damaged cached file; nothing else was checked.
+	Error string `json:"error,omitempty"`
 }
 
 type incompleteModule struct {
@@ -67,12 +90,14 @@ type moduleStatus struct {
 	name    string
 	version string
 	cached  bool
-	// problem says why a version whose MODULE.bazel parses is still not
-	// complete: a missing or invalid metadata.json or source.json.
+	// problem says why a version is not complete: a MODULE.bazel that does
+	// not parse, or a missing or invalid metadata.json or source.json.
 	problem string
-	// skipped marks a root dependency with no registry version whose override
-	// (local_path_override, git_override, ...) supplies the module instead.
+	// skipped marks a module that an override (local_path_override,
+	// git_override, a registry of its own, ...) takes from somewhere the
+	// cache does not hold; kind is the override's kind.
 	skipped bool
+	kind    string
 }
 
 func runVerify(cmd *cobra.Command, args []string) error {
@@ -89,24 +114,22 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load MODULE.bazel: %w", err)
 	}
 
-	if len(f.Deps) == 0 {
+	statuses, partial, err := verifyResolvedModules(cmdutil.CommandContext(cmd), cmd.ErrOrStderr(), cacheDir, f)
+	if err != nil {
 		if verifyFormat == cmdutil.FormatJSON {
-			return printVerifyJSON(out, verifyResult{Complete: true})
+			if jsonErr := printVerifyJSON(out, verifyResult{Error: err.Error()}); jsonErr != nil {
+				return jsonErr
+			}
 		}
-		fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
-		fmt.Fprintln(out, "\nCache is COMPLETE for declared MODULE.bazel closure.")
-		return nil
+		return err
 	}
-
 	if verifyFormat != cmdutil.FormatJSON {
 		fmt.Fprintln(out, "Verifying cache for MODULE.bazel dependencies...")
 		fmt.Fprintln(out)
 	}
 
-	statuses := verifyCachedClosure(cacheDir, f)
-
 	// Build result
-	result := verifyResult{}
+	result := verifyResult{Partial: partial}
 	for _, s := range statuses {
 		if s.skipped {
 			result.Skipped++
@@ -137,13 +160,21 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	} else {
 		printVerifyText(out, statuses)
 		if result.Skipped > 0 {
-			fmt.Fprintf(out, "\nnote: %d module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n", result.Skipped)
+			fmt.Fprintf(out, "\nnote: %d module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n", result.Skipped)
+		}
+		if partial {
+			fmt.Fprintln(out, "\nnote: resolution stops at the first module file the cache lacks, so other modules may be missing too")
 		}
 
-		fmt.Fprintln(out)
+		if len(statuses) > 0 {
+			fmt.Fprintln(out)
+		}
 		switch {
+		case result.Complete && result.Cached == 0 && result.Skipped == 0:
+			fmt.Fprintln(out, "No dependencies found in MODULE.bazel")
+			fmt.Fprintln(out, "\n"+cli.Success("Cache is COMPLETE for declared MODULE.bazel closure."))
 		case result.Complete && result.Cached == 0:
-			fmt.Fprintln(out, "Nothing to verify: every declared dependency is overridden, so none comes from the registry cache.")
+			fmt.Fprintln(out, "Nothing to verify: every dependency is overridden, so none comes from the registry cache.")
 		case result.Complete:
 			fmt.Fprintln(out, cli.Success("Cache is COMPLETE for declared MODULE.bazel closure."))
 		default:
@@ -158,71 +189,68 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// verifyCachedClosure walks the same declared dependency closure that cache
-// download follows. A module is cached only when its MODULE.bazel can be read
-// safely and parsed, because otherwise its children cannot be determined.
-// Root dependencies follow module.File.RootFetch, the rule cache download uses:
-// a root dependency is checked at the version download fetches, and skipped
-// when download skips it. Bazel ignores overrides in non-root modules, so the
-// rule applies only to roots, and the skip is keyed on the root's own name and
-// version: a transitive dependency on the same module at another version is
-// still checked against the cache, and one with no version is reported missing.
-func verifyCachedClosure(cacheDir string, root *module.File) []moduleStatus {
-	declared := depgraph.FromModuleFileDeps(root)
-	initial := make([]depgraph.ModuleRef, 0, len(declared))
-	overridden := make(map[string]bool)
-	for _, ref := range declared {
-		version, fetch, _, _ := root.RootFetch(ref.Name, ref.Version)
-		if !fetch {
-			overridden[ref.Key()] = true
-			initial = append(initial, ref)
-			continue
+// verifyResolvedModules checks the module set cache download fills for root:
+// it resolves root against the cache, as offline mode does, and checks every
+// module file the resolution read from it. A module an override takes from
+// elsewhere is skipped, as download skips it; resolve refuses an override
+// that names a remote registry, which offline mode cannot read. When the cache lacks a file the
+// resolution needs, the modules missing it are returned with partial set,
+// since resolution stopped there; any other resolution failure is err. Bazel
+// release notes go to stderr, as download prints them.
+func verifyResolvedModules(ctx context.Context, stderr io.Writer, cacheDir string, root *module.File) (statuses []moduleStatus, partial bool, err error) {
+	opts, err := resolve.RegistryOptions("cache verify")
+	if err != nil {
+		return nil, false, err
+	}
+	opts.Cache = true
+	opts.IncludeDev = true
+	resolved, err := resolve.Run(ctx, root, opts)
+	if miss := (*resolve.CacheMissError)(nil); errors.As(err, &miss) {
+		for _, m := range miss.Modules {
+			s := moduleStatus{name: m.Name, version: m.Version}
+			if miss.File != registry.ModuleBazelFile {
+				s.problem = miss.File + " is missing"
+			}
+			statuses = append(statuses, s)
 		}
-		initial = append(initial, depgraph.ModuleRef{Name: ref.Name, Version: version})
+		return statuses, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	fmt.Fprint(stderr, resolved.BazelNote)
+
+	cache := registry.NewCacheRegistry(cacheDir)
+	for _, key := range resolved.RegistryModules() {
+		s := moduleStatus{name: key.Name, version: key.Version}
+		if content, err := cache.GetModuleBazel(ctx, key.Name, key.Version); err == nil {
+			if _, err := module.LoadContent(key.Name, content); err != nil {
+				s.problem = "MODULE.bazel does not parse"
+			} else {
+				s.problem = versionProblem(ctx, cache, key)
+				s.cached = s.problem == ""
+			}
+		}
+		statuses = append(statuses, s)
 	}
 	seen := make(map[string]bool)
-	queue := append([]depgraph.ModuleRef(nil), initial...)
-	statuses := make([]moduleStatus, 0, len(initial))
-	cache := registry.NewCacheRegistry(cacheDir)
-
-	for len(queue) > 0 {
-		ref := queue[0]
-		queue = queue[1:]
-		if seen[ref.Key()] {
+	for i := range resolved.Modules {
+		name := resolved.Modules[i].Name
+		ov, ok := root.VersionOverride(name)
+		if !ok || ov.FromDefaultRegistry() || seen[name] {
 			continue
 		}
-		seen[ref.Key()] = true
-
-		if overridden[ref.Key()] {
-			statuses = append(statuses, moduleStatus{name: ref.Name, skipped: true})
-			continue
-		}
-
-		content, err := cache.GetModuleBazel(context.Background(), ref.Name, ref.Version)
-		if err != nil {
-			statuses = append(statuses, moduleStatus{name: ref.Name, version: ref.Version})
-			continue
-		}
-		parsed, err := module.LoadContent(ref.Name, content)
-		if err != nil {
-			statuses = append(statuses, moduleStatus{name: ref.Name, version: ref.Version})
-			continue
-		}
-
-		problem := versionProblem(cache, ref)
-		statuses = append(statuses, moduleStatus{name: ref.Name, version: ref.Version, cached: problem == "", problem: problem})
-		queue = append(queue, depgraph.FromModuleFileDeps(parsed)...)
+		seen[name] = true
+		statuses = append(statuses, moduleStatus{name: name, skipped: true, kind: ov.Kind()})
 	}
-
-	return statuses
+	return statuses, false, nil
 }
 
 // versionProblem reports what is wrong with the files next to a cached
 // MODULE.bazel: download writes metadata.json for the module and, when the
 // registry has one, source.json for the version, and both must be valid JSON.
-func versionProblem(cache *registry.FileRegistry, ref depgraph.ModuleRef) string {
-	ctx := context.Background()
-	if _, err := cache.GetMetadata(ctx, ref.Name); err != nil {
+func versionProblem(ctx context.Context, cache *registry.FileRegistry, key graph.ModuleKey) string {
+	if _, err := cache.GetMetadata(ctx, key.Name); err != nil {
 		var syntax *json.SyntaxError
 		var typeErr *json.UnmarshalTypeError
 		switch {
@@ -233,7 +261,7 @@ func versionProblem(cache *registry.FileRegistry, ref depgraph.ModuleRef) string
 		}
 		return "metadata.json is unreadable"
 	}
-	source, err := cache.GetSource(ctx, ref.Name, ref.Version)
+	source, err := cache.GetSource(ctx, key.Name, key.Version)
 	switch {
 	case err == nil && !json.Valid(source):
 		return "source.json is not valid JSON"
@@ -247,13 +275,11 @@ func printVerifyText(w io.Writer, statuses []moduleStatus) {
 	for _, s := range statuses {
 		label := (moduleVersion{name: s.name, version: s.version}).label()
 		if s.skipped {
-			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: overridden, no registry version)"))
+			fmt.Fprintf(w, "  - %s %s\n", label, cli.Muted("(skipped: "+s.kind+" override)"))
 		} else if s.problem != "" {
 			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(incomplete: "+s.problem+")"))
 		} else if s.cached {
 			fmt.Fprintf(w, "  %s %s\n", cli.SuccessIcon(), label)
-		} else if s.version == "" {
-			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing: no version, and no override supplies one)"))
 		} else {
 			fmt.Fprintf(w, "  %s %s %s\n", cli.ErrorIcon(), label, cli.Muted("(missing)"))
 		}

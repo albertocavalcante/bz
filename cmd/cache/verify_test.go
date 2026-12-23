@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/albertocavalcante/bz/internal/cmdutil"
 	"github.com/albertocavalcante/bz/internal/registry"
+	"github.com/albertocavalcante/bz/internal/testutil"
 )
 
 // resetVerifyCmd resets the verify command state for testing.
@@ -30,6 +32,48 @@ func resetVerifyCmd() *cobra.Command {
 	cmdutil.AddFormatFlag(cmd, &verifyFormat)
 	return cmd
 }
+
+// runVerifyIn writes files (MODULE.bazel and any others, by slash path)
+// into a new project directory, points the cache at cacheDir and runs verify
+// there with args.
+func runVerifyIn(t *testing.T, files map[string]string, cacheDir string, args ...string) (string, error) {
+	t.Helper()
+	projectDir := t.TempDir()
+	for name, content := range files {
+		p := filepath.Join(projectDir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+	}
+	t.Chdir(projectDir)
+	verifyFormat = "text"
+	cmd := resetVerifyCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&bytes.Buffer{})
+	setCacheDir(t, cacheDir)
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	return stdout.String(), err
+}
+
+// verifyJSON runs verify with --format=json and decodes its report.
+func verifyJSON(t *testing.T, files map[string]string, cacheDir string) (verifyResult, error) {
+	t.Helper()
+	out, err := runVerifyIn(t, files, cacheDir, "--format=json")
+	var result verifyResult
+	require.NoError(t, json.Unmarshal([]byte(out), &result), out)
+	return result, err
+}
+
+// rulesGoCache is a cache that bz cache download filled with rules_go@0.50.1.
+func rulesGoCache(t *testing.T) string {
+	t.Helper()
+	return testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"rules_go": {Versions: []string{"0.50.1"}}})
+}
+
+const rulesGoProject = `module(name = "p", version = "1.0.0")
+bazel_dep(name = "rules_go", version = "0.50.1")
+`
 
 func TestVerifyCmd_Help(t *testing.T) {
 	verifyFormat = "text"
@@ -48,174 +92,68 @@ func TestVerifyCmd_Help(t *testing.T) {
 }
 
 func TestVerifyCmd_CompleteCache(t *testing.T) {
-	// Create a temporary project with MODULE.bazel
-	projectDir := t.TempDir()
-	moduleBazelPath := filepath.Join(projectDir, "MODULE.bazel")
-	moduleBazelContent := `module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`
-	require.NoError(t, os.WriteFile(moduleBazelPath, []byte(moduleBazelContent), 0o644))
-
-	// Create cache with the required module
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-
-	// Change to project directory
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{})
-
-	err := cmd.Execute()
+	out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, rulesGoCache(t))
 	require.NoError(t, err)
-
-	output := stdout.String()
-	assert.Contains(t, output, "rules_go@0.50.1")
-	assert.Contains(t, output, "COMPLETE")
+	assert.Equal(t, "Verifying cache for MODULE.bazel dependencies...\n\n"+
+		"  ✓ rules_go@0.50.1\n\n"+
+		"Cache is COMPLETE for declared MODULE.bazel closure.\n", out)
 }
 
+// Resolution stops at the first module file the cache lacks, so verify names
+// that module, says others may be missing, and points at bz cache download.
 func TestVerifyCmd_IncompleteCache(t *testing.T) {
-	// Create a temporary project with MODULE.bazel
-	projectDir := t.TempDir()
-	moduleBazelPath := filepath.Join(projectDir, "MODULE.bazel")
-	moduleBazelContent := `module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-bazel_dep(name = "gazelle", version = "0.38.0")
-`
-	require.NoError(t, os.WriteFile(moduleBazelPath, []byte(moduleBazelContent), 0o644))
-
-	// Create cache with only one of the required modules
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-	// gazelle is missing!
-
-	// Change to project directory
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{})
-
-	err := cmd.Execute()
-	assert.Error(t, err) // Should return error for incomplete cache
-
-	output := stdout.String()
-	assert.Contains(t, output, "rules_go@0.50.1")
-	assert.Contains(t, output, "gazelle@0.38.0")
-	assert.Contains(t, output, "missing")
-	assert.Contains(t, output, "INCOMPLETE")
+	out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "gazelle", version = "0.38.0")
+`}, rulesGoCache(t))
+	require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
+	assert.Equal(t, "Verifying cache for MODULE.bazel dependencies...\n\n"+
+		"  ✗ gazelle@0.38.0 (missing)\n\n"+
+		"note: resolution stops at the first module file the cache lacks, so other modules may be missing too\n\n"+
+		"Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.\n", out)
 }
 
 func TestVerifyCmd_JSONOutput(t *testing.T) {
-	// Create a temporary project with MODULE.bazel
-	projectDir := t.TempDir()
-	moduleBazelPath := filepath.Join(projectDir, "MODULE.bazel")
-	moduleBazelContent := `module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`
-	require.NoError(t, os.WriteFile(moduleBazelPath, []byte(moduleBazelContent), 0o644))
-
-	// Create cache with the required module
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-
-	// Change to project directory
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-
-	err := cmd.Execute()
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, rulesGoCache(t))
 	require.NoError(t, err)
-
-	// Parse JSON output
-	var result verifyResult
-	err = json.Unmarshal(stdout.Bytes(), &result)
-	require.NoError(t, err)
-
 	assert.True(t, result.Complete)
 	assert.Equal(t, 1, result.Cached)
 	assert.Equal(t, 0, result.Missing)
+	assert.Equal(t, []string{"rules_go@0.50.1"}, result.CachedModules)
 }
 
 func TestVerifyCmd_JSONOutputIncomplete(t *testing.T) {
-	// Create a temporary project with MODULE.bazel
-	projectDir := t.TempDir()
-	moduleBazelPath := filepath.Join(projectDir, "MODULE.bazel")
-	moduleBazelContent := `module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-bazel_dep(name = "gazelle", version = "0.38.0")
-`
-	require.NoError(t, os.WriteFile(moduleBazelPath, []byte(moduleBazelContent), 0o644))
-
-	// Create cache with only one of the required modules
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-
-	// Change to project directory
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-
-	err := cmd.Execute()
-	assert.Error(t, err)
-
-	// Parse JSON output
-	var result verifyResult
-	err = json.Unmarshal(stdout.Bytes(), &result)
-	require.NoError(t, err)
-
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "gazelle", version = "0.38.0")
+`}, rulesGoCache(t))
+	require.Error(t, err)
 	assert.False(t, result.Complete)
-	assert.Equal(t, 1, result.Cached)
+	assert.True(t, result.Partial, "resolution stopped at the missing module")
 	assert.Equal(t, 1, result.Missing)
-	assert.Contains(t, result.MissingModules, "gazelle@0.38.0")
+	assert.Equal(t, []string{"gazelle@0.38.0"}, result.MissingModules)
+	// Resolution stopped before any module was checked, so none is counted
+	// as cached, though rules_go is.
+	assert.Equal(t, 0, result.Cached)
+	assert.Empty(t, result.CachedModules)
 }
 
-func TestVerifyCmd_MalformedCachedModuleIsIncomplete(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`), 0o644))
-
-	cacheDir := t.TempDir()
+// A damaged cached MODULE.bazel fails verify with the resolver's error,
+// which names the file, and help that points at bz cache download.
+func TestVerifyCmd_MalformedCachedModuleFails(t *testing.T) {
+	cacheDir := rulesGoCache(t)
 	modulePath := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel")
-	require.NoError(t, os.MkdirAll(filepath.Dir(modulePath), 0o755))
 	require.NoError(t, os.WriteFile(modulePath, []byte("bazel_dep("), 0o644))
 
-	t.Chdir(projectDir)
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
+	out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
 
-	err := cmd.Execute()
 	require.Error(t, err)
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	assert.Empty(t, out)
+	assert.Contains(t, err.Error(), "fetch rules_go@0.50.1: parse local module file "+modulePath)
+	assert.Contains(t, err.Error(), "\nhelp: a file in the bz cache at "+cacheDir+" may be damaged; run `bz cache download` while online to replace it")
+
+	result, jsonErr := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+	require.Error(t, jsonErr)
 	assert.False(t, result.Complete)
-	assert.Equal(t, []string{"rules_go@0.50.1"}, result.MissingModules)
+	assert.Equal(t, jsonErr.Error(), result.Error)
+	assert.Contains(t, result.Error, "parse local module file "+modulePath)
+	assert.Empty(t, result.CachedModules)
 }
 
 func TestReadCachedModuleBazel_RejectsModulesSymlink(t *testing.T) {
@@ -232,44 +170,38 @@ func TestReadCachedModuleBazel_RejectsModulesSymlink(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestVerifyCmd_WalksCyclesVersionsAndDevDependencies(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "project", version = "1.0.0")
+// Verify checks every version the resolution reads, selected or not, with the
+// root's dev dependencies and without those of other modules, which Bazel
+// ignores; a cycle is no problem.
+func TestVerifyCmd_ChecksTheVersionsResolutionReads(t *testing.T) {
+	cacheDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"a": {
+			Versions: []string{"1.0.0"},
+			Deps:     map[string][]string{"1.0.0": {"b@1.0.0"}},
+			DevDeps:  map[string][]string{"1.0.0": {"notcached@1.0.0"}},
+		},
+		"b": {
+			Versions: []string{"1.0.0", "2.0.0"},
+			Deps:     map[string][]string{"1.0.0": {"a@1.0.0"}},
+		},
+		"rootdev": {Versions: []string{"1.0.0"}},
+	})
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": `module(name = "project", version = "1.0.0")
 bazel_dep(name = "a", version = "1.0.0")
-`), 0o644))
-	cacheDir := t.TempDir()
-	writeCachedModule := func(name, version, content string) {
-		t.Helper()
-		path := filepath.Join(cacheDir, "modules", name, version, "MODULE.bazel")
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
-		require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", name, "metadata.json"), []byte(`{"versions": []}`), 0o644))
-	}
-	writeCachedModule("a", "1.0.0", `module(name = "a", version = "1.0.0")
-bazel_dep(name = "b", version = "1.0.0")
 bazel_dep(name = "b", version = "2.0.0")
-bazel_dep(name = "dev", version = "1.0.0", dev_dependency = True)
-`)
-	writeCachedModule("b", "1.0.0", `module(name = "b", version = "1.0.0")
-bazel_dep(name = "a", version = "1.0.0")
-`)
-	writeCachedModule("b", "2.0.0", `module(name = "b", version = "2.0.0")
-`)
-	writeCachedModule("dev", "1.0.0", `module(name = "dev", version = "1.0.0")`)
-
-	t.Chdir(projectDir)
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-
-	require.NoError(t, cmd.Execute())
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+bazel_dep(name = "rootdev", version = "1.0.0", dev_dependency = True)
+`}, cacheDir)
+	require.NoError(t, err)
 	assert.True(t, result.Complete)
-	assert.ElementsMatch(t, []string{"a@1.0.0", "b@1.0.0", "b@2.0.0", "dev@1.0.0"}, result.CachedModules)
+	assert.Equal(t, []string{"a@1.0.0", "b@1.0.0", "b@2.0.0", "rootdev@1.0.0"}, result.CachedModules)
+
+	require.NoError(t, os.RemoveAll(filepath.Join(cacheDir, "modules", "rootdev")))
+	result, err = verifyJSON(t, map[string]string{"MODULE.bazel": `module(name = "project", version = "1.0.0")
+bazel_dep(name = "a", version = "1.0.0")
+bazel_dep(name = "rootdev", version = "1.0.0", dev_dependency = True)
+`}, cacheDir)
+	require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
+	assert.Equal(t, []string{"rootdev@1.0.0"}, result.MissingModules)
 }
 
 func TestPrintVerifyText_QuotesInvalidCoordinate(t *testing.T) {
@@ -301,36 +233,23 @@ func TestVerifyCmd_NoMODULEBazel(t *testing.T) {
 }
 
 func TestVerifyCmd_SkipsOverriddenDeps(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-bazel_dep(name = "local_dep", version = "")
-local_path_override(module_name = "local_dep", path = "../local_dep")
-`), 0o644))
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-	t.Chdir(projectDir)
+	files := map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "local_dep", version = "")
+local_path_override(module_name = "local_dep", path = "LOCAL")
+`}
+	localPath := localDepDir(t)
+	files["MODULE.bazel"] = strings.Replace(files["MODULE.bazel"], "LOCAL", filepath.ToSlash(localPath), 1)
+	cacheDir := rulesGoCache(t)
 
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{})
-	require.NoError(t, cmd.Execute())
-	out := stdout.String()
-	assert.Contains(t, out, "  - local_dep (skipped: overridden, no registry version)\n")
-	assert.Contains(t, out, "note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n")
-	assert.Contains(t, out, "COMPLETE")
+	out, err := runVerifyIn(t, files, cacheDir)
+	require.NoError(t, err)
+	assert.Equal(t, "Verifying cache for MODULE.bazel dependencies...\n\n"+
+		"  ✓ rules_go@0.50.1\n"+
+		"  - local_dep (skipped: local_path override)\n\n"+
+		"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n"+
+		"Cache is COMPLETE for declared MODULE.bazel closure.\n", out)
 
-	cmd = resetVerifyCmd()
-	stdout.Reset()
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-	require.NoError(t, cmd.Execute())
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	result, err := verifyJSON(t, files, cacheDir)
+	require.NoError(t, err)
 	assert.True(t, result.Complete)
 	assert.Equal(t, 1, result.Skipped)
 	assert.Equal(t, []string{"local_dep"}, result.SkippedModules)
@@ -338,8 +257,23 @@ local_path_override(module_name = "local_dep", path = "../local_dep")
 	assert.Empty(t, result.MissingModules)
 }
 
+// localDepDir creates a local module named local_dep for local_path_override
+// and returns its absolute path.
+func localDepDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "local_dep")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(`module(name = "local_dep")`+"\n"), 0o644))
+	return dir
+}
+
+// A root bazel_dep without a version needs an override that gives it one, as
+// in Bazel; without one, verify fails as resolution and download do.
 func TestVerifyCmd_EmptyVersionNeedsOverride(t *testing.T) {
-	const rulesGo = `bazel_dep(name = "rules_go", version = "0.50.1")` + "\n"
+	const noVersion = "MODULE.bazel:3:1: bad bazel_dep on module '%s' with no version. " +
+		"Did you forget to specify a version, or a non-registry override?\n" +
+		"help: add a version, or override the module with git_override, archive_override, local_path_override " +
+		"or a single_version_override that sets version"
 	tests := []struct {
 		name    string
 		files   map[string]string
@@ -347,108 +281,81 @@ func TestVerifyCmd_EmptyVersionNeedsOverride(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "no override stays missing",
-			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
-` + rulesGo + `bazel_dep(name = "ghost", version = "")
-`},
-			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  ✓ rules_go@0.50.1\n  ✗ ghost (missing: no version, and no override supplies one)\n\n" +
-				"Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.\n",
-			wantErr: "cache incomplete: 1 module(s) missing",
+			name:    "no override is an error",
+			files:   map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "ghost", version = "")` + "\n"},
+			wantErr: strings.Replace(noVersion, "%s", "ghost", 1),
 		},
 		{
-			name: "version omitted and no override stays missing",
-			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
-` + rulesGo + `bazel_dep(name = "nover")
-`},
-			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  ✓ rules_go@0.50.1\n  ✗ nover (missing: no version, and no override supplies one)\n\n" +
-				"Cache is INCOMPLETE for declared MODULE.bazel closure. Run 'bz cache download' to fix.\n",
-			wantErr: "cache incomplete: 1 module(s) missing",
+			name:    "version omitted and no override is an error",
+			files:   map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "nover")` + "\n"},
+			wantErr: strings.Replace(noVersion, "%s", "nover", 1),
 		},
 		{
 			name: "override in an included file",
 			files: map[string]string{
-				"MODULE.bazel": `module(name = "p", version = "1.0.0")
-` + rulesGo + `bazel_dep(name = "local_dep", version = "")
+				"MODULE.bazel": rulesGoProject + `bazel_dep(name = "local_dep", version = "")
 include("//deps:o.MODULE.bazel")
 `,
-				"deps/o.MODULE.bazel": `local_path_override(module_name = "local_dep", path = "../local_dep")` + "\n",
+				"deps/o.MODULE.bazel": `local_path_override(module_name = "local_dep", path = "LOCAL")` + "\n",
 			},
 			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  ✓ rules_go@0.50.1\n  - local_dep (skipped: overridden, no registry version)\n\n" +
-				"note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n\n" +
+				"  ✓ rules_go@0.50.1\n  - local_dep (skipped: local_path override)\n\n" +
+				"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n" +
 				"Cache is COMPLETE for declared MODULE.bazel closure.\n",
 		},
 		{
 			name: "only overridden dependencies",
 			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")
 bazel_dep(name = "local_dep", version = "")
-local_path_override(module_name = "local_dep", path = "../local_dep")
+local_path_override(module_name = "local_dep", path = "LOCAL")
 `},
 			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
-				"  - local_dep (skipped: overridden, no registry version)\n\n" +
-				"note: 1 module(s) skipped: an override replaces their registry version, so the cache cannot hold them and their own dependencies were not checked\n\n" +
-				"Nothing to verify: every declared dependency is overridden, so none comes from the registry cache.\n",
+				"  - local_dep (skipped: local_path override)\n\n" +
+				"note: 1 module(s) skipped: an override takes them from outside the registry the cache holds, so the cache cannot hold them\n\n" +
+				"Nothing to verify: every dependency is overridden, so none comes from the registry cache.\n",
+		},
+		{
+			name:  "no dependencies",
+			files: map[string]string{"MODULE.bazel": `module(name = "p", version = "1.0.0")` + "\n"},
+			want: "Verifying cache for MODULE.bazel dependencies...\n\n" +
+				"No dependencies found in MODULE.bazel\n\n" +
+				"Cache is COMPLETE for declared MODULE.bazel closure.\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			projectDir := t.TempDir()
+			localPath := filepath.ToSlash(localDepDir(t))
+			files := make(map[string]string, len(tt.files))
 			for name, content := range tt.files {
-				p := filepath.Join(projectDir, filepath.FromSlash(name))
-				require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-				require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+				files[name] = strings.ReplaceAll(content, "LOCAL", localPath)
 			}
-			cacheDir := t.TempDir()
-			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-			t.Chdir(projectDir)
-
-			verifyFormat = "text"
-			cmd := resetVerifyCmd()
-			var stdout bytes.Buffer
-			cmd.SetOut(&stdout)
-			setCacheDir(t, cacheDir)
-			cmd.SetArgs([]string{})
-			err := cmd.Execute()
+			out, err := runVerifyIn(t, files, rulesGoCache(t))
 			if tt.wantErr == "" {
 				require.NoError(t, err)
+				assert.Equal(t, tt.want, out)
 			} else {
 				require.EqualError(t, err, tt.wantErr)
 			}
-			assert.Equal(t, tt.want, stdout.String())
 		})
 	}
 }
 
-func TestVerifyCmd_RootOverrideDoesNotSkipTransitiveDeps(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-bazel_dep(name = "loc", version = "")
-local_path_override(module_name = "loc", path = "../loc")
-`), 0o644))
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 100)
-	createMockCacheEntry(t, cacheDir, "loc", "1.0", 100)
-	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")
-bazel_dep(name = "loc", version = "1.0")
-bazel_dep(name = "ghost", version = "")
-`), 0o644))
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+// The root module's overrides apply to the whole graph: a module only a
+// dependency names is skipped when the root takes it from a local path, and
+// read at the version a root single_version_override pins.
+func TestVerifyCmd_RootOverridesApplyToTransitiveDeps(t *testing.T) {
+	cacheDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"rules_go": {Versions: []string{"0.50.1"}, Deps: map[string][]string{"0.50.1": {"loc@1.0", "pinned@1.0"}}},
+		"pinned":   {Versions: []string{"2.0"}},
+	})
+	localPath := filepath.ToSlash(localDepDir(t))
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject + `local_path_override(module_name = "loc", path = "` + localPath + `")
+single_version_override(module_name = "pinned", version = "2.0")
+`}, cacheDir)
+	require.NoError(t, err)
+	assert.True(t, result.Complete)
 	assert.Equal(t, []string{"loc"}, result.SkippedModules)
-	assert.Equal(t, []string{"rules_go@0.50.1", "loc@1.0"}, result.CachedModules)
-	assert.Equal(t, []string{"ghost"}, result.MissingModules)
+	assert.Equal(t, []string{"pinned@2.0", "rules_go@0.50.1"}, result.CachedModules)
 }
 
 func TestVerifyCmd_IncompleteVersionFilesAreReported(t *testing.T) {
@@ -459,120 +366,153 @@ func TestVerifyCmd_IncompleteVersionFilesAreReported(t *testing.T) {
 	}{
 		{"metadata.json missing", func(t *testing.T, d string) {
 			require.NoError(t, os.Remove(filepath.Join(d, "..", "metadata.json")))
-		}, "  x rules_go@0.50.1 (incomplete: metadata.json is missing)\n"},
+		}, "rules_go@0.50.1 (incomplete: metadata.json is missing)\n"},
 		{"metadata.json not JSON", func(t *testing.T, d string) {
 			require.NoError(t, os.WriteFile(filepath.Join(d, "..", "metadata.json"), []byte(`{"versions":`), 0o644))
-		}, "  x rules_go@0.50.1 (incomplete: metadata.json is not valid JSON)\n"},
-		{"source.json not JSON", func(t *testing.T, d string) {
-			require.NoError(t, os.WriteFile(filepath.Join(d, "source.json"), []byte(`{"url":`), 0o644))
-		}, "  x rules_go@0.50.1 (incomplete: source.json is not valid JSON)\n"},
+		}, "rules_go@0.50.1 (incomplete: metadata.json is not valid JSON)\n"},
+		{"source.json missing", func(t *testing.T, d string) {
+			require.NoError(t, os.Remove(filepath.Join(d, "source.json")))
+		}, "rules_go@0.50.1 (incomplete: source.json is missing)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			projectDir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`), 0o644))
-			cacheDir := t.TempDir()
-			createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 10)
-			require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")`), 0o644))
+			cacheDir := rulesGoCache(t)
 			tt.mutate(t, filepath.Join(cacheDir, "modules", "rules_go", "0.50.1"))
-			t.Chdir(projectDir)
-			verifyFormat = "text"
-			cmd := resetVerifyCmd()
-			var stdout bytes.Buffer
-			cmd.SetOut(&stdout)
-			setCacheDir(t, cacheDir)
-			cmd.SetArgs([]string{})
 
-			err := cmd.Execute()
+			out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
 
 			require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
-			assert.Contains(t, stdout.String(), strings.TrimPrefix(tt.want, "  x "))
-			assert.Contains(t, stdout.String(), "INCOMPLETE")
+			assert.Contains(t, out, tt.want)
+			assert.Contains(t, out, "INCOMPLETE")
 		})
 	}
 }
 
+// The resolver reads source.json of the versions it selects, so one that is
+// not JSON fails verify with the resolver's error naming it.
+func TestVerifyCmd_InvalidSelectedSourceJSONFails(t *testing.T) {
+	cacheDir := rulesGoCache(t)
+	sourcePath := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "source.json")
+	require.NoError(t, os.WriteFile(sourcePath, []byte("<html>"), 0o644))
+
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parse local source file "+sourcePath)
+	assert.Contains(t, err.Error(), "may be damaged; run `bz cache download` while online to replace it")
+	assert.False(t, result.Complete)
+	assert.Equal(t, err.Error(), result.Error)
+}
+
 func TestVerifyCmd_JSONExplainsIncompleteVersion(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`), 0o644))
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "rules_go", "0.50.1", 10)
-	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel"), []byte(`module(name = "rules_go", version = "0.50.1")`), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "source.json"), []byte("<html>"), 0o644))
-	t.Chdir(projectDir)
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
+	cacheDir := rulesGoCache(t)
+	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "metadata.json"), []byte("<html>"), 0o644))
 
-	require.Error(t, cmd.Execute())
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
 
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+	require.Error(t, err)
 	assert.False(t, result.Complete)
 	assert.Equal(t, []string{"rules_go@0.50.1"}, result.MissingModules)
-	assert.Equal(t, []incompleteModule{{Module: "rules_go@0.50.1", Reason: "source.json is not valid JSON"}}, result.IncompleteModules)
+	assert.Equal(t, []incompleteModule{{Module: "rules_go@0.50.1", Reason: "metadata.json is not valid JSON"}}, result.IncompleteModules)
 }
 
 // A download stopped before MODULE.bazel was written (it goes last) must not
 // look like a cached version.
 func TestVerifyCmd_VersionWithoutModuleBazelIsMissing(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "p", version = "1.0.0")
-bazel_dep(name = "rules_go", version = "0.50.1")
-`), 0o644))
-	cacheDir := t.TempDir()
-	versionDir := filepath.Join(cacheDir, "modules", "rules_go", "0.50.1")
-	require.NoError(t, os.MkdirAll(versionDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "modules", "rules_go", "metadata.json"), []byte(`{"versions": ["0.50.1"]}`), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "source.json"), []byte(`{}`), 0o644))
-	t.Chdir(projectDir)
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{})
+	cacheDir := rulesGoCache(t)
+	require.NoError(t, os.Remove(filepath.Join(cacheDir, "modules", "rules_go", "0.50.1", "MODULE.bazel")))
 
-	require.EqualError(t, cmd.Execute(), "cache incomplete: 1 module(s) missing")
-	assert.Contains(t, stdout.String(), "rules_go@0.50.1 (missing)")
+	out, err := runVerifyIn(t, map[string]string{"MODULE.bazel": rulesGoProject}, cacheDir)
+
+	require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
+	assert.Contains(t, out, "rules_go@0.50.1 (missing)")
 }
 
-func TestVerifyCmd_FollowsTheSameRootRuleAsDownload(t *testing.T) {
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "MODULE.bazel"), []byte(`module(name = "test_project", version = "1.0.0")
+// A cache directory that does not exist yet is an empty cache.
+func TestVerifyCmd_MissingCacheDirIsEmpty(t *testing.T) {
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, filepath.Join(t.TempDir(), "absent"))
+	require.EqualError(t, err, "cache incomplete: 1 module(s) missing")
+	assert.Equal(t, []string{"rules_go@0.50.1"}, result.MissingModules)
+}
+
+// Verify checks the cache itself: a registry the user named is neither
+// refused nor contacted, since cache entries do not record their registry.
+func TestVerifyCmd_ReadsTheCacheWhateverTheRegistry(t *testing.T) {
+	t.Setenv("BZ_REGISTRY", "https://registry.invalid")
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject}, rulesGoCache(t))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"rules_go@0.50.1"}, result.CachedModules)
+}
+
+// The cache holds the modules download takes from the registry: a version a
+// root override pins, but not a module an override takes from a git
+// repository or another file registry, whatever version the bazel_dep
+// declares.
+func TestVerifyCmd_FollowsTheSameRuleAsDownload(t *testing.T) {
+	cacheDir := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{
+		"vp":     {Versions: []string{"2.0.0"}},
+		"pinned": {Versions: []string{"2.0.0"}},
+	})
+	otherRegistry := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"viareg": {Versions: []string{"1.0.0"}}})
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": `module(name = "test_project", version = "1.0.0")
 bazel_dep(name = "vp")
 bazel_dep(name = "pinned", version = "1.0.0")
 bazel_dep(name = "viareg", version = "1.0.0")
 bazel_dep(name = "forked", version = "1.0.0")
 single_version_override(module_name = "vp", version = "2.0.0")
 single_version_override(module_name = "pinned", version = "2.0.0")
-single_version_override(module_name = "viareg", registry = "https://example.com/reg")
+single_version_override(module_name = "viareg", registry = "` + fileURL(otherRegistry) + `")
 git_override(module_name = "forked", remote = "https://example.com/f.git", commit = "0123456789abcdef")
-`), 0o644))
-	cacheDir := t.TempDir()
-	createMockCacheEntry(t, cacheDir, "vp", "2.0.0", 100)
-	createMockCacheEntry(t, cacheDir, "pinned", "2.0.0", 100)
-	createMockCacheEntry(t, cacheDir, "forked", "1.0.0", 100)
-	t.Chdir(projectDir)
-
-	verifyFormat = "text"
-	cmd := resetVerifyCmd()
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	setCacheDir(t, cacheDir)
-	cmd.SetArgs([]string{"--format=json"})
-	require.NoError(t, cmd.Execute())
-	var result verifyResult
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+`}, cacheDir)
+	require.NoError(t, err)
 	assert.True(t, result.Complete)
-	assert.Equal(t, []string{"vp@2.0.0", "pinned@2.0.0", "forked@1.0.0"}, result.CachedModules)
-	assert.Equal(t, []string{"viareg"}, result.SkippedModules)
+	assert.Equal(t, []string{"pinned@2.0.0", "vp@2.0.0"}, result.CachedModules)
+	assert.ElementsMatch(t, []string{"viareg", "forked"}, result.SkippedModules)
 	assert.Empty(t, result.MissingModules)
+}
+
+// Offline commands cannot read a remote registry an override names, and the
+// cache does not hold it, so verify fails on one online as well as offline,
+// without contacting it (the .invalid host could not answer).
+func TestVerifyCmd_RefusesARemoteOverrideRegistry(t *testing.T) {
+	const want = `the single_version_override at MODULE.bazel:4:1 takes module "viareg" from http://registry.invalid/reg, ` +
+		"which the bz cache does not hold, so offline commands cannot resolve MODULE.bazel\n" +
+		"help: drop the override's registry to take the module from the default registry, or name a file:// registry that is available offline"
+	files := map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "viareg", version = "1.0.0")
+single_version_override(module_name = "viareg", registry = "http://registry.invalid/reg")
+`}
+	for _, offline := range []string{"", "1"} {
+		t.Run("BZ_OFFLINE="+offline, func(t *testing.T) {
+			t.Setenv("BZ_OFFLINE", offline)
+			result, err := verifyJSON(t, files, rulesGoCache(t))
+			require.EqualError(t, err, want)
+			assert.False(t, result.Complete)
+			assert.Equal(t, want, result.Error)
+
+			out, err := runVerifyIn(t, files, rulesGoCache(t))
+			require.EqualError(t, err, want)
+			assert.Empty(t, out)
+		})
+	}
+}
+
+// A file registry an override names that lacks the version is not a cache
+// miss: bz cache download skips that module, so verify must not suggest it.
+func TestVerifyCmd_OverrideFileRegistryMissingVersionIsNotACacheMiss(t *testing.T) {
+	otherRegistry := testutil.SetupTestRegistry(t, map[string]testutil.TestModule{"viareg": {Versions: []string{"0.9.0"}}})
+	result, err := verifyJSON(t, map[string]string{"MODULE.bazel": rulesGoProject + `bazel_dep(name = "viareg", version = "1.0.0")
+single_version_override(module_name = "viareg", registry = "` + fileURL(otherRegistry) + `")
+`}, rulesGoCache(t))
+	require.Error(t, err)
+	assert.False(t, result.Partial)
+	assert.Empty(t, result.MissingModules)
+	assert.Contains(t, err.Error(), `module "viareg@1.0.0" is not in registry `)
+	assert.Contains(t, err.Error(), filepath.ToSlash(otherRegistry))
+	assert.NotContains(t, err.Error(), "bz cache download")
+	assert.Equal(t, err.Error(), result.Error)
+}
+
+// fileURL is the file:// URL of a local registry directory.
+func fileURL(dir string) string {
+	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")}).String()
 }

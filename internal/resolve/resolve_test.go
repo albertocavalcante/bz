@@ -1,9 +1,12 @@
 package resolve
 
 import (
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -372,4 +375,146 @@ func TestRunReadsBuildMetadataVersionsFromTheNormalizedDirectory(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"1.1.0+previous"}, versions)
+}
+
+// Options.Cache reads bz's cache online as well as offline, takes a cache
+// directory that does not exist as empty, and does not refuse a registry the
+// user named, since the cache is what is checked.
+func TestResolverRegistryCache(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "absent")
+	for k, v := range map[string]string{"BZ_OFFLINE": "", "BZ_REGISTRY": "", bzconfig.EnvCacheDir: cacheDir} {
+		t.Setenv(k, v)
+	}
+	cli.ResetCachedConfig()
+	t.Cleanup(cli.ResetCachedConfig)
+	const registryURL = "https://registry.example"
+	reg, err := registry.New(registryURL)
+	require.NoError(t, err)
+	opts := Options{
+		Command: "cache verify", RegistryURL: registryURL, ExplicitRegistry: true, Cache: true,
+		RegistrySource: bzconfig.Source{Layer: bzconfig.LayerProject, Origin: "/repo/.bz.toml"},
+	}
+
+	resolverURL, dir, err := resolverRegistry(opts, reg)
+	require.NoError(t, err, "a missing cache directory is an empty cache")
+	assert.Equal(t, cacheDir, dir)
+	assert.Equal(t, fileURL(cacheDir), resolverURL)
+
+	fileReg, err := registry.New(t.TempDir())
+	require.NoError(t, err)
+	_, dir, err = resolverRegistry(opts, fileReg)
+	require.NoError(t, err)
+	assert.Equal(t, cacheDir, dir, "a file registry does not stand in for the cache")
+}
+
+// In the cache, a missing file is a CacheMissError that names its module, and
+// a file the resolver cannot parse gets help that points at the cache.
+func TestResolveErrorInTheCache(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	for _, opts := range []Options{
+		{Command: "mod graph", RegistryURL: registry.DefaultBCR},
+		{Command: "cache verify", RegistryURL: registry.DefaultBCR, Cache: true},
+	} {
+		err := resolveError(&gobzlmod.RegistryError{StatusCode: 404, ModuleName: "a", Version: "1.0+b",
+			URL: fileURL(filepath.Join(cacheDir, "modules", "a", "1.0", "MODULE.bazel"))},
+			nil, "MODULE.bazel", opts, fileURL(cacheDir), cacheDir)
+		var miss *CacheMissError
+		require.ErrorAs(t, err, &miss, opts.Command)
+		assert.Equal(t, []graph.ModuleKey{{Name: "a", Version: "1.0"}}, miss.Modules)
+		assert.Equal(t, registry.ModuleBazelFile, miss.File)
+		where := "which offline mode reads instead of https://bcr.bazel.build"
+		if opts.Cache {
+			where = "which bz cache verify checks"
+		}
+		assert.Equal(t, `MODULE.bazel of module "a@1.0+b" is not in the bz cache at `+cacheDir+", "+where+"\n"+
+			"help: run `bz cache download a@1.0+b` while online, then retry", err.Error())
+
+		damaged := filepath.Join(cacheDir, "modules", "a", "1.0", "MODULE.bazel")
+		err = resolveError(errors.New("fetch a@1.0: parse local module file "+damaged+": syntax error"),
+			nil, "MODULE.bazel", opts, fileURL(cacheDir), cacheDir)
+		assert.Equal(t, "cannot resolve the dependencies in MODULE.bazel: fetch a@1.0: parse local module file "+damaged+": syntax error\n"+
+			"help: a file in the bz cache at "+cacheDir+" may be damaged; run `bz cache download` while online to replace it", err.Error())
+	}
+
+	// A file registry an override names, even one beside the cache, answers
+	// for itself: download would not fetch its modules.
+	other := filepath.Join(filepath.Dir(cacheDir), "cache-other")
+	err := resolveError(&gobzlmod.RegistryError{StatusCode: 404, ModuleName: "a", Version: "1.0",
+		URL: fileURL(filepath.Join(other, "modules", "a", "1.0", "MODULE.bazel"))},
+		nil, "MODULE.bazel", Options{Command: "cache verify", RegistryURL: registry.DefaultBCR, Cache: true}, fileURL(cacheDir), cacheDir)
+	var miss *CacheMissError
+	require.False(t, errors.As(err, &miss), err)
+	assert.Equal(t, `module "a@1.0" is not in registry `+fileURL(other)+"\n"+
+		"help: check its version in MODULE.bazel, or in the module that requires it", err.Error())
+
+	err = resolveError(errors.New("resolve override for loc: stat /p/loc: no such file or directory"),
+		nil, "MODULE.bazel", Options{Command: "cache verify", Cache: true}, fileURL(cacheDir), cacheDir)
+	assert.Equal(t, "cannot resolve the dependencies in MODULE.bazel: resolve override for loc: stat /p/loc: no such file or directory", err.Error(),
+		"reading the cache needs no network, so no reachability help")
+}
+
+// specialCacheNames are cache directory names that a URL would encode:
+// go-bzlmod writes the URL of a missing local file without encoding them.
+func specialCacheNames() []string {
+	names := []string{"hash#x", "pct%41x", "pct%zz", "a space"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "q?x")
+	}
+	return names
+}
+
+// goBzlmodFileURL is the URL go-bzlmod's pathToFileURL gives a local file:
+// "file://" and the slashed path, unencoded.
+func goBzlmodFileURL(path string) string {
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return "file://" + slashed
+}
+
+func TestInCache(t *testing.T) {
+	for _, name := range specialCacheNames() {
+		cacheDir := filepath.Join(t.TempDir(), name)
+		file := filepath.Join(cacheDir, "modules", "b", "1.0.0", "MODULE.bazel")
+		assert.True(t, inCache(goBzlmodFileURL(file), cacheDir), "raw URL in %q", name)
+		assert.True(t, inCache(fileURL(file), cacheDir), "encoded URL in %q", name)
+		assert.False(t, inCache(goBzlmodFileURL(filepath.Join(cacheDir+"-other", "modules", "b")), cacheDir), name)
+		assert.False(t, inCache("https://example.com/modules/b/1.0.0/MODULE.bazel", cacheDir), name)
+	}
+	assert.False(t, inCache(goBzlmodFileURL("/x/modules/b"), ""))
+}
+
+// A module missing from a cache whose directory name a URL would encode is
+// still reported as a cache miss, offline and with Options.Cache.
+func TestRunReportsCacheMissesInSpecialCacheDirs(t *testing.T) {
+	t.Setenv("USE_BAZEL_VERSION", "")
+	t.Setenv("BZ_REGISTRY", "")
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "MODULE.bazel")
+	require.NoError(t, os.WriteFile(path, []byte(`module(name = "m")`+"\n"+`bazel_dep(name = "a", version = "1.0.0")`+"\n"), 0o644))
+	f, err := module.Load(path)
+	require.NoError(t, err)
+	for _, name := range specialCacheNames() {
+		for _, cache := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cache=%v", name, cache), func(t *testing.T) {
+				cacheDir := filepath.Join(t.TempDir(), name)
+				versionDir := filepath.Join(cacheDir, "modules", "a", "1.0.0")
+				require.NoError(t, os.MkdirAll(versionDir, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(versionDir, "MODULE.bazel"),
+					[]byte(`module(name = "a", version = "1.0.0")`+"\n"+`bazel_dep(name = "b", version = "1.0.0")`+"\n"), 0o644))
+				t.Setenv(bzconfig.EnvCacheDir, cacheDir)
+				t.Setenv("BZ_OFFLINE", map[bool]string{false: "1", true: ""}[cache])
+				cli.ResetCachedConfig()
+				t.Cleanup(cli.ResetCachedConfig)
+
+				_, err := Run(t.Context(), f, Options{Command: "mod graph", RegistryURL: registry.DefaultBCR, Cache: cache})
+
+				var miss *CacheMissError
+				require.ErrorAs(t, err, &miss)
+				assert.Equal(t, []graph.ModuleKey{{Name: "b", Version: "1.0.0"}}, miss.Modules)
+				assert.Contains(t, err.Error(), "help: run `bz cache download b@1.0.0` while online, then retry")
+			})
+		}
+	}
 }
