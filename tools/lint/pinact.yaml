@@ -9,6 +9,7 @@
 
 version: 3
 
+# Patterns below resolve relative to this file (tools/lint/), not the repository root.
 files:
-  - pattern: ".github/workflows/*.yml"
-  - pattern: ".github/workflows/*.yaml"
+  - pattern: "../../.github/workflows/*.yml"
+  - pattern: "../../.github/workflows/*.yaml"
