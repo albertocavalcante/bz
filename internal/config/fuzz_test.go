@@ -28,7 +28,7 @@ func docSnippets(t testing.TB) []string {
 		}
 		block := make([]string, 0, 16)
 		in := false
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			switch {
 			case strings.HasPrefix(line, "```starlark"):
 				in, block = true, block[:0]

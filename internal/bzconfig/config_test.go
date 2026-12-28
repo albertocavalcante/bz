@@ -2,6 +2,7 @@ package bzconfig
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,9 +52,9 @@ func modeEnv(v string) map[string]string {
 func modeFlag(v string) (Layer, bool) {
 	switch NetworkMode(v) {
 	case NetworkModeOffline:
-		return FlagLayer(ptr(true), ""), true
+		return FlagLayer(new(true), ""), true
 	default:
-		return FlagLayer(ptr(false), ""), true
+		return FlagLayer(new(false), ""), true
 	}
 }
 
@@ -115,9 +116,7 @@ func put(f *fakeEnv, s setting, kind LayerKind, v string) (flags Layer, ok bool)
 		if vars == nil {
 			return Layer{}, false
 		}
-		for k, val := range vars {
-			f.vars[k] = val
-		}
+		maps.Copy(f.vars, vars)
 		return Layer{Kind: LayerFlag}, true
 	case LayerFlag:
 		if s.flag == nil {
@@ -220,16 +219,16 @@ func TestLoad_FlagModeBeatsConfigAndEnvMode(t *testing.T) {
 		{
 			name:  "config offline, --offline=false",
 			file:  "[network]\nmode = \"offline\"\n",
-			flags: FlagLayer(ptr(false), ""), want: NetworkModeOnline, wantOrigin: "--offline=false",
+			flags: FlagLayer(new(false), ""), want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
 			name:  "config online, --offline",
 			file:  "[network]\nmode = \"online\"\n",
-			flags: FlagLayer(ptr(true), ""), want: NetworkModeOffline, wantOrigin: "--offline",
+			flags: FlagLayer(new(true), ""), want: NetworkModeOffline, wantOrigin: "--offline",
 		},
 		{
 			name: "BZ_OFFLINE=1, --offline=false",
-			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(ptr(false), ""),
+			vars: map[string]string{EnvOffline: "1"}, flags: FlagLayer(new(false), ""),
 			want: NetworkModeOnline, wantOrigin: "--offline=false",
 		},
 		{
@@ -256,9 +255,7 @@ func TestLoad_FlagModeBeatsConfigAndEnvMode(t *testing.T) {
 			if tt.file != "" {
 				f.files[projectFile] = tt.file
 			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			eff := mustLoad(t, f, tt.flags)
 			assert.Equal(t, tt.want, eff.Network.Mode)
 			assert.Equal(t, tt.wantOrigin, eff.Source(KeyMode).Origin)
@@ -288,9 +285,7 @@ func TestLoad_InvalidValuesNameTheirSource(t *testing.T) {
 			if tt.file != "" {
 				f.files[userFile] = tt.file
 			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			_, _, err := Load(f.env(), Layer{Kind: LayerFlag})
 			require.Error(t, err)
 			for _, sub := range tt.wantSub {
@@ -435,17 +430,18 @@ func TestMerge_EnvAllowComesFromTheUserLayer(t *testing.T) {
 	assert.Empty(t, eff.Starlark.EnvAllow)
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 func TestFlagLayer_OfflineIsTriState(t *testing.T) {
 	assert.Nil(t, FlagLayer(nil, "").Settings.Mode, "an absent flag sets nothing")
 
-	on := FlagLayer(ptr(true), "")
+	on := FlagLayer(new(true), "")
 	require.NotNil(t, on.Settings.Mode)
 	assert.Equal(t, NetworkModeOffline, *on.Settings.Mode)
 	assert.Equal(t, "flag --offline", on.source(KeyMode).String())
 
-	off := FlagLayer(ptr(false), "")
+	off := FlagLayer(new(false), "")
 	require.NotNil(t, off.Settings.Mode)
 	assert.Equal(t, NetworkModeOnline, *off.Settings.Mode)
 	assert.Equal(t, "flag --offline=false", off.source(KeyMode).String())
@@ -483,5 +479,5 @@ func TestLoad_EnvOfflineFalseBeatsSystemOffline(t *testing.T) {
 	assert.Equal(t, NetworkModeOffline, mustLoad(t, f, Layer{}).Network.Mode)
 
 	f.vars[EnvOffline] = "1"
-	assert.Equal(t, NetworkModeOnline, mustLoad(t, f, FlagLayer(ptr(false), "")).Network.Mode, "the flag beats the environment")
+	assert.Equal(t, NetworkModeOnline, mustLoad(t, f, FlagLayer(new(false), "")).Network.Mode, "the flag beats the environment")
 }

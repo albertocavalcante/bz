@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,10 +310,8 @@ func failRemoval(t *testing.T, names ...string) {
 	old := removeModule
 	t.Cleanup(func() { removeModule = old })
 	removeModule = func(root *os.Root, name string) error {
-		for _, n := range names {
-			if n == name {
-				return errors.New("permission denied")
-			}
+		if slices.Contains(names, name) {
+			return errors.New("permission denied")
 		}
 		return root.RemoveAll(name)
 	}

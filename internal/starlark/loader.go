@@ -226,8 +226,7 @@ func (l *Loader) doLoad(thread *starlark.Thread, module, absPath string) (starla
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, WithHelp(fmt.Errorf("%w: %s", ErrModuleNotFound, absPath), moduleNotFoundHelp)
 	}
-	var help *helpError
-	if errors.As(err, &help) {
+	if _, ok := errors.AsType[*helpError](err); ok {
 		return nil, err
 	}
 	if err != nil {

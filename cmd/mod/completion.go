@@ -2,6 +2,7 @@ package mod
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,8 +76,7 @@ func completeVersions(_ *cobra.Command, moduleName, versionPrefix string) ([]str
 
 	var completions []string
 	// Return versions in reverse order (newest first)
-	for i := len(meta.Versions) - 1; i >= 0; i-- {
-		v := meta.Versions[i]
+	for _, v := range slices.Backward(meta.Versions) {
 		if bzversion.Check(v) != nil {
 			continue
 		}

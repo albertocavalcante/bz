@@ -2,6 +2,7 @@ package bzconfig
 
 import (
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,9 +35,7 @@ func TestIgnoredSystemConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeEnv()
 			f.goos = tt.goos
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			if tt.exists {
 				f.files[ignored] = "[network]\nmode = \"offline\"\n"
 			}
@@ -68,9 +67,7 @@ func TestUserConfigPath(t *testing.T) {
 			if tt.home == "-" {
 				f.home = ""
 			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			assert.Equal(t, tt.want, UserConfigPath(f.env()))
 		})
 	}
@@ -114,9 +111,7 @@ func TestDefaultCacheDir(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeEnv()
 			f.goos = tt.goos
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			if tt.legacyExists {
 				f.dirs["/home/u/.cache/bz"] = true
 			}
@@ -187,9 +182,7 @@ func TestLoad_CacheDirResolution(t *testing.T) {
 					f.files[path] = content
 				}
 			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
@@ -277,12 +270,8 @@ func TestFindProjectConfig(t *testing.T) {
 			for _, p := range tt.files {
 				f.files[p] = ""
 			}
-			for p, m := range tt.modes {
-				f.modes[p] = m
-			}
-			for p, e := range tt.statErrs {
-				f.statErrs[p] = e
-			}
+			maps.Copy(f.modes, tt.modes)
+			maps.Copy(f.statErrs, tt.statErrs)
 			got, _, err := FindProjectConfig(f.env())
 			if tt.wantErr != "" {
 				require.Error(t, err)

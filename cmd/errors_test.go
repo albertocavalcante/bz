@@ -54,7 +54,7 @@ func runCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
 
 func countErrorLines(s string) int {
 	n := 0
-	for _, line := range strings.Split(s, "\n") {
+	for line := range strings.SplitSeq(s, "\n") {
 		if strings.HasPrefix(line, "Error:") {
 			n++
 		}

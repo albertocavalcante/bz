@@ -193,7 +193,7 @@ func newModuleNotFoundError(ctx context.Context, reg registry.Registry, name str
 // newVersionNotFoundError creates a helpful error for version not found.
 func newVersionNotFoundError(name, version string, availableVersions []string) error {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("version %q not found for %s\n", version, name))
+	fmt.Fprintf(&sb, "version %q not found for %s\n", version, name)
 	sb.WriteString("Available versions: ")
 
 	// Show up to 5 most recent versions (versions are typically ordered oldest to newest)

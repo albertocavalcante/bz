@@ -17,8 +17,7 @@ import (
 // fixed text: the decoder's own message quotes keys and values, and a
 // project file may be a symlink to another of the user's files.
 func describeTOMLError(err error, data []byte) string {
-	var perr toml.ParseError
-	if errors.As(err, &perr) {
+	if perr, ok := errors.AsType[toml.ParseError](err); ok {
 		// The byte offset, not the decoder's line, which can point past
 		// the offending character.
 		start := min(max(perr.Position.Start, 0), len(data))
@@ -47,8 +46,7 @@ var typeErrorPrefix = regexp.MustCompile(`^toml: line (\d+) \(last key ("(?:[^"\
 
 // schemaWant returns the want tag of the field that path names in t.
 func schemaWant(t reflect.Type, path []string) (string, bool) {
-	for i := range t.NumField() {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		if f.Tag.Get("toml") != path[0] {
 			continue
 		}
@@ -61,6 +59,11 @@ func schemaWant(t reflect.Type, path []string) (string, bool) {
 	}
 	return "", false
 }
+
+const (
+	reasonInvalidTableName = "invalid table name"
+	reasonInvalidNumber    = "invalid number"
+)
 
 // syntaxReasons maps the fixed leading words of the decoder's syntax
 // messages (BurntSushi/toml lex.go, parse.go, error.go) to fixed text.
@@ -77,24 +80,24 @@ var syntaxReasons = []struct{ prefix, reason string }{
 	{"unexpected EOF", "unexpected end of file"},
 	{"expected a top-level item to end with a newline", "expected the end of the line after a value"},
 	{"Key '", "key or table defined twice"},
-	{"unexpected end of table name", "invalid table name"},
-	{"unexpected table separator", "invalid table name"},
-	{"expected end of table array name", "invalid table name"},
-	{"expected '.' or ']'", "invalid table name"},
+	{"unexpected end of table name", reasonInvalidTableName},
+	{"unexpected table separator", reasonInvalidTableName},
+	{"expected end of table array name", reasonInvalidTableName},
+	{"expected '.' or ']'", reasonInvalidTableName},
 	{"newlines not allowed within inline tables", "invalid inline table"},
 	{"expected a comma or an inline table terminator", "invalid inline table"},
 	{"unexpected comma", "invalid array or inline table"},
 	{"expected a comma (',') or array terminator", "invalid array"},
 	{"invalid datetime", "invalid date or time"},
-	{"invalid float", "invalid number"},
-	{"Invalid float", "invalid number"},
-	{"Invalid integer", "invalid number"},
-	{"cannot use sign", "invalid number"},
-	{"floats must start", "invalid number"},
-	{"expected a digit", "invalid number"},
-	{"not a binary", "invalid number"},
-	{"not an octal", "invalid number"},
-	{"not a hexadecimal", "invalid number"},
+	{"invalid float", reasonInvalidNumber},
+	{"Invalid float", reasonInvalidNumber},
+	{"Invalid integer", reasonInvalidNumber},
+	{"cannot use sign", reasonInvalidNumber},
+	{"floats must start", reasonInvalidNumber},
+	{"expected a digit", reasonInvalidNumber},
+	{"not a binary", reasonInvalidNumber},
+	{"not an octal", reasonInvalidNumber},
+	{"not a hexadecimal", reasonInvalidNumber},
 	{"unexpected '='", "invalid key"},
 	{"unexpected '.'", "invalid key"},
 	{"expected '.' or '='", "invalid key"},

@@ -88,8 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // once, then names the registry and lists what to do; its text is not
 // repeated.
 func printError(w io.Writer, err error) {
-	var netErr *registrylib.NetworkError
-	if errors.As(err, &netErr) {
+	if netErr, ok := errors.AsType[*registrylib.NetworkError](err); ok {
 		// The wrapper's own text (such as "search failed: ") precedes the
 		// NetworkError's; text after it is kept as part of the line.
 		prefix, after, found := strings.Cut(err.Error(), netErr.Error())

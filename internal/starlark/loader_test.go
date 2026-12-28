@@ -146,7 +146,6 @@ func TestLoader_LoadFile_FileNotFound(t *testing.T) {
 func TestLoader_Cache_SameFileLoadedOnce(t *testing.T) {
 	t.Parallel()
 
-	loadCount := 0
 	fsys := fstest.MapFS{
 		"cached.star": &fstest.MapFile{
 			Data: []byte(`x = 1`),
@@ -158,7 +157,6 @@ func TestLoader_Cache_SameFileLoadedOnce(t *testing.T) {
 	// First load
 	globals1, err := l.loadFile(&starlark.Thread{}, "", root+"/cached.star")
 	require.NoError(t, err)
-	loadCount++
 
 	// Second load should return cached result
 	globals2, err := l.loadFile(&starlark.Thread{}, "", root+"/cached.star")
@@ -257,7 +255,7 @@ func TestLoader_Cache_SequentialSameFile(t *testing.T) {
 	l, root := treeLoader(t, fsys)
 
 	// Load the same file multiple times sequentially
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		globals, err := l.loadFile(&starlark.Thread{}, "", root+"/shared.star")
 		require.NoError(t, err, "load attempt %d failed", i)
 
@@ -281,7 +279,7 @@ func TestLoader_ConcurrentLoadDifferentFiles_NoRace(t *testing.T) {
 	t.Parallel()
 
 	fsys := fstest.MapFS{}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		name := "file" + string(rune('a'+i)) + ".star"
 		fsys[name] = &fstest.MapFile{
 			Data: []byte("x = " + string(rune('0'+i%10))),
@@ -291,7 +289,7 @@ func TestLoader_ConcurrentLoadDifferentFiles_NoRace(t *testing.T) {
 	l, root := treeLoader(t, fsys)
 
 	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

@@ -133,8 +133,7 @@ func validate(src []byte) error {
 	if err == nil && result.HasErrors() {
 		err = result.Errors[0]
 	}
-	var pe *ast.ParseError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*ast.ParseError](err); ok {
 		err = diagnostics{root: "MODULE.bazel", shown: "MODULE.bazel", noHelp: true}.parseError(pe, nil)
 	}
 	if err != nil {
@@ -318,8 +317,8 @@ func PreviewVersionAt(src []byte, name, version string, origin Origin) (updated 
 func replaceVersions(src []byte, targets []depStmt, version string) ([]byte, bool, error) {
 	res := append([]byte(nil), src...)
 	// Apply from the end so earlier offsets stay valid.
-	for i := len(targets) - 1; i >= 0; i-- {
-		lit := targets[i].version
+	for _, target := range slices.Backward(targets) {
+		lit := target.version
 		s, e := lit.Span()
 		width := 1
 		if lit.TripleQuote {

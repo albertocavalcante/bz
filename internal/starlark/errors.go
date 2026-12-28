@@ -100,13 +100,11 @@ func WrapError(err error) error {
 		return nil
 	}
 
-	var wrapped *Error
-	if errors.As(err, &wrapped) {
+	if wrapped, ok := errors.AsType[*Error](err); ok {
 		return wrapped
 	}
 
-	var evalErr *starlark.EvalError
-	if errors.As(err, &evalErr) {
+	if evalErr, ok := errors.AsType[*starlark.EvalError](err); ok {
 		return &Error{
 			Pos:     innermostPosition(evalErr.CallStack),
 			Message: evalErr.Msg,
@@ -115,8 +113,7 @@ func WrapError(err error) error {
 		}
 	}
 
-	var syntaxErr syntax.Error
-	if errors.As(err, &syntaxErr) {
+	if syntaxErr, ok := errors.AsType[syntax.Error](err); ok {
 		return &Error{
 			Pos:     syntaxErr.Pos,
 			Message: syntaxErr.Msg,

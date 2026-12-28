@@ -134,8 +134,7 @@ func runOutdated(cmd *cobra.Command, args []string) error {
 // error is its operation sentence, without the registry URL and cause the
 // error's own text repeats.
 func lookupError(err error) (text string, offline bool) {
-	var netErr *registry.NetworkError
-	if errors.As(err, &netErr) {
+	if netErr, ok := errors.AsType[*registry.NetworkError](err); ok {
 		return netErr.Operation, true
 	}
 	return err.Error(), false

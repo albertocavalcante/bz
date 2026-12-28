@@ -16,7 +16,7 @@ func TestError_ErrorMessage_WithPosition(t *testing.T) {
 	t.Parallel()
 
 	e := &Error{
-		Pos:     syntax.MakePosition(ptrTo("test.star"), 10, 5),
+		Pos:     syntax.MakePosition(new("test.star"), 10, 5),
 		Message: "undefined variable x",
 	}
 
@@ -42,7 +42,7 @@ func TestError_ErrorMessage_WithSource(t *testing.T) {
 	t.Parallel()
 
 	e := &Error{
-		Pos:     syntax.MakePosition(ptrTo("test.star"), 5, 3),
+		Pos:     syntax.MakePosition(new("test.star"), 5, 3),
 		Message: "invalid syntax",
 		Source:  "x = 1 +",
 	}
@@ -58,7 +58,7 @@ func TestError_ErrorMessage_WithSourceNoCol(t *testing.T) {
 	t.Parallel()
 
 	e := &Error{
-		Pos:     syntax.MakePosition(ptrTo("test.star"), 5, 0),
+		Pos:     syntax.MakePosition(new("test.star"), 5, 0),
 		Message: "error here",
 		Source:  "some line",
 	}
@@ -230,6 +230,8 @@ func TestError_FromRealExecution_IndexOutOfRange(t *testing.T) {
 }
 
 // ptrTo is a helper to create a pointer to a string (needed for MakePosition).
+//
+//go:fix inline
 func ptrTo(s string) *string {
-	return &s
+	return new(s)
 }

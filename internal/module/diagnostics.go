@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strings"
 
 	ast "github.com/albertocavalcante/go-bzlmod-ast"
@@ -44,12 +45,12 @@ func includeSteps(root string, chain []ast.IncludeSite) []includeStep {
 func position(file string, line, col int, steps []includeStep) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s:%d:%d", bzconfig.DisplayPath(file), line, col)
-	for i := len(steps) - 1; i >= 0; i-- {
+	for i, step := range slices.Backward(steps) {
 		sep := " ("
 		if i < len(steps)-1 {
 			sep = ", "
 		}
-		fmt.Fprintf(&b, "%sincluded at %s:%d:%d", sep, bzconfig.DisplayPath(steps[i].file), steps[i].line, steps[i].col)
+		fmt.Fprintf(&b, "%sincluded at %s:%d:%d", sep, bzconfig.DisplayPath(step.file), step.line, step.col)
 	}
 	if len(steps) > 0 {
 		b.WriteByte(')')
@@ -159,8 +160,7 @@ func (d diagnostics) includeError(err error) error {
 	}
 	steps := includeSteps(d.shown, ie.Chain)
 
-	var pe *ast.ParseError
-	if errors.As(ie.Err, &pe) {
+	if pe, ok := errors.AsType[*ast.ParseError](ie.Err); ok {
 		includer := d.shown
 		if n := len(ie.Chain); n > 0 {
 			includer = ie.Chain[n-1].Path
@@ -209,8 +209,7 @@ func includeMessage(ie *ast.IncludeError) string {
 // cleanReadError drops the raw path that a file system error embeds; the
 // caller names the file through bzconfig.DisplayPath.
 func cleanReadError(err error) error {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return pe.Err
 	}
 	return &diagnostic{msg: display.Escape(err.Error()), err: err}

@@ -284,7 +284,7 @@ func TestHTTPPublisher_EscapesSegments(t *testing.T) {
 		if !strings.HasPrefix(g.path, "/registry/rules_go/1.0/") {
 			t.Errorf("request left the base path: %+v", g)
 		}
-		for _, seg := range strings.Split(g.path, "/") {
+		for seg := range strings.SplitSeq(g.path, "/") {
 			if seg == ".." {
 				t.Errorf("decoded path has a '..' segment: %+v", g)
 			}

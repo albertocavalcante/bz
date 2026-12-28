@@ -611,8 +611,7 @@ func registryURLHelp(f *module.File, url string, src bzconfig.Source) string {
 
 // withoutPath drops the file name from err; the caller names the path.
 func withoutPath(err error) error {
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
 		return pathErr.Err
 	}
 	return err

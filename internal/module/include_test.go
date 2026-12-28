@@ -434,8 +434,7 @@ func TestAddDeps_RefusesModuleDeclaredInIncludedFile(t *testing.T) {
 	w := openTree(t, dir)
 
 	err := w.AddDeps([]DepSpec{{Name: "b", Version: "2"}})
-	var declared *AlreadyDeclaredError
-	if !errors.As(err, &declared) {
+	if _, ok := errors.AsType[*AlreadyDeclaredError](err); !ok {
 		t.Fatalf("AddDeps() error = %v, want *AlreadyDeclaredError", err)
 	}
 	if got, want := err.Error(), "b is already declared in d/x.MODULE.bazel:1"; got != want {

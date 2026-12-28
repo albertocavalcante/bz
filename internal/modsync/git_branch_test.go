@@ -54,7 +54,7 @@ func TestService_Run_GitDestinationBranch(t *testing.T) {
 			for _, branch := range []string{"decoy", "main", "release"} {
 				old := git(t, remote, "rev-parse", branch+"^{}")
 				var prior string
-				for _, line := range strings.Split(before, "\n") {
+				for line := range strings.SplitSeq(before, "\n") {
 					fields := strings.Fields(line)
 					if len(fields) == 2 && fields[1] == "refs/heads/"+branch {
 						prior = fields[0]

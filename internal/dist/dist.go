@@ -110,10 +110,15 @@ func Build(ctx context.Context, opts Options, build Builder) (Result, error) {
 		return Result{}, err
 	}
 	res := Result{Archive: filepath.Join(opts.Out, name), Sidecar: filepath.Join(opts.Out, name+".sha256")}
-	if err := os.WriteFile(res.Archive, archive, 0o644); err != nil {
+	outRoot, err := os.OpenRoot(opts.Out)
+	if err != nil {
 		return Result{}, err
 	}
-	if err := os.WriteFile(res.Sidecar, []byte(sidecar), 0o644); err != nil {
+	defer outRoot.Close()
+	if err := outRoot.WriteFile(name, archive, 0o644); err != nil {
+		return Result{}, err
+	}
+	if err := outRoot.WriteFile(name+".sha256", []byte(sidecar), 0o644); err != nil {
 		return Result{}, err
 	}
 	return res, nil

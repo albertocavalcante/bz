@@ -214,8 +214,7 @@ func LoadContent(filename string, content []byte) (*File, error) {
 func loadParsed(path, shown string, result *ast.ParseResult, err error) (*File, error) {
 	d := diagnostics{root: path, shown: shown}
 	if err != nil {
-		var pe *ast.ParseError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*ast.ParseError](err); ok {
 			return nil, d.parseError(pe, nil)
 		}
 		return nil, fmt.Errorf("cannot read %s: %w", bzconfig.DisplayPath(shown), cleanReadError(err))

@@ -115,10 +115,10 @@ func TestOptionalBool(t *testing.T) {
 		err  string
 	}{
 		{name: "absent", args: nil, want: nil},
-		{name: "bare flag", args: []string{"--offline"}, want: ptr(true)},
-		{name: "explicit true", args: []string{"--offline=true"}, want: ptr(true)},
-		{name: "explicit false", args: []string{"--offline=false"}, want: ptr(false)},
-		{name: "numeric", args: []string{"--offline=0"}, want: ptr(false)},
+		{name: "bare flag", args: []string{"--offline"}, want: new(true)},
+		{name: "explicit true", args: []string{"--offline=true"}, want: new(true)},
+		{name: "explicit false", args: []string{"--offline=false"}, want: new(false)},
+		{name: "numeric", args: []string{"--offline=0"}, want: new(false)},
 		{name: "empty value", args: []string{"--offline="}, err: `invalid argument "" for "--offline" flag: want true or false`},
 		{name: "not a bool", args: []string{"--offline=maybe"}, err: `invalid argument "maybe" for "--offline" flag: want true or false`},
 	}
@@ -156,4 +156,5 @@ func TestOptionalBoolHelpMatchesAPlainBool(t *testing.T) {
 	assert.Nil(t, offline)
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
