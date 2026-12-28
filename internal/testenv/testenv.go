@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -104,8 +105,8 @@ func Run(m interface{ Run() int }, setups ...func(home string) (undo func())) in
 	// Registered before the setups run, so a panicking setup still undoes
 	// the ones before it.
 	defer func() {
-		for i := len(undos) - 1; i >= 0; i-- {
-			undos[i]()
+		for _, undo := range slices.Backward(undos) {
+			undo()
 		}
 	}()
 	for _, setup := range setups {

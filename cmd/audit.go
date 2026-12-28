@@ -178,8 +178,7 @@ type AuditSummary struct {
 func runAudit(cmd *cobra.Command, args []string) error {
 	// Check if offline mode is enabled
 	if err := cli.CheckOfflineAllowed("audit"); err != nil {
-		var offlineErr *cli.OfflineModeError
-		if errors.As(err, &offlineErr) {
+		if offlineErr, ok := errors.AsType[*cli.OfflineModeError](err); ok {
 			offlineErr.Description = "to query OSV database"
 		}
 		return err

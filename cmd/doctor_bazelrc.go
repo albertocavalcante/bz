@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/bz/internal/bzconfig"
@@ -267,10 +268,8 @@ func (r *rcReader) flatten(platformAt int, platform string) ([]rcOption, map[int
 		default:
 			return nil // another option, such as --configure
 		}
-		for _, c := range chain {
-			if c == name {
-				return fmt.Errorf("%s: --config=%s expands to itself (%s -> %s)", o.where, display.Escape(name), display.Escape(strings.Join(chain, " -> ")), display.Escape(name))
-			}
+		if slices.Contains(chain, name) {
+			return fmt.Errorf("%s: --config=%s expands to itself (%s -> %s)", o.where, display.Escape(name), display.Escape(strings.Join(chain, " -> ")), display.Escape(name))
 		}
 		if !r.hasConfig(name) {
 			undefined[len(seq)-1] = name
@@ -382,8 +381,7 @@ func parseBoolFlag(word string, names ...string) (value, ok bool, err error) {
 func readRcBytes(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
+		if pathErr, ok := errors.AsType[*os.PathError](err); ok {
 			err = pathErr.Err
 		}
 		return nil, err

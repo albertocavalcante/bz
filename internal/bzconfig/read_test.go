@@ -2,6 +2,7 @@ package bzconfig
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -126,9 +127,7 @@ func TestLoad_SystemAndUserFileOwnership(t *testing.T) {
 			f.files[file] = "[network]\nmode = \"offline\"\n"
 			f.owners[file] = tt.owner
 			f.modes[file] = tt.mode
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			env := f.env()
 			if tt.noOwner {
 				known := env.FileOwner
@@ -203,9 +202,7 @@ func TestLoad_RunningAsRoot(t *testing.T) {
 			if tt.mode != 0 {
 				f.modes[file] = tt.mode
 			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.vars, tt.vars)
 			eff, _, err := Load(f.env(), Layer{Kind: LayerFlag})
 			if tt.wantErr == "" {
 				require.NoError(t, err)
@@ -271,12 +268,8 @@ func TestLoad_SudoUserOwnsTheProject(t *testing.T) {
 				f.files[tt.link] = "[network]\nmode = \"offline\"\n"
 				f.owners[tt.link] = 1000
 			}
-			for k, v := range tt.owners {
-				f.owners[k] = v
-			}
-			for k, v := range tt.modes {
-				f.modes[k] = v
-			}
+			maps.Copy(f.owners, tt.owners)
+			maps.Copy(f.modes, tt.modes)
 			eff, warnings, err := Load(f.env(), Layer{Kind: LayerFlag})
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
@@ -372,7 +365,7 @@ func TestLoad_RealFilesPrecedence(t *testing.T) {
 	env := OSEnvironment().Isolated(configHome).WithEnv(map[string]string{
 		EnvCacheDir: "/from/env", EnvOffline: "", EnvRegistry: "", EnvDisableCommands: "", EnvTrustedConfigDirs: "",
 	})
-	eff, warnings, err := Load(env, FlagLayer(ptr(true), ""))
+	eff, warnings, err := Load(env, FlagLayer(new(true), ""))
 	require.NoError(t, err)
 	assert.Empty(t, warnings)
 	assert.Equal(t, NetworkModeOffline, eff.Network.Mode)

@@ -126,7 +126,7 @@ func readOptional(path string) ([]byte, error) {
 // trimmed key to the trimmed value, and a later line wins.
 func parseBazeliskrc(data []byte) map[string]string {
 	rc := map[string]string{}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		key, value, ok := strings.Cut(line, "=")
 		if strings.HasPrefix(line, "#") || !ok {
 			continue

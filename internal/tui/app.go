@@ -357,9 +357,9 @@ func (a App) viewInfo() string {
 	}
 	b.WriteString("\n\n")
 
-	b.WriteString(fmt.Sprintf("Dependencies: %d\n", len(a.info.Deps)))
-	b.WriteString(fmt.Sprintf("Extensions: %d\n", len(a.info.Extensions)))
-	b.WriteString(fmt.Sprintf("Overrides: %d\n", len(a.info.Overrides)))
+	fmt.Fprintf(&b, "Dependencies: %d\n", len(a.info.Deps))
+	fmt.Fprintf(&b, "Extensions: %d\n", len(a.info.Extensions))
+	fmt.Fprintf(&b, "Overrides: %d\n", len(a.info.Overrides))
 
 	if len(a.info.Deps) > 0 {
 		b.WriteString("\n")
@@ -369,7 +369,7 @@ func (a App) viewInfo() string {
 			if dep.DevDependency {
 				dev = " (dev)"
 			}
-			b.WriteString(fmt.Sprintf("  - %s %s%s\n", dep.Name.String(), dep.VersionArg.Value, dev))
+			fmt.Fprintf(&b, "  - %s %s%s\n", dep.Name.String(), dep.VersionArg.Value, dev)
 		}
 	}
 

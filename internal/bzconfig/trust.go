@@ -320,11 +320,12 @@ func writableRefusal(refuse func(UntrustedReason, string, string) error, fi, dfi
 	}
 	fix := strings.Join(other, "; ")
 	if len(chmod) > 0 {
-		cmd := "chmod go-w --"
+		var cmd strings.Builder
+		cmd.WriteString("chmod go-w --")
 		for _, p := range chmod {
-			cmd += " " + shellQuote(p)
+			cmd.WriteString(" " + shellQuote(p))
 		}
-		fix = strings.Join(append([]string{cmd}, other...), "; ")
+		fix = strings.Join(append([]string{cmd.String()}, other...), "; ")
 	}
 
 	switch {

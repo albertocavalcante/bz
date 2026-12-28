@@ -179,7 +179,7 @@ func (p *GitPublisher) readPrior(name string) (priorFile, error) {
 // without consulting ignore rules, and submodules are read only from the
 // repository root.
 func refuseGitAttributes(name string) error {
-	for _, segment := range strings.Split(name, "/") {
+	for segment := range strings.SplitSeq(name, "/") {
 		if strings.EqualFold(strings.TrimRight(segment, ". "), ".gitattributes") {
 			return fmt.Errorf("invalid registry path %q: git destinations do not accept .gitattributes files, which would change how every clone checks out the registry", name)
 		}

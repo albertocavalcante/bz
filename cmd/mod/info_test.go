@@ -159,8 +159,7 @@ func TestInfoCmd_OfflineMode(t *testing.T) {
 
 	// Error should be a network error (cache miss in offline mode)
 	// The error contains "offline mode" in its Operation field
-	var netErr *registry.NetworkError
-	if errors.As(err, &netErr) {
+	if netErr, ok := errors.AsType[*registry.NetworkError](err); ok {
 		assert.Contains(t, netErr.Operation, "offline mode")
 	} else {
 		// If not a network error, check wrapping

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -307,8 +308,8 @@ func checkBazelRuns(ctx context.Context, out io.Writer, path string, pin bazelpi
 // progress such as "Downloading ..." before the error that ends its output.
 func lastLine(output string, err error) string {
 	lines := strings.Split(output, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
+	for _, line := range slices.Backward(lines) {
+		if line := strings.TrimSpace(line); line != "" {
 			return display.Escape(line)
 		}
 	}

@@ -90,7 +90,7 @@ func TestRun_ModListWithoutIncludeIsUnchanged(t *testing.T) {
 
 func TestRun_IncludeFailures(t *testing.T) {
 	deep := map[string]string{"MODULE.bazel": "module(name = \"app\")\ninclude(\"//d:0.MODULE.bazel\")\n"}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		deep[fmt.Sprintf("d/%d.MODULE.bazel", i)] = fmt.Sprintf("include(\"//d:%d.MODULE.bazel\")\n", i+1)
 	}
 	tests := []struct {

@@ -1165,7 +1165,8 @@ func TestCheckBazelVersion(t *testing.T) {
 	}
 }
 
-func ptr(s string) *string { return &s }
+//go:fix inline
+func ptr(s string) *string { return new(s) }
 
 // The check combines the .bazelrc setting with the Bazel version: Bazel 9
 // ignores the flag, 7 and 8 default to on, and an unknown version is reported

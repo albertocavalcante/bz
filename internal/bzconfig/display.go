@@ -24,8 +24,7 @@ func DisplayPath(p string) string {
 // cleanErr re-renders a *fs.PathError, whose message embeds the raw path,
 // with DisplayPath. The underlying error stays wrapped for errors.Is.
 func cleanErr(err error) error {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return fmt.Errorf("%s %s: %w", pe.Op, DisplayPath(pe.Path), pe.Err)
 	}
 	return err

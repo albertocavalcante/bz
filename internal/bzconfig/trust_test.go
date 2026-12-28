@@ -3,6 +3,7 @@ package bzconfig
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -96,18 +97,10 @@ func TestCheckProjectConfigTrust(t *testing.T) {
 			for _, p := range tt.files {
 				f.files[p] = ""
 			}
-			for k, v := range tt.modes {
-				f.modes[k] = v
-			}
-			for k, v := range tt.owners {
-				f.owners[k] = v
-			}
-			for k, v := range tt.links {
-				f.links[k] = v
-			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.modes, tt.modes)
+			maps.Copy(f.owners, tt.owners)
+			maps.Copy(f.links, tt.links)
+			maps.Copy(f.vars, tt.vars)
 			env := f.env()
 			if tt.noOwner {
 				env.FileOwner = func(fs.FileInfo) (int, bool) { return 0, false }
@@ -347,18 +340,10 @@ func TestFindProjectConfig_TrustRules(t *testing.T) {
 			for _, p := range tt.files {
 				f.files[p] = ""
 			}
-			for k, v := range tt.modes {
-				f.modes[k] = v
-			}
-			for k, v := range tt.owners {
-				f.owners[k] = v
-			}
-			for k, v := range tt.links {
-				f.links[k] = v
-			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.modes, tt.modes)
+			maps.Copy(f.owners, tt.owners)
+			maps.Copy(f.links, tt.links)
+			maps.Copy(f.vars, tt.vars)
 			got, _, err := FindProjectConfig(f.env())
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -460,12 +445,8 @@ func TestCheckProjectConfigTrust_FixDependsOnOwnership(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeEnv()
 			f.files = map[string]string{cfg: "", "/ws/MODULE.bazel": ""}
-			for k, v := range tt.modes {
-				f.modes[k] = v
-			}
-			for k, v := range tt.owners {
-				f.owners[k] = v
-			}
+			maps.Copy(f.modes, tt.modes)
+			maps.Copy(f.owners, tt.owners)
 			_, err := CheckProjectConfigTrust(f.env(), cfg)
 			require.EqualError(t, err, tt.want)
 		})
@@ -570,9 +551,7 @@ func TestMessagesNeverEmitControlBytes(t *testing.T) {
 		for _, owners := range []map[string]int{{cfg: 2000}, {dir: 2000}} {
 			f := newFakeEnv()
 			f.files = map[string]string{cfg: ""}
-			for k, v := range owners {
-				f.owners[k] = v
-			}
+			maps.Copy(f.owners, owners)
 			_, err := CheckProjectConfigTrust(f.env(), cfg)
 			require.Error(t, err)
 			assertNoControlBytesWithHelp(t, err.Error())
@@ -720,12 +699,8 @@ func TestCheckProjectConfigTrust_SymlinkDirectory(t *testing.T) {
 			f.links[link] = to
 			f.dirs["/ws/sub"] = true
 			f.modes["/ws/sub"] = fs.ModeDir | tt.mode
-			for k, v := range tt.owners {
-				f.owners[k] = v
-			}
-			for k, v := range tt.vars {
-				f.vars[k] = v
-			}
+			maps.Copy(f.owners, tt.owners)
+			maps.Copy(f.vars, tt.vars)
 			_, err := CheckProjectConfigTrust(f.env(), link)
 			if tt.wantErr == "" {
 				assert.NoError(t, err)

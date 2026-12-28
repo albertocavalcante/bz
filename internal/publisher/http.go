@@ -71,8 +71,7 @@ func NewHTTPPublisher(baseURL string, auth *Auth) (*HTTPPublisher, error) {
 
 	u, err := neturl.Parse(baseURL)
 	if err != nil {
-		var uerr *neturl.Error
-		if errors.As(err, &uerr) {
+		if uerr, ok := errors.AsType[*neturl.Error](err); ok {
 			err = uerr.Err // drop the raw URL, which may carry a password
 		}
 		return nil, fmt.Errorf("invalid base URL: %w", err)
@@ -160,8 +159,7 @@ func (p *HTTPPublisher) send(ctx context.Context, method string, u *neturl.URL, 
 
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		var uerr *neturl.Error
-		if errors.As(err, &uerr) {
+		if uerr, ok := errors.AsType[*neturl.Error](err); ok {
 			err = uerr.Err
 		}
 		return 0, "", fmt.Errorf("%s %s: create request: %w", method, displayURL(u), err)

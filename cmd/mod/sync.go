@@ -178,8 +178,7 @@ func writeFailures(w io.Writer, errs []error) {
 	byText := map[string]*cause{}
 	for _, err := range errs {
 		subject, text := "", err.Error()
-		var f *modsync.Failure
-		if errors.As(err, &f) {
+		if f, ok := errors.AsType[*modsync.Failure](err); ok {
 			subject, text = f.Subject, f.Err.Error()
 		}
 		c := byText[text]
@@ -208,7 +207,7 @@ func writeFailures(w io.Writer, errs []error) {
 			fmt.Fprintf(w, "  - %s\n", line)
 		}
 		if g.tail != "" {
-			for _, line := range strings.Split(g.tail, "\n") {
+			for line := range strings.SplitSeq(g.tail, "\n") {
 				fmt.Fprintf(w, "    %s\n", display.Escape(line))
 			}
 		}

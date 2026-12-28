@@ -246,7 +246,7 @@ func (c *HTTPClient) Query(ctx context.Context, name, version, ecosystem string)
 	var vulns []osvVuln
 	seen := map[string]bool{}
 	read := 0
-	for pages := 0; pages < maxPages; pages++ {
+	for pages := range maxPages {
 		page, n, err := c.queryPage(qctx, req, c.queryBytes-read)
 		switch {
 		case errors.Is(err, errTooLarge):

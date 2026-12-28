@@ -21,8 +21,7 @@ func usageHint(c *cobra.Command) string {
 func flagError(c *cobra.Command, err error) error {
 	msg, help := err.Error(), ""
 
-	var invalid *pflag.InvalidValueError
-	if errors.As(err, &invalid) {
+	if invalid, ok := errors.AsType[*pflag.InvalidValueError](err); ok {
 		f := invalid.GetFlag()
 		msg = fmt.Sprintf("invalid --%s %q: %v", f.Name, invalid.GetValue(), invalid.Unwrap())
 		help = valueHint(f, invalid.GetValue())

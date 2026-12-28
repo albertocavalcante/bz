@@ -118,8 +118,7 @@ func ValidateVersion(version string) error {
 		return fmt.Errorf("%w: version is %d bytes, longer than the %d-byte limit", ErrInvalidVersion, len(version), MaxCoordinateLen)
 	}
 	if _, err := bazelversion.Parse(version); err != nil {
-		var pe *bazelversion.ParseError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*bazelversion.ParseError](err); ok {
 			return fmt.Errorf("%w %q: %s", ErrInvalidVersion, version, versionProblem(version, pe.Message))
 		}
 		return fmt.Errorf("%w %q: %w", ErrInvalidVersion, version, err)

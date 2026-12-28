@@ -134,12 +134,11 @@ var removedKeys = map[string]bool{"network.timeout": true, "network.fallback_reg
 var schemaKeys = func() []string {
 	var keys []string
 	t := reflect.TypeFor[fileSchema]()
-	for i := range t.NumField() {
-		table := t.Field(i)
+	for table := range t.Fields() {
 		name := table.Tag.Get("toml")
 		keys = append(keys, name)
-		for j := range table.Type.NumField() {
-			keys = append(keys, name+"."+table.Type.Field(j).Tag.Get("toml"))
+		for field := range table.Type.Fields() {
+			keys = append(keys, name+"."+field.Tag.Get("toml"))
 		}
 	}
 	return keys
